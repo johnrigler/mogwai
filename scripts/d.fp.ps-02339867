@@ -1,0 +1,6 @@
+d.fp.ps () 
+{ 
+    ps -ef | grep "fp.py" | grep python | while read a b c; do
+        - $b;
+    done
+}
