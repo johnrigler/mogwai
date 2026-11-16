@@ -127,4 +127,3 @@ fetch(toFetch).then( x => x.json() ).then( x => {
 fetchHome("home.json?14343")
 
 contactUs.onclick = function () { console.log("contactUs") ; setLocationHref("#footerContact") };
-

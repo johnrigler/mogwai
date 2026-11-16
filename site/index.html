@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <link rel="icon" href="logo.png" type="image/x-icon" />
 
-    <script defer src="common.js?42B"></script>
+    <script defer src="common.js?20261115-brand"></script>
 
 
 
@@ -44,8 +44,8 @@
       <div class="p-navigation__banner">
         <div class="p-navigation__logo">
           <a class="p-navigation__item">
-            <img class="p-navigation__image" src="logo.png" id="homeImage" style="height:1.5rem" alt="Collective Ledgers">
-	    <button class="js-menu-button p-navigation__link" id="homeButton">Mogwai</button>
+            <img class="p-navigation__image" src="logo.png" id="homeImage" style="height:1.5rem;cursor:pointer" alt="Mogwai home" title="Mogwai home">
+	    
           </a>
         </div>
 	            <button class="js-menu-button p-navigation__link" id="faqButton">DL FAQ</button>
@@ -55,6 +55,7 @@
 <a class="p-navigation__link" href="publication.html?page=publications/overview.json">Publications 42.B</a>
 <a class="p-navigation__link" href="mail.html">Mail</a>
 <a class="p-navigation__link" href="../app/">Share to Chisel</a>
+<span id="mogwai-home-version" style="display:inline-block;padding:0.5rem;color:#d9e4ed;font-size:0.85rem" aria-label="Mogwai version">Mogwai v0.4.22</span>
 
 
       </div>
@@ -80,7 +81,8 @@ m.addr = "0xEA0c8CA7EC422459cf86deA36e949927Bb4C24a9";
 fetch(m.addr + ".json").then( x => x.json() ).then( x => m.abi = x )
 
 </script>
-<script src="home.js?11444235"></script>
+
+<script src="home.js?20261115-home-nav-version"></script>
 <script src="ledgers.js?dfsd1233"></script>    
 <script src="docs.js?1234"></script>
 <script src="services.js?134213"></script>
