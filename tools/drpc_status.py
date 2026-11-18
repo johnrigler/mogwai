@@ -8,6 +8,7 @@ No credentials, transactions, or FileProxy routes are written.
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import sys
@@ -115,11 +116,20 @@ def main(argv=None):
         result = check(args.config) if args.command == "check" else status(args.config)
         print(json.dumps(result, sort_keys=True, indent=2))
         return 0
-    except (OSError, ValueError, KeyError, json.JSONDecodeError):
-        # Deliberately omit exception details: URL strings can contain API keys.
-        # Network HTTP errors from evm_read are normally sanitized as well.
-        print("mogwai-drpc: check private dRPC config, provider URL and access (no credentials shown)",
-              file=sys.stderr)
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        # A configured URL can contain secrets. Only echo tightly allowlisted
+        # diagnostics known to contain numbers or fixed status text.
+        detail = str(exc)
+        if detail.startswith("RPC HTTP status ") and detail[len("RPC HTTP status "):].isdigit():
+            message = detail
+        elif detail in ("RPC network request failed", "RPC response missing result",
+                        "RPC returned invalid JSON", "RPC returned an invalid response envelope"):
+            message = detail
+        elif re.fullmatch(r"RPC chain mismatch: expected [0-9]+, observed [0-9]+", detail):
+            message = detail
+        else:
+            message = "check private dRPC config, provider URL and access"
+        print("mogwai-drpc: " + message, file=sys.stderr)
         return 1
 
 
