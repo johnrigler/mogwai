@@ -1906,3 +1906,9 @@ d.f ()
 { 
     declare -f -- $(echo -n "$1" | sed 's/-.*//')
 }
+d.fp.ps () 
+{ 
+    ps -ef | grep "fp.py" | grep python | while read a b c; do
+        - $b;
+    done
+}
