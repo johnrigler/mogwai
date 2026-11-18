@@ -58,6 +58,11 @@ python3 "$HOME/mogwai/tools/ledger_config.py" check
 python3 "$HOME/mogwai/tools/evm_read.py" status polygon
 ```
 
+For current Polygon setup, including private dRPC URLs, the existing
+Etherscan key, and dRPC's separate Data & Wallet API, follow the
+[canonical Polygon test guide](../docs/POLYGON-READ-TEST.md). All commands
+and sample JSON are maintained there rather than dictated over the phone.
+
 ## Existing Etherscan key: non-destructive migration
 
 Etherscan V2 is an **indexed API provider for Polygon**, not its own ledger.
@@ -89,9 +94,18 @@ endpoint and key into the private `ledgers.json`, keeps the original
 credentials, and **prints no key values**. An existing Etherscan provider
 URL must match the legacy URL. It never makes network requests.
 
-This **does not** test Etherscan API V2. The Etherscan adapter is not
-implemented yet. The existing `evm_read.py status polygon` test uses
-Polygon JSON-RPC and needs no Etherscan API key. Do not run the
+The Etherscan read-only adapter is now available. After migrating, test
+without using dRPC:
+
+```bash
+python3 ~/mogwai/tools/etherscan_read.py status polygon
+```
+
+A successful response reports the latest Polygon block, requested chain ID
+137, and provider `etherscan`. It does not independently verify chain ID via
+an `eth_chainId` RPC call. The old `evm_read.py status polygon` command is
+still available for an independently configured JSON-RPC provider, but a dRPC
+account or key is **not** required for the Etherscan test. Do not run the
 installation script to upgrade a populated private file; the installer
 preserves existing files.
 
