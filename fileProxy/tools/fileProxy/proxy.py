@@ -2771,6 +2771,8 @@ class Handler(BaseHTTPRequestHandler):
                         "mainThunderwordCatalog": True,
                         "tiktokThumbnails": True,
                         "youtubeMetadata": True,
+                        "facebookMetadata": True,
+                        "chiselSharePages": True,
                         "appendOnlyInteractions": True,
                     },
                 })
@@ -2836,6 +2838,40 @@ class Handler(BaseHTTPRequestHandler):
                     send_json(self, {"ok": False, "error": "TikTok thumbnail is unavailable", "url": clean_url}, 404)
                     return
                 send_redirect(self, thumbnail)
+                return
+
+            if parsed.path == "/chisel-share":
+                import chisel_share
+                try:
+                    page = chisel_share.render(query).encode("utf-8")
+                except ValueError as exc:
+                    send_json(self, {"ok": False, "error": str(exc)}, 400)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(page)))
+                self.send_header("Cache-Control", "public, max-age=300")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                self.wfile.write(page)
+                return
+
+            if parsed.path == "/facebook-metadata":
+                import facebook_metadata
+                source_url = query.get("url", [""])[0]
+                try:
+                    facebook_metadata.canonical_url(source_url)
+                except ValueError as exc:
+                    send_json(self, {"ok": False, "error": str(exc)}, 400)
+                    return
+                try:
+                    payload = facebook_metadata.lookup(
+                        source_url, data_path("index", "facebook-metadata"),
+                        atomic_write_text, refresh=query.get("refresh") == ["1"])
+                    send_json(self, payload)
+                except Exception:
+                    send_json(self, {"ok": False, "error": "Facebook public metadata is unavailable. The source URL is unchanged."}, 502)
                 return
 
             if parsed.path == "/youtube-metadata":
