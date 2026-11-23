@@ -341,8 +341,9 @@ Tests: `python3 -m unittest discover -s tools/tests -p 'test_bsv_indexer.py' -v`
 Run the curator against the **same SQLite database and data root** as the
 scanner. It performs no network requests, does not advance scan checkpoints,
 and defaults to a read-only audit. It examines existing selected JSON in SQLite,
-not every Bitcoin SV transaction. The default root is `~/chisel_data`, or the
-`CHISEL_DATA_ROOT` environment variable from the scanner setup.
+not every Bitcoin SV transaction. The `tools/bsv-curate.sh` wrapper loads
+`~/.config/mogwai/bsv.env` just like the scanner launcher. With no config,
+the default root is `~/chisel_data`.
 
 ```bash
 cd "$HOME/mogwai"
@@ -363,6 +364,18 @@ The JSON report gives candidate counts and on-disk byte totals by category:
 All matches are heuristic: a MIME signature in a provider preview is not proof
 that a complete file has been downloaded. The curator does not reconstruct BCAT
 or 1Sat multi-transaction files. No payload bytes are executed.
+
+To publish classification metadata without deleting any transaction files,
+stop the scanner, run the enrichment pass, and restart it:
+
+```bash
+bash tools/bsv-stop.sh
+bash tools/bsv-curate.sh --enrich
+bash tools/bsv-start.sh
+```
+
+This writes the `bsv_curation` table and adds `summary.curation` to the
+published BSV portal records, while preserving all selected archive files.
 
 To apply the classification and safely remove *only* the discard category,
 **stop the background scanner first**. The curator takes the scanner's exclusive
