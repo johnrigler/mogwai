@@ -140,3 +140,7 @@ or sideways four-page strips. Printer work is currently on hold.
 workflow: verify the release archive, capture the real `d.script` session, install
 into a versioned home prefix, and read the directory through SB Shell.
 The local build and installation remain pending; no PHP source fork is required.
+
+## GitHub administration
+
+[Local GitHub console](docs/GITHUB-ADMIN.md): inspect and apply Chisel archive settings; create from public templates. Install with the config installer and launch `~/.local/bin/mogwai-github`.

@@ -24,3 +24,10 @@ copy_if_missing "$repo_root/config-examples/fileproxy.json" "$HOME/.config/filep
 
 printf '\nEdit only what you use. The ledger reader currently supports read-only Polygon.\n'
 printf 'Do not copy signing keys into these files or expose them through FileProxy.\n'
+
+# Install shared runtime files; never replace the user's configuration.
+copy_if_missing "$repo_root/config-examples/github.json" "$HOME/.config/mogwai/github.json"
+copy_if_missing "$repo_root/config-examples/chisel-archive.json" "$HOME/.config/mogwai/chisel-archive.json"
+install -d -m 700 "$HOME/.local/share/mogwai" "$HOME/.local/bin"
+install -m 700 "$repo_root/tools/github_admin.py" "$HOME/.local/share/mogwai/github_admin.py"
+install -m 700 "$repo_root/tools/mogwai-github" "$HOME/.local/bin/mogwai-github"
