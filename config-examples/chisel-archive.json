@@ -1,0 +1,18 @@
+{
+  "match": "Chisel_*",
+  "repository": {
+    "private": false,
+    "default_branch": "main",
+    "has_issues": true,
+    "has_wiki": false,
+    "has_projects": false
+  },
+  "pages": {
+    "enabled": true,
+    "source": {
+      "branch": "main",
+      "path": "/"
+    },
+    "https_enforced": true
+  }
+}
