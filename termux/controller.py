@@ -76,6 +76,7 @@ class Controller(HTTPServer):
         self.services = services
         self.code = secrets.token_urlsafe(18)
         self.session = secrets.token_urlsafe(32)
+        self.message = ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -112,7 +113,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(doc)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy",
@@ -122,6 +123,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(doc)
+
+    def redirect_home(self, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.send_header("Cache-Control", "no-store")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def login(self, message="", status=200):
         self.page(f"<p>{esc(message)}</p>"
@@ -154,7 +164,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
         if self.path != "/":
             return self.page("Not found", 404)
         if self.authenticated():
-            return self.dashboard()
+            return self.dashboard(self.server.message)
         self.login()
 
     def do_POST(self):
@@ -179,22 +189,23 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
             if not hmac.compare_digest(fields.get("code", [""])[0].encode(),
                                        self.server.code.encode()):
                 return self.login("Incorrect code", 403)
-            return self.dashboard(cookie="mogwai_session=" + self.server.session
+            return self.redirect_home(cookie="mogwai_session=" + self.server.session
                                   + "; Path=/; HttpOnly; SameSite=Strict")
         if not self.authenticated():
             return self.login("Log in first", 403)
         if self.path == "/logout":
             self.server.session = secrets.token_urlsafe(32)
             self.server.code = secrets.token_urlsafe(18)
+            self.server.message = ""
             print("New login code:", self.server.code, flush=True)
-            return self.page('<p>Logged out.</p><a href="/">Log in</a>',
-                             cookie="mogwai_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+            return self.redirect_home(cookie="mogwai_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
         sid, action = (fields.get(k, [""])[0] for k in ("service", "action"))
         try:
             argv = command(self.server.services, sid, action)
         except ValueError:
             return self.page("Unknown service or action", 400)
-        self.dashboard(f"{sid} / {action}\n{execute(argv)}")
+        self.server.message = f"{sid} / {action}\n{execute(argv)}"
+        self.redirect_home()
 
 
 def main():

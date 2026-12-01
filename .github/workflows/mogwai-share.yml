@@ -25,3 +25,5 @@ jobs:
           node --check app/sw.js
       - name: Test shares, URL handoff, and offline receiver
         run: node --test tests/mogwai-share.test.cjs tests/mogwai-user-data.test.cjs tests/mogwai-tool-registry.test.cjs
+      - name: Test local Termux controller (mock SSH)
+        run: python3 -m unittest discover -s tests -p test_termux_controller.py
