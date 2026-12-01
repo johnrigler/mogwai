@@ -1,0 +1,47 @@
+name: Deploy Mogwai PWA
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Auto-increment Mogwai app version"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: mogwai-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Stage only reviewed public app assets
+        run: |
+          mkdir -p _pages/app/tools/image-factory _pages/app/recorder
+          cp app/index.html app/app.css app/app.js app/core.js app/targets.js \
+             app/user-data.js app/tool-registry.js app/sw.js \
+             app/manifest.webmanifest app/icon.svg app/icon-192.png \
+             app/icon-512.png _pages/app/
+          cp app/tools/image-factory/index.html _pages/app/tools/image-factory/
+          cp app/recorder/index.html _pages/app/recorder/
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=app/"><title>Mogwai</title><a href="app/">Install or open Mogwai</a>' > _pages/index.html
+          touch _pages/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages
+      - uses: actions/deploy-pages@v4
+        id: deployment

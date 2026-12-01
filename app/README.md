@@ -1,4 +1,13 @@
-# Mogwai share receiver · 0.4.128
+# Mogwai share receiver
+
+## Installation and local control
+
+Install from <https://johnrigler.github.io/mogwai/app/>. The Termux /
+rigler.org tile opens a separate loopback origin on port 1132. Run the
+controller from the local checkout as described in [Termux](../termux/README.md).
+Pages cannot launch Termux, handle SSH keys, or execute shell commands.
+The local page owns login, status and service actions; the hosted app
+neither receives credentials nor fetches the controller API.
 
 ## Home and targets
 
@@ -168,7 +177,7 @@ vanilla-JavaScript web app with no build or package dependencies.
 ## The next device test
 
 1. Open <https://johnrigler.github.io/mogwai/app/> online and reload until
-   **Share receiver · 0.4.4** appears at the top.
+   the current share receiver version appears at the top.
 2. Choose **Open system share test**. This calls the device's system share API
    with a short plain-text message, independently of YouTube.
 3. Choose **Mogwai**, if the system lists it. The receiving window should show

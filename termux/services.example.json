@@ -1,0 +1,10 @@
+{
+  "services": [
+    {
+      "id": "example",
+      "label": "Example service (replace with actual unit)",
+      "unit": "example.service",
+      "scope": "user"
+    }
+  ]
+}

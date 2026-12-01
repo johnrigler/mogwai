@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Mogwai loopback controller; remote execution is a fixed SSH allowlist."""
+import argparse
+import hmac
+import html
+import json
+import re
+import secrets
+import subprocess
+from http.cookies import SimpleCookie, CookieError
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+
+HOST = "127.0.0.1"
+PORT = 1132
+ORIGIN = f"http://{HOST}:{PORT}"
+ACTIONS = {"status": "is-active", "start": "start", "stop": "stop",
+           "restart": "restart"}
+SSH = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+       "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no",
+       "-o", "ClearAllForwardings=yes", "rigler.org"]
+
+
+def inventory(path):
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    items = data["services"]
+    if not isinstance(items, list) or len(items) > 100:
+        raise ValueError("Expected at most 100 services")
+    result = {}
+    for item in items:
+        sid, label, unit = (item[k] for k in ("id", "label", "unit"))
+        scope = item.get("scope", "user")
+        if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", sid)
+                or sid in result or not isinstance(label, str)
+                or not 1 <= len(label) <= 120
+                or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,126}\.service", unit)
+                or scope not in ("user", "system")):
+            raise ValueError("Invalid or duplicate service entry")
+        result[sid] = {"label": label, "unit": unit, "scope": scope}
+    return result
+
+
+def command(services, sid, action):
+    if sid == "ssh" and action == "check":
+        return SSH + ["true"]
+    if sid not in services or action not in ACTIONS:
+        raise ValueError("Unknown service or action")
+    service = services[sid]
+    return SSH + ["systemctl", "--" + service["scope"], "--no-pager",
+                  ACTIONS[action], "--", service["unit"]]
+
+
+def execute(argv):
+    try:
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, errors="replace",
+                           timeout=25, check=False)
+        output = (p.stdout + p.stderr).strip()[:4096]
+        return f"Exit {p.returncode}\n{output}"
+    except subprocess.TimeoutExpired:
+        return "SSH timed out. Remote action outcome is unknown; check status."
+    except OSError as exc:
+        return f"SSH could not run: {exc}"
+
+
+def esc(value):
+    return html.escape(str(value), quote=True)
+
+
+class Controller(HTTPServer):
+    def __init__(self, services):
+        super().__init__((HOST, PORT), Handler)
+        self.services = services
+        self.code = secrets.token_urlsafe(18)
+        self.session = secrets.token_urlsafe(32)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(5)
+        super().setup()
+
+    def log_message(self, *args):
+        # Do not log submitted credentials or service output.
+        pass
+
+    def allowed_host(self):
+        return self.headers.get_all("Host") == [f"{HOST}:{PORT}"]
+
+    def authenticated(self):
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            value = cookie["mogwai_session"].value
+            return hmac.compare_digest(value.encode(), self.server.session.encode())
+        except (CookieError, KeyError):
+            return False
+
+    def page(self, body, status=200, cookie=None):
+        doc = ("""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mogwai local controller</title>
+<style>body{font:16px system-ui;margin:1rem;max-width:50rem}
+button,input{font:inherit;padding:.6rem;margin:.25rem}
+section{border:1px solid #888;padding:.7rem;margin:.7rem 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<h1>Mogwai / Termux</h1><p>SSH target: rigler.org</p>""" + body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(doc)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; style-src 'unsafe-inline'; "
+                         "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.end_headers()
+        self.wfile.write(doc)
+
+    def login(self, message="", status=200):
+        self.page(f"<p>{esc(message)}</p>"
+                  '<form action="/login" method="post">'
+                  '<label>Termux login code <input name="code" type="password" '
+                  'autocomplete="off" required></label><button>Log in</button>'
+                  '</form><p>Use the code printed by the controller.</p>', status)
+
+    def dashboard(self, message="", cookie=None):
+        body = '<form action="/action" method="post"><input type="hidden" '
+        body += 'name="service" value="ssh"><button name="action" value="check">Check SSH</button></form>'
+        if message:
+            body += f"<pre>{esc(message)}</pre>"
+        if not self.server.services:
+            body += "<p>No services configured. Edit the private inventory and restart.</p>"
+        for sid, service in self.server.services.items():
+            body += (f"<section><strong>{esc(service['label'])}</strong>"
+                     f"<p>{esc(service['unit'])} ({esc(service['scope'])})</p>"
+                     '<form action="/action" method="post">'
+                     f'<input type="hidden" name="service" value="{esc(sid)}">')
+            for action in ACTIONS:
+                body += f'<button name="action" value="{action}">{action.title()}</button>'
+            body += "</form></section>"
+        body += '<form action="/logout" method="post"><button>Log out</button></form>'
+        self.page(body, cookie=cookie)
+
+    def do_GET(self):
+        if not self.allowed_host():
+            return self.page("Invalid Host", 403)
+        if self.path != "/":
+            return self.page("Not found", 404)
+        if self.authenticated():
+            return self.dashboard()
+        self.login()
+
+    def do_POST(self):
+        if (not self.allowed_host()
+                or self.headers.get_all("Origin") != [ORIGIN]):
+            return self.page("Invalid Host or Origin", 403)
+        if self.path not in ("/login", "/logout", "/action"):
+            return self.page("Not found", 404)
+        if self.headers.get_content_type() != "application/x-www-form-urlencoded":
+            return self.page("Unsupported form encoding", 415)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= length <= 2048:
+                raise ValueError()
+            fields = parse_qs(self.rfile.read(length).decode("utf-8"),
+                              max_num_fields=4, strict_parsing=True)
+            if any(len(v) != 1 for v in fields.values()):
+                raise ValueError()
+        except (ValueError, UnicodeError):
+            return self.page("Invalid form", 400)
+        if self.path == "/login":
+            if not hmac.compare_digest(fields.get("code", [""])[0].encode(),
+                                       self.server.code.encode()):
+                return self.login("Incorrect code", 403)
+            return self.dashboard(cookie="mogwai_session=" + self.server.session
+                                  + "; Path=/; HttpOnly; SameSite=Strict")
+        if not self.authenticated():
+            return self.login("Log in first", 403)
+        if self.path == "/logout":
+            self.server.session = secrets.token_urlsafe(32)
+            self.server.code = secrets.token_urlsafe(18)
+            print("New login code:", self.server.code, flush=True)
+            return self.page('<p>Logged out.</p><a href="/">Log in</a>',
+                             cookie="mogwai_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+        sid, action = (fields.get(k, [""])[0] for k in ("service", "action"))
+        try:
+            argv = command(self.server.services, sid, action)
+        except ValueError:
+            return self.page("Unknown service or action", 400)
+        self.dashboard(f"{sid} / {action}\n{execute(argv)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path,
+                        default=Path.home() / ".config/mogwai/services.json")
+    args = parser.parse_args()
+    with Controller(inventory(args.config)) as server:
+        print(f"Mogwai controller: {ORIGIN}/", flush=True)
+        print("Login code:", server.code, flush=True)
+        print("Configured services:", len(server.services), flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
