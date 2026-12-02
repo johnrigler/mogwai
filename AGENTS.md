@@ -74,3 +74,22 @@ coverage, certificate validity, local identity pins and PKI trust separate.
 Public export uses an allowlist and never includes home profiles or local
 assessment notes. Never commit real signing keys, passwords or identity test
 fixtures. Adding a signature must retain the original and check restrictions.
+
+## Browser JavaScript and driver development
+
+Use classic vanilla JavaScript scripts, not ES modules. Do not use `import`
+or `export` in browser runtime code. Load dependencies with ordinary script
+tags or dynamically inserted script elements, and use explicit namespaces
+and driver registration. No mandatory Node.js, npm, transpiler or bundler.
+Node.js is acceptable only for explicitly designated development tools.
+Keep browser code directly inspectable and runnable from static hosting
+and IPFS.
+
+Mogwai is the human/agent Web3 interface and owns network discovery, IPFS,
+WebRTC, SSH and other connectivity drivers. Chisel is the ledger-specific
+capability. Preserve the existing Chisel standalone driver distribution;
+plan a small Noble secp256k1 cryptographic core and optional coin-specific
+extensions, loaded only when needed. Loading a driver never grants spending
+or publication authorization. FileProxy is independent storage and transport;
+Daisy is private/internal unless explicitly reviewed for public release.
+These driver changes are a development direction, not implemented behavior.
