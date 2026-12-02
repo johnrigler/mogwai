@@ -33,7 +33,8 @@ Daisy is intentionally named for the Bell Labs *Daisy Bell* computer-singing dem
 
 ## Public annual archives and SB Shell (2026-10-18)
 
-Annual `daisy_YYYY` repositories are intended to be public. The reusable
+Annual `daisy_YYYY` repositories are private/internal by default; only an
+explicitly reviewed public release may be published. The reusable
 [year starter](templates/daisy-year/) belongs in Mogwai and generates an
 empty dated archive with tool references. SB Shell maintains organization,
 numbered units, navigation and print views beyond the ISO WWD coordinate.
