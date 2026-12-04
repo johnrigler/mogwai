@@ -1,5 +1,24 @@
 # Mogwai: implementation notes for assistants
 
+## Main-only development
+
+- Use `main` as the single ongoing development and integration branch.
+  Apply requested fixes and features directly to current `main` in
+  small, reviewable commits. Do not create alternate feature, fix,
+  experimental, release, or assistant work branches unless the user
+  explicitly requests one.
+- Before editing locally, check the branch and working tree and update
+  from `origin/main` with a fast-forward-only pull. Never silently
+  switch a dirty checkout, discard local work, or force-push.
+- Run the relevant tests, report failures, and use reviewed commit
+  hashes for releases and archive distribution. Use ordinary Git
+  history and revert commits for recovery rather than parallel
+  development branches.
+- Preserve old branches with unique commits until their contents have
+  been reviewed. Do not automatically merge or delete historical
+  branches. Apply this same policy to related repositories, including
+  the annual Chisel archives.
+
 Keep the existing user's architecture; don't replace it with generic software scaffolding.
 
 ## User-owned application data
