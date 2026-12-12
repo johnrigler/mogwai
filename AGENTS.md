@@ -1,5 +1,24 @@
 # Mogwai: implementation notes for assistants
 
+## Main-only development
+
+- Use `main` as the single ongoing development and integration branch.
+  Apply requested fixes and features directly to current `main` in
+  small, reviewable commits. Do not create alternate feature, fix,
+  experimental, release, or assistant work branches unless the user
+  explicitly requests one.
+- Before editing locally, check the branch and working tree and update
+  from `origin/main` with a fast-forward-only pull. Never silently
+  switch a dirty checkout, discard local work, or force-push.
+- Run the relevant tests, report failures, and use reviewed commit
+  hashes for releases and archive distribution. Use ordinary Git
+  history and revert commits for recovery rather than parallel
+  development branches.
+- Preserve old branches with unique commits until their contents have
+  been reviewed. Do not automatically merge or delete historical
+  branches. Apply this same policy to related repositories, including
+  the annual Chisel archives.
+
 Keep the existing user's architecture; don't replace it with generic software scaffolding.
 
 ## User-owned application data
@@ -33,7 +52,8 @@ Daisy is intentionally named for the Bell Labs *Daisy Bell* computer-singing dem
 
 ## Public annual archives and SB Shell (2026-10-18)
 
-Annual `daisy_YYYY` repositories are intended to be public. The reusable
+Annual `daisy_YYYY` repositories are private/internal by default; only an
+explicitly reviewed public release may be published. The reusable
 [year starter](templates/daisy-year/) belongs in Mogwai and generates an
 empty dated archive with tool references. SB Shell maintains organization,
 numbered units, navigation and print views beyond the ISO WWD coordinate.
@@ -74,3 +94,22 @@ coverage, certificate validity, local identity pins and PKI trust separate.
 Public export uses an allowlist and never includes home profiles or local
 assessment notes. Never commit real signing keys, passwords or identity test
 fixtures. Adding a signature must retain the original and check restrictions.
+
+## Browser JavaScript and driver development
+
+Use classic vanilla JavaScript scripts, not ES modules. Do not use `import`
+or `export` in browser runtime code. Load dependencies with ordinary script
+tags or dynamically inserted script elements, and use explicit namespaces
+and driver registration. No mandatory Node.js, npm, transpiler or bundler.
+Node.js is acceptable only for explicitly designated development tools.
+Keep browser code directly inspectable and runnable from static hosting
+and IPFS.
+
+Mogwai is the human/agent Web3 interface and owns network discovery, IPFS,
+WebRTC, SSH and other connectivity drivers. Chisel is the ledger-specific
+capability. Preserve the existing Chisel standalone driver distribution;
+plan a small Noble secp256k1 cryptographic core and optional coin-specific
+extensions, loaded only when needed. Loading a driver never grants spending
+or publication authorization. FileProxy is independent storage and transport;
+Daisy is private/internal unless explicitly reviewed for public release.
+These driver changes are a development direction, not implemented behavior.

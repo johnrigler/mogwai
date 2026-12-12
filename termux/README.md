@@ -1,1 +1,108 @@
-these commands get installed into your home bin terminal.
+# Termux controller
+
+The public installation entry point is
+<https://johnrigler.github.io/mogwai/app/>. Install Mogwai with Chrome.
+The Termux / rigler.org tile opens http://127.0.0.1:1132/ in the browser.
+Termux and the PWA are independent processes. The browser cannot install
+packages or start Termux by itself.
+
+## Android setup
+
+In Termux, with access to the private Mogwai checkout:
+
+```sh
+pkg install git python openssh
+git -C ~/mogwai pull --ff-only
+python ~/mogwai/termux/controller.py
+```
+
+If the checkout does not exist, clone it using your existing GitHub
+authentication. The controller binds only to IPv4 loopback. Enter the
+fresh login code printed in Termux into the local browser page. The code
+and session change on each restart. Stop the controller with Ctrl-C.
+Leave Termux running while using the panel. Android may suspend or kill
+background processes; no boot or wake-lock configuration is installed.
+
+## SSH to rigler.org
+
+Use your existing Termux SSH identity. Set the username in
+`~/.ssh/config` if necessary, for example:
+
+```sshconfig
+Host rigler.org
+    User YOUR_SERVER_USER
+    HostName rigler.org
+```
+
+First run `ssh rigler.org` in Termux and verify the server host key using
+a trusted independent source. Then test noninteractive authentication:
+
+```sh
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes rigler.org true
+```
+
+The controller does not enroll keys, forward an agent, accept unknown
+host keys, ask for passwords, or expose credentials to the browser.
+Use an agent locally if your key requires a passphrase. The SSH account
+must have only the server permissions it needs.
+
+## Service inventory
+
+The controller starts with no configured services. SSH check works
+independently. Discover actual service names on rigler.org:
+
+```sh
+ssh rigler.org systemctl --user list-units --type=service --all
+```
+
+Copy the example and edit the service names to match the server:
+
+```sh
+mkdir -p ~/.config/mogwai
+cp -n ~/mogwai/termux/services.example.json ~/.config/mogwai/services.json
+chmod 600 ~/.config/mogwai/services.json
+```
+
+The JSON maps operator-selected labels to existing systemd units.
+The example is a placeholder, not an installed FileProxy or BSV service.
+Restart the controller after changing the inventory. The default scope
+is the SSH account's user systemd manager. System units may be specified
+with scope "system" if the account already has the required permissions.
+No sudo, service installation, or privilege escalation is performed.
+
+Each service has Status, Start, Stop and Restart actions. The browser
+submits only the selected service ID and action. The server builds
+fixed SSH/systemctl arguments from the private inventory and rejects
+unknown actions and units. Status is systemctl is-active; a successful
+start is not proof that an application endpoint is healthy.
+
+## Remote access to Termux
+
+For a second device, prefer OpenSSH over a trusted LAN or private VPN.
+Configure Termux sshd for public-key authentication only, install your
+authorized client key and verify the phone host key before connecting.
+Termux commonly uses port 8022. Do not expose it to the public Internet.
+
+After sshd is configured and running, use the Termux username from
+`whoami` and the reachable phone address:
+
+```sh
+ssh -p 8022 TERMUX_USER@PHONE_ADDRESS
+ssh -N -L 1132:127.0.0.1:1132 -p 8022 TERMUX_USER@PHONE_ADDRESS
+```
+
+The second command is a tunnel. Open http://127.0.0.1:1132/ on the
+client device and enter the controller's current login code. The
+controller remains bound to loopback. A separate SSH session can
+retrieve the code by starting the controller in that session.
+
+## Boundaries
+
+The controller uses a per-process random login code, a session cookie,
+strict Host and Origin validation, same-origin forms and no CORS.
+It does not serve an arbitrary directory or offer a shell endpoint.
+Do not reverse proxy it, bind it to a LAN address or publish it on Pages.
+A compromised local device is outside its trust boundary. No daemon on
+rigler.org is changed by installing the controller.
+
+The existing termux-url-opener remains independent of this controller.

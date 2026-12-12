@@ -1,0 +1,92 @@
+"""Local controller tests: no network SSH or live services required."""
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from http.client import HTTPConnection
+from threading import Thread
+from urllib.parse import urlencode
+
+spec = importlib.util.spec_from_file_location(
+    "controller", Path(__file__).resolve().parents[1] / "termux/controller.py")
+ctl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ctl)
+
+
+class ControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.services = {"scanner": {"label": "Test scanner",
+                                     "unit": "example.service", "scope": "user"}}
+        self.port_patch = patch.multiple(ctl, PORT=0)
+        self.port_patch.start()
+        self.server = ctl.Controller(self.services)
+        ctl.PORT = self.server.server_port
+        self.origin = f"http://127.0.0.1:{ctl.PORT}"
+        self.origin_patch = patch.object(ctl, "ORIGIN", self.origin)
+        self.origin_patch.start()
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        self.origin_patch.stop()
+        self.port_patch.stop()
+
+    def request(self, path, fields=None, cookie=None, origin=None, host=None):
+        conn = HTTPConnection("127.0.0.1", ctl.PORT, timeout=5)
+        headers = {"Host": host or f"127.0.0.1:{ctl.PORT}"}
+        if cookie:
+            headers["Cookie"] = cookie
+        if fields is not None:
+            headers["Origin"] = origin or self.origin
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        conn.request("GET" if fields is None else "POST", path,
+                     body=None if fields is None else urlencode(fields),
+                     headers=headers)
+        response = conn.getresponse()
+        result = response.status, response.getheader("Set-Cookie"), response.read()
+        conn.close()
+        return result
+
+    def test_login_action_and_refresh(self):
+        self.assertEqual(self.request("/action", {"service": "scanner",
+                         "action": "stop"})[0], 403)
+        self.assertEqual(self.request("/login", {"code": "wrong"})[0], 403)
+        status, cookie, _ = self.request("/login", {"code": self.server.code})
+        self.assertEqual(status, 303)
+        cookie = cookie.split(";")[0]
+        self.assertIn(b"Test scanner", self.request("/", cookie=cookie)[2])
+        with patch.object(ctl, "execute", return_value="Exit 0") as run:
+            self.assertEqual(self.request("/action", {"service": "scanner",
+                             "action": "stop"}, cookie, "https://example.org")[0], 403)
+            self.assertEqual(self.request("/action", {"service": "scanner",
+                             "action": "shell"}, cookie)[0], 400)
+            run.assert_not_called()
+            self.assertEqual(self.request("/action", {"service": "scanner",
+                             "action": "stop"}, cookie)[0], 303)
+            run.assert_called_once_with(ctl.SSH + ["systemctl", "--user",
+                                        "--no-pager", "stop", "--", "example.service"])
+            self.assertIn(b"Exit 0", self.request("/", cookie=cookie)[2])
+            self.request("/", cookie=cookie)
+            run.assert_called_once()
+        self.assertEqual(self.request("/logout", {}, cookie)[0], 303)
+        self.assertNotIn(b"Test scanner", self.request("/", cookie=cookie)[2])
+
+    def test_host_rejected(self):
+        self.assertEqual(self.request("/", host="example.org")[0], 403)
+
+    def test_inventory_rejects_command_injection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "services.json"
+            path.write_text(json.dumps({"services": [{"id": "bad",
+                            "label": "Bad", "unit": "a;id.service"}]}))
+            with self.assertRaises(ValueError):
+                ctl.inventory(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

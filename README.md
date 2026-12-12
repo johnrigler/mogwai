@@ -19,6 +19,18 @@ external commitment workflow and planned automatic signature inspection.
 control/status window on port 1132 and movable working root on port 39632.
 These are plans; existing runtime entry points below remain unchanged.
 
+## Install Mogwai
+
+[Install or update Mogwai](https://johnrigler.github.io/mogwai/app/) is the
+canonical PWA entry point. Pages serves only the selected browser assets,
+not the private checkout. Set Pages source to GitHub Actions; the
+deployment runs after the existing version-increment workflow.
+
+The launcher opens the [local Termux controller](termux/README.md) on
+port 1132. The controller authenticates locally and uses OpenSSH to reach
+rigler.org. It is not a hosted shell and does not accept browser-supplied
+commands. The same controller can be reached over an SSH local forward.
+
 ## Share to Chisel
 
 [Install the Mogwai share widget](https://johnrigler.github.io/mogwai/app/)
