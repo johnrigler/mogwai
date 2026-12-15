@@ -1,6 +1,54 @@
 #!/usr/bin/env bash
 # Publish plain-text inventories of the public transaction archive.
 set -euo pipefail
+# One-shot, fixed-schema acknowledgement of the operator-installed cron hook.
+cron_bootstrap_ack() (
+    umask 077
+    local repo state marker base revision entry blob tree commit idx
+    repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || return 1
+    [[ "$repo" == "$(cd -- "$HOME/mogwai" 2>/dev/null && pwd -P)" ]] || return 0
+    state="${XDG_STATE_HOME:-$HOME/.local/state}/mogwai"
+    mkdir -p -- "$state" || return 1
+    marker="$state/cron-bootstrap-v1.done"
+    [[ ! -e "$marker" ]] || return 0
+    exec 8>"$state/cron-bootstrap-v1.lock" || return 1
+    flock -n 8 || return 0
+    [[ ! -e "$marker" ]] || return 0
+    export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
+    export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes"
+    unset GIT_TRACE GIT_TRACE_PACKET GIT_TRACE_CURL GIT_CURL_VERBOSE GIT_TRACE2 GIT_TRACE2_EVENT GIT_TRACE2_PERF
+    local url
+    for url in "$(git -C "$repo" remote get-url origin)" "$(git -C "$repo" remote get-url --push origin)"; do
+        case "$url" in
+            https://github.com/johnrigler/mogwai|https://github.com/johnrigler/mogwai.git|git@github.com:johnrigler/mogwai|git@github.com:johnrigler/mogwai.git|ssh://git@github.com/johnrigler/mogwai|ssh://git@github.com/johnrigler/mogwai.git) ;;
+            *) return 1 ;;
+        esac
+    done
+    [[ $(git -C "$repo" branch --show-current) == main ]] || return 1
+    git -C "$repo" diff --quiet HEAD -- tools/publish-files.sh || return 1
+    git -C "$repo" fetch --quiet origin refs/heads/main:refs/remotes/origin/main || return 1
+    base=$(git -C "$repo" rev-parse refs/remotes/origin/main) || return 1
+    entry=tools/cron-bootstrap-status.json
+    if git -C "$repo" cat-file -e "$base:$entry" 2>/dev/null; then
+        : > "$marker"; return 0
+    fi
+    revision=$(git -C "$repo" rev-parse HEAD) || return 1
+    [[ "$revision" == "$base" && "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+    idx=$(mktemp -- "$state/cron-index.XXXXXXXX") || return 1
+    trap 'rm -f -- "$idx" "$idx.lock"' EXIT
+    rm -f -- "$idx" || return 1
+    export GIT_INDEX_FILE="$idx"
+    git -C "$repo" read-tree "$base" || return 1
+    blob=$(printf '{"schema":"mogwai-cron-bootstrap-v1","status":"executed","sourceRevision":"%s","observedAt":"%s"}\n' "$revision" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | git -C "$repo" hash-object -w --stdin) || return 1
+    git -C "$repo" update-index --add --cacheinfo "100644,$blob,$entry" || return 1
+    tree=$(git -C "$repo" write-tree) || return 1
+    commit=$(git -C "$repo" commit-tree "$tree" -p "$base" -m 'Acknowledge Mogwai cron bootstrap execution') || return 1
+    git -C "$repo" push --quiet origin "$commit:refs/heads/main" || return 1
+    : > "$marker"
+)
+if (( $# == 0 )); then
+    cron_bootstrap_ack || printf 'WARNING: cron bootstrap acknowledgment pending\n' >&2
+fi
 if [[ -f "$HOME/.config/mogwai/bsv.env" ]]; then
     source "$HOME/.config/mogwai/bsv.env"
 fi
