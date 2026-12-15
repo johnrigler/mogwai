@@ -1,5 +1,10 @@
 # Mogwai: implementation notes for assistants
 
+## Cron bootstrap on rigler.org (2026-12-15)
+
+The documented existing one-minute cron runs `$HOME/mogwai/tools/publish-files.sh`. Operator installs the reviewed revision by a manual fast-forward pull on rigler.org. The script now makes a one-time fixed-schema Git acknowledgment at `tools/cron-bootstrap-status.json` on Mogwai main, before the existing inventory work. It publishes only execution timestamp and source revision, using a temporary Git index, noninteractive authentication and a normal fast-forward push; it does not change the checkout or publish logs, local paths or credentials. A local completion marker prevents recurring pushes. A rejected push leaves the existing checkout intact. This is a bootstrap test, not a remote command channel, proof of the host identity, or evidence the archive migration ran. Do not automatically pull arbitrary executable code via cron. Next stage is a separately reviewed Chisel allowlisted dispatcher using existing debug/job-common.sh. Do not remove the existing inventory cron until its consumers have been audited and the replacement is verified.
+
+
 ## Main-only development
 
 - Use `main` as the single ongoing development and integration branch.
