@@ -1912,3 +1912,7 @@ d.fp.ps ()
         - $b;
     done
 }
+d.fp.serve () 
+{ 
+    nohup python3 /home/john/mnt/fileProxy/fp.py serve > /home/john/mnt/fileProxy/fp.log 2>&1 < /dev/null &
+}

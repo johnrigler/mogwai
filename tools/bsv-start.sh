@@ -1,2 +1,4 @@
-#!/usr/bin/env bash
-exec bash "$(dirname -- "${BASH_SOURCE[0]}")/bsv.sh" start "$@"
+m.bsv.start() {
+
+nohup  bash "$(dirname -- "${BASH_SOURCE[0]}")/bsv.sh" start "$@" &
+}
