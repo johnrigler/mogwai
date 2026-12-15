@@ -1,5 +1,7 @@
 # Mogwai
 
+[Mogwai Dispatch](docs/DISPATCH.md) is the planned reusable execution layer for multi-repository solutions. Chisel is the first working prototype; the generic Mogwai runtime is not yet deployed.
+
 [BSV history scanner](docs/BSV-HISTORY-SCANNER.md) runs as a bounded Python
 background job, saves block/transaction checkpoints in SQLite, and exports
 data-heavy public transactions for Chisel's portal.
