@@ -26,3 +26,39 @@ The current one-minute cron runs Chisel debug/dispatch.sh, with locally enabled 
 Keep the proven Chisel cron, shell functions, scripts and current state untouched while archive work proceeds. Use the archive migration as the first real workload. Avoid adding more Chisel-specific assumptions to the generic mechanism. Design the request/result contract here first, then extract reusable code with regression tests and a Chisel profile; prove an independent non-Chisel example. Only after explicit operator-approved cutover, stop the old cron and install a single Mogwai dispatcher for the same host, retaining job history, locks and compatibility entry points. Never run both schedulers against the same jobs concurrently.
 
 This is a design handoff, not authorization to migrate the runtime or change cron.
+
+## Bounded investigation jobs
+
+`tools/investigation.py` supplies a local resumable task frontier. It does
+not schedule jobs, open provider connections, interpret ledger data, or
+publish results. Solutions pass string seed keys and a trusted Python
+handler to `run(path, seeds, expand, max_depth=2, max_nodes=500, max_steps=None)`.
+The handler receives a key and depth and returns a JSON observation and
+child keys. A string child consumes one depth level; a `(key, depth)`
+continuation at the current depth is useful for paging. Node bounds apply
+to all unique admitted task keys, including continuations. Choose keys
+that encode the distinction between different work items.
+
+The worker takes a nonblocking lock and atomically commits each successful
+expansion. A failed or interrupted expansion stays pending and can be
+retried. Handlers that have side effects must be safe to replay. Keep
+checkpoint files in private host state, outside served or Git-published
+trees. `inspect(path)` reads the last committed checkpoint even while a
+handler is running. A drained frontier is `exhausted` or `bounded`
+according to its recorded limits; neither status establishes external
+provider completeness. The solution owns sanitized publication.
+
+To register read-only dotted inspection commands in a trusted interactive
+Bash profile:
+
+```bash
+source /path/to/mogwai/tools/investigation-commands.sh
+m.investigation.register c.L.XEC "${XDG_STATE_HOME:-$HOME/.local/state}/chisel/dispatch/xec-communication-001/graph.json"
+c.L.XEC.stat
+c.L.XEC.coverage
+c.L.XEC.tail 10
+c.L.XEC.search nausicaa
+```
+
+In scripts, call `m.investigation.inspect STATE stat` or invoke the Python
+tool directly. Registration does not start a job or modify cron.
