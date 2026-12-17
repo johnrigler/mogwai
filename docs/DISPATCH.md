@@ -62,3 +62,13 @@ c.L.XEC.search nausicaa
 
 In scripts, call `m.investigation.inspect STATE stat` or invoke the Python
 tool directly. Registration does not start a job or modify cron.
+
+## Coordinated cutover review
+
+For a multi-repository migration, `python3 tools/cutover_guard.py PLAN EVIDENCE publish|resume|post-publication`
+checks a checkpoint without executing anything. The plan supplies exact source revisions,
+candidate revisions and a preservation manifest digest; the solution must supply verified
+checkpoint evidence and compare live revisions. A digest is a reference to the underlying
+evidence, not proof on its own. Do not bypass writer drain, private preservation, or the
+live checks by hand-authoring success values. The existing locally enabled solution dispatcher
+remains the only execution mechanism and no second scheduler is installed.
