@@ -76,6 +76,31 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.request("/logout", {}, cookie)[0], 303)
         self.assertNotIn(b"Test scanner", self.request("/", cookie=cookie)[2])
 
+    def test_mail_review_and_single_submit(self):
+        fields = {"to": "reader@example.org", "subject": "test", "body": "<script>alert(1)</script>"}
+        self.assertEqual(self.request("/mail-preview", fields)[0], 403)
+        status, cookie, _ = self.request("/login", {"code": self.server.code})
+        cookie = cookie.split(";")[0]
+        self.assertIn(b"Review draft", self.request("/mail", cookie=cookie)[2])
+        with patch.object(ctl.proton_mail, "send", return_value="SMTP accepted") as send:
+            self.assertEqual(self.request("/mail-preview", fields, cookie, "https://example.org")[0], 403)
+            status, _, html = self.request("/mail-preview", fields, cookie)
+            self.assertEqual(status, 200)
+            self.assertNotIn(b"<script>", html)
+            self.assertIn(b"&lt;script&gt;", html)
+            token = self.server.mail_draft[0]
+            send.assert_not_called()
+            self.assertEqual(self.request("/mail-send", {"token": "wrong"}, cookie)[0], 409)
+            self.assertEqual(self.request("/mail-send", {"token": token}, cookie)[0], 303)
+            send.assert_called_once_with(fields["to"], fields["subject"], fields["body"])
+            self.assertEqual(self.request("/mail-send", {"token": token}, cookie)[0], 409)
+            self.assertIn(b"SMTP accepted", self.request("/mail", cookie=cookie)[2])
+            send.assert_called_once()
+        self.request("/mail-preview", fields, cookie)
+        self.request("/logout", {}, cookie)
+        self.assertIsNone(self.server.mail_draft)
+        self.assertNotIn(b"Review draft", self.request("/mail", cookie=cookie)[2])
+
     def test_host_rejected(self):
         self.assertEqual(self.request("/", host="example.org")[0], 403)
 

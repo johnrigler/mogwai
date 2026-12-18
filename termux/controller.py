@@ -7,10 +7,15 @@ import json
 import re
 import secrets
 import subprocess
+import sys
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
+
+# Same local checkout for script launch and importlib-based tests.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import proton_mail
 
 HOST = "127.0.0.1"
 PORT = 1132
@@ -77,6 +82,8 @@ class Controller(HTTPServer):
         self.code = secrets.token_urlsafe(18)
         self.session = secrets.token_urlsafe(32)
         self.message = ""
+        self.mail_draft = None
+        self.mail_message = ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -105,9 +112,9 @@ class Handler(BaseHTTPRequestHandler):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mogwai local controller</title>
 <style>body{font:16px system-ui;margin:1rem;max-width:50rem}
-button,input{font:inherit;padding:.6rem;margin:.25rem}
+button,input,textarea{font:inherit;padding:.6rem;margin:.25rem}
 section{border:1px solid #888;padding:.7rem;margin:.7rem 0}
-pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}textarea{width:95%;box-sizing:border-box}</style>
 <h1>Mogwai / Termux</h1><p>SSH target: rigler.org</p>""" + body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -124,9 +131,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
         self.end_headers()
         self.wfile.write(doc)
 
-    def redirect_home(self, cookie=None):
+    def redirect_home(self, cookie=None, location="/"):
         self.send_response(303)
-        self.send_header("Location", "/")
+        self.send_header("Location", location)
         self.send_header("Cache-Control", "no-store")
         if cookie:
             self.send_header("Set-Cookie", cookie)
@@ -155,15 +162,77 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
             for action in ACTIONS:
                 body += f'<button name="action" value="{action}">{action.title()}</button>'
             body += "</form></section>"
+        body += '<section><a href="/mail">Proton Mail</a><p>Compose or submit using the local SMTP bridge.</p></section>'
         body += '<form action="/logout" method="post"><button>Log out</button></form>'
         self.page(body, cookie=cookie)
+
+    def mail_page(self):
+        body = '<p><a href="/">Back to controller</a> · <a href="https://mail.proton.me/" rel="noreferrer">Open Proton Mail</a></p><h2>Proton Mail</h2>'
+        if self.server.mail_message:
+            body += f"<p>{esc(self.server.mail_message)}</p>"
+        body += ('<p>SMTP is optional and experimental for free accounts. '
+                 'Review a draft or open it in your device mail handler.</p>'
+                 '<form action="/mail-preview" method="post">'
+                 '<label>To <input name="to" type="email" required maxlength="254" autocomplete="off"></label>'
+                 '<label>Subject <input name="subject" maxlength="500" autocomplete="off"></label>'
+                 '<label>Message <textarea name="body" rows="8" autocomplete="off"></textarea></label>'
+                 '<button>Review draft</button></form>'
+                 '<form action="/mail-check" method="post"><button>Check SMTP login</button></form>')
+        self.page(body)
+
+    def mail_preview(self, fields):
+        to, subject, body = (fields.get(k, [""])[0] for k in ("to", "subject", "body"))
+        try:
+            proton_mail.validate(to, subject, body)
+            url = proton_mail.composer_url(to, subject, body)
+        except proton_mail.MailError as exc:
+            return self.page(f'<p>{esc(exc)}</p><a href="/mail">Back</a>', 400)
+        token = secrets.token_urlsafe(24)
+        self.server.mail_draft = (token, to, subject, body)
+        markup = (f'<a href="/mail">Back</a><h2>Review draft</h2><p>To: {esc(to)}</p>'
+                  f'<p>Subject: {esc(subject)}</p><pre>{esc(body)}</pre>')
+        if len(url) <= 8000:
+            markup += f'<p><a href="{esc(url)}" rel="noreferrer">Open draft in mail app</a> (does not send).</p>'
+        else:
+            markup += '<p>Draft is too long for a reliable mailto handoff.</p>'
+        markup += ('<form action="/mail-send" method="post">'
+                   f'<input type="hidden" name="token" value="{esc(token)}">'
+                   '<button>Send now via local SMTP</button></form>'
+                   '<form action="/mail-cancel" method="post"><button>Discard draft</button></form>')
+        self.page(markup)
+
+    def mail_action(self, fields):
+        if self.path == "/mail-preview":
+            return self.mail_preview(fields)
+        if self.path == "/mail-cancel":
+            self.server.mail_draft = None
+            self.server.mail_message = "Draft discarded."
+        elif self.path == "/mail-check":
+            try:
+                self.server.mail_message = proton_mail.check()
+            except proton_mail.MailError as exc:
+                self.server.mail_message = str(exc)
+        elif self.path == "/mail-send":
+            draft = self.server.mail_draft
+            token = fields.get("token", [""])[0]
+            if draft is None or not hmac.compare_digest(token.encode(), draft[0].encode()):
+                return self.page('Draft expired or already submitted. <a href="/mail">Back</a>', 409)
+            self.server.mail_draft = None
+            try:
+                self.server.mail_message = proton_mail.send(*draft[1:])
+            except proton_mail.MailError as exc:
+                self.server.mail_message = str(exc)
+        self.redirect_home(location="/mail")
 
     def do_GET(self):
         if not self.allowed_host():
             return self.page("Invalid Host", 403)
-        if self.path != "/":
+        if self.path not in ("/", "/mail"):
             return self.page("Not found", 404)
         if self.authenticated():
+            if self.path == "/mail":
+                self.server.mail_draft = None
+                return self.mail_page()
             return self.dashboard(self.server.message)
         self.login()
 
@@ -171,16 +240,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
         if (not self.allowed_host()
                 or self.headers.get_all("Origin") != [ORIGIN]):
             return self.page("Invalid Host or Origin", 403)
-        if self.path not in ("/login", "/logout", "/action"):
+        mail_paths = ("/mail-preview", "/mail-send", "/mail-check", "/mail-cancel")
+        if self.path not in ("/login", "/logout", "/action") + mail_paths:
             return self.page("Not found", 404)
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             return self.page("Unsupported form encoding", 415)
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 <= length <= 2048:
+            if not 0 <= length <= (220000 if self.path == "/mail-preview" else 2048):
                 raise ValueError()
             fields = parse_qs(self.rfile.read(length).decode("utf-8"),
-                              max_num_fields=4, strict_parsing=True)
+                              max_num_fields=4, strict_parsing=True, keep_blank_values=True)
             if any(len(v) != 1 for v in fields.values()):
                 raise ValueError()
         except (ValueError, UnicodeError):
@@ -197,8 +267,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
             self.server.session = secrets.token_urlsafe(32)
             self.server.code = secrets.token_urlsafe(18)
             self.server.message = ""
+            self.server.mail_draft = None
+            self.server.mail_message = ""
             print("New login code:", self.server.code, flush=True)
             return self.redirect_home(cookie="mogwai_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+        if self.path in mail_paths:
+            return self.mail_action(fields)
         sid, action = (fields.get(k, [""])[0] for k in ("service", "action"))
         try:
             argv = command(self.server.services, sid, action)

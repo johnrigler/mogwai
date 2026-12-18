@@ -33,6 +33,13 @@ port 1132. The controller authenticates locally and uses OpenSSH to reach
 rigler.org. It is not a hosted shell and does not accept browser-supplied
 commands. The same controller can be reached over an SSH local forward.
 
+## Proton Mail
+
+[Outbound mail driver and deployment](docs/PROTON-MAIL.md) adds a local composer
+and loopback SMTP adapter for scripts and Mogwai. Free-account automated
+sending requires a separately validated third-party bridge. The preferred
+private deployment is rigler.org, accessed from Android and Chromebook by SSH.
+
 ## Share to Chisel
 
 [Install the Mogwai share widget](https://johnrigler.github.io/mogwai/app/)

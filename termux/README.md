@@ -96,6 +96,13 @@ client device and enter the controller's current login code. The
 controller remains bound to loopback. A separate SSH session can
 retrieve the code by starting the controller in that session.
 
+## Proton Mail
+
+The local controller provides an authenticated composer at `/mail`. See
+[Proton Mail deployment](../docs/PROTON-MAIL.md) for a free-account bridge
+experiment, terminal CLI and server-side configuration over an SSH tunnel.
+No bridge is installed automatically and no account credentials reach Pages.
+
 ## Boundaries
 
 The controller uses a per-process random login code, a session cookie,
