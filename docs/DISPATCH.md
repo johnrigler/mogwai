@@ -72,3 +72,34 @@ checkpoint evidence and compare live revisions. A digest is a reference to the u
 evidence, not proof on its own. Do not bypass writer drain, private preservation, or the
 live checks by hand-authoring success values. The existing locally enabled solution dispatcher
 remains the only execution mechanism and no second scheduler is installed.
+
+
+## Private delivery after a solution event (design, not deployed)
+
+Mogwai owns the user's inbox and delivery preferences. A solution asks Mogwai to
+send a message; it does not choose a browser or notification transport. The
+solution's type and a stable event ID are opaque to the delivery layer.
+
+- **First workload: an incoming eCash payment.** The user opts in a watch-only
+  receiving address or wallet feed. FileProxy queries the public ledger within
+  its existing shared budget. Chisel interprets the matching outputs and emits
+  one `payment.received` event per watched destination and transaction, with
+  the chain, transaction ID, amount in atomic units, confirmation state and
+  timestamp. A confirmation update edits the same inbox item; it must not send
+  a second new-payment alert. Historical records seed the checkpoint, not an
+  alert backlog. Never request a seed phrase or signing key.
+- **Mogwai delivery:** accept only registered producer identities and configured
+  recipient routes. Put the event in a durable, access-controlled inbox before
+  acknowledging it. Dedupe retries by event ID; record read state separately
+  from producer acknowledgement. Pending items remain available after logout,
+  restart, and a device being offline. Do not use a public repo, shared archive,
+  dispatcher transcript, or browser cache as the private inbox. On a shared or
+  locked screen, use a generic notice rather than the amount or address.
+- **Chromebook acceptance:** open the authenticated Mogwai inbox in the user's
+  Chromebook session. Verify the test event appears once even if it arrived
+  while the app was closed, and that the wallet's independent notification is
+  unaffected. An OS-login alert without opening Mogwai requires a separately
+  configured session-start or opted-in push path; the current PWA's local
+  receipt store does not provide either. An in-app unread item is not proof of
+  push delivery. Test signed-out isolation, duplicates, restart, and one actual
+  observed transaction without sending or spending funds.
