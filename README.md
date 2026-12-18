@@ -33,6 +33,12 @@ port 1132. The controller authenticates locally and uses OpenSSH to reach
 rigler.org. It is not a hosted shell and does not accept browser-supplied
 commands. The same controller can be reached over an SSH local forward.
 
+## Domain mail
+
+[rigler.org mail recovery](docs/RIGLER-MAIL.md) describes the first native mail
+host, separate Unix identities and read-only readiness diagnostic. The
+Proton-specific experiment below is independent of domain mail.
+
 ## Proton Mail
 
 [Outbound mail driver and deployment](docs/PROTON-MAIL.md) adds a local composer
