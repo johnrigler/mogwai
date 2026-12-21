@@ -309,13 +309,32 @@ if (typeof navigator.share !== "function") {
   $("system-share-status").textContent = "This browser cannot open system sharing from a page. Mogwai may still receive shares from other apps.";
 }
 $("update-app").addEventListener("click", async () => {
+  const recovery = $("hosted-update-recovery");
+  recovery.hidden = true;
+  const current = new URL(location.href);
+  const loopback = ["localhost", "localhost.", "[::1]"].includes(current.hostname) || /^127\.(?:\d{1,3}\.){2}\d{1,3}$/.test(current.hostname);
+  let checkingWorker = false;
   $("update-app").disabled = true;
   status("Checking for the latest Mogwai app…");
   try {
     const draft = $("shared-url").value;
     if (new TextEncoder().encode(draft).byteLength > 70000) throw new Error("Copy this large draft before updating; it cannot be restored automatically.");
+    checkingWorker = true;
     const registration = await navigator.serviceWorker?.getRegistration();
     if (registration) await registration.update();
+    else if (loopback) {
+      // With no registration, don't navigate away from a recoverable cached draft
+      // until this local server has answered on the expected worker path.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const worker = await fetch(new URL("sw.js", current), {
+          cache: "no-store", mode: "same-origin", redirect: "error", signal: controller.signal,
+        });
+        if (!worker.ok) throw new Error("The local service worker did not respond.");
+      } finally { clearTimeout(timer); }
+    }
+    checkingWorker = false;
     const target = new URL(location.pathname, location.href);
     target.searchParams.set("update", String(Date.now()));
     const restore = new URLSearchParams({review: "1"});
@@ -324,7 +343,12 @@ $("update-app").addEventListener("click", async () => {
     target.hash = restore.toString();
     location.replace(target.href);
   } catch (error) {
-    status("Could not update: " + error.message + " Your current content is still here.", true);
+    if (loopback && checkingWorker) {
+      status("Could not update this local copy. Your current content is still here.", true);
+      recovery.hidden = false;
+    } else {
+      status("Could not update: " + error.message + " Your current content is still here.", true);
+    }
     $("update-app").disabled = false;
   }
 });

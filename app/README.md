@@ -196,7 +196,11 @@ system chooser.
 registration, requests a fresh page with a unique update URL, and restores the
 current receipt and prepared text through a temporary fragment. An update does
 not automatically hand a restored YouTube link to Chisel. The version label is
-plain text, not a home or update link.
+plain text, not a home or update link. If the original local server no longer
+answers, the current app offers a separate hosted install link and leaves the
+local draft open. It does not transfer receipts, drafts, or settings between
+origins. Older localhost installs that cannot receive this update can open the
+hosted page directly and install it separately.
 
 **Install Mogwai** also stays visible. When Chrome supplies an installation
 prompt, the button opens it; otherwise it opens installation instructions.

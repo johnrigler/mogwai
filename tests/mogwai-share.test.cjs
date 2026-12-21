@@ -55,7 +55,7 @@ function controller(share, options = {}) {
   const storage = new Map(options.storage || []), session = new Map(options.session || []), navigations = [], events = {}, history = [];
   const makeStorage = map => ({getItem(key) {if (options.noStorage) throw Error("blocked"); return map.get(key) || null;}, setItem(key, value) {if (options.noStorage) throw Error("blocked"); map.set(key, value);}, removeItem(key) {if (options.noStorage) throw Error("blocked"); map.delete(key);}});
   const location = {protocol: "https:", pathname: "/mogwai/app/", search: options.search || "", hash: options.hash ?? (share !== null && share !== undefined ? (options.review ? "#review=1&share=" : "#share=") + encodeURIComponent(JSON.stringify(share)) : ""), replace(target) {navigations.push(target);}, assign(target) {navigations.push(target);}};
-  location.href = "https://example.test" + location.pathname + location.search + location.hash;
+  location.href = (options.origin || "https://example.test") + location.pathname + location.search + location.hash;
   const ctx = vm.createContext({document: {cookie: options.cookie || "", getElementById(id) {assert.ok(nodes.has(id), id); return nodes.get(id);}}, crypto: webcrypto, URL, URLSearchParams, TextEncoder, AbortController, setTimeout, clearTimeout, fetch: options.fetch || (async () => {throw Error("Offline");}), location, navigator: options.navigator || {}, history: {replaceState(...args) {history.push(args); location.href = new URL(args[2], location.href).href; location.hash = new URL(location.href).hash; location.search = new URL(location.href).search;}},
     localStorage: makeStorage(storage), sessionStorage: makeStorage(session), addEventListener(type, handler) {events[type] = handler;}});
   ctx.window = ctx;
@@ -394,6 +394,26 @@ test("an update failure leaves content in place and allows retry", async () => {
   assert.equal(ui.nodes.get("shared-url").value, "Keep my note");
   assert.equal(ui.nodes.get("update-app").disabled, false);
   assert.match(ui.nodes.get("status").textContent, /current content is still here/);
+});
+test("an unavailable localhost update offers a fixed separate hosted install without moving local data", async () => {
+  for (const serviceWorker of [undefined, {async getRegistration() {return {async update() {throw Error("Offline");}};}}]) {
+    const ui = controller({text: "Local receipt"}, {origin: "http://127.0.0.1:39692", navigator: {serviceWorker}});
+    ui.nodes.get("shared-url").value = "Local draft";
+    await ui.nodes.get("update-app").listeners.click();
+    assert.equal(ui.navigations.length, 0);
+    assert.equal(ui.nodes.get("shared-url").value, "Local draft");
+    assert.equal(JSON.parse(ui.nodes.get("received-data").textContent).text, "Local receipt");
+    assert.equal(ui.nodes.get("hosted-update-recovery").hidden, false);
+    assert.equal(ui.nodes.get("update-app").disabled, false);
+  }
+  const html = readFileSync(path.join(base, "index.html"), "utf8");
+  assert.match(html, /id="hosted-update-recovery"[^>]+hidden><a href="https:\/\/johnrigler\.github\.io\/mogwai\/app\/" target="_blank" rel="noopener noreferrer"/);
+});
+test("a working local update stays on the local origin", async () => {
+  const ui = controller(null, {origin: "http://localhost:39692", fetch: async () => ({ok: true})});
+  await ui.nodes.get("update-app").listeners.click();
+  assert.equal(new URL(ui.navigations[0]).origin, "http://localhost:39692");
+  assert.equal(ui.nodes.get("hosted-update-recovery").hidden, true);
 });
 test("existing default Chisel settings receive the fresh compatible page without replacing custom hosts", () => {
   const old = controller(null, {storage: [["mogwai.chisel-url.v1", "https://johnrigler.github.io/chisel/"]]});
