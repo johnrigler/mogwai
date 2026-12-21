@@ -24,3 +24,14 @@ test("Lantern discovery requires an actual Lantern response",async()=>{
   assert.equal((await T.health(base,"lantern",async()=>({ok:true,json:async()=>({ok:true,service:"other"})}))).ok,false);
   assert.equal((await T.health(base,"lantern",async()=>({ok:false,status:503}))).ok,false);
 });
+
+test("Lantern previews use the selected server's game catalogue, including additional safe IDs",async()=>{
+  const games=T.gamePreviews({zork1:{present:true},zork2:{present:false},new_game:{present:true},"<script>":{present:true}});
+  assert.equal(games.length,3);
+  assert.equal(games[0].title,"Zork I");
+  assert.equal(games[1].present,false);
+  assert.equal(games[2].title,"new_game");
+  const healthy=await T.health("https://example.test/lantern/","lantern",async()=>({ok:true,json:async()=>({ok:true,service:"lantern",dfrotz:true,games:{zork3:{present:true}}})}));
+  assert.equal(healthy.games[0].mark,"III");
+  assert.equal(healthy.games.length,1);
+});

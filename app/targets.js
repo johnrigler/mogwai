@@ -28,6 +28,36 @@
   }
   function defaults() { return {profiles:[{...DEFAULT}],active:0}; }
   function fetchOptions(url) { return url.protocol === "http:" && loopback(url.hostname) ? {targetAddressSpace:"loopback"} : {}; }
+  const knownGames = [{id:"zork1",title:"Zork I",mark:"I"},{id:"zork2",title:"Zork II",mark:"II"},{id:"zork3",title:"Zork III",mark:"III"}];
+  function gamePreviews(games) {
+    if (!games || typeof games !== "object") return knownGames.map(g=>({...g,present:null}));
+    return Object.entries(games).filter(([id])=>/^[a-z0-9_-]{1,40}$/i.test(id)).slice(0,24).map(([id,game])=>{
+      const known=knownGames.find(g=>g.id===id);
+      return {...(known || {id,title:id,mark:id.slice(0,3).toUpperCase()}),present:game?.present===true};
+    });
+  }
+  let currentGames=gamePreviews();
+  function renderLanternPreview(container) {
+    if(!container || !root.document)return;
+    container.replaceChildren();
+    for(const game of currentGames) {
+      const item=root.document.createElement("span");
+      item.className="lantern-game-thumb";
+      item.dataset.game=game.id;
+      if(game.present===false) item.classList.add("unavailable");
+      const mark=root.document.createElement("b");
+      mark.setAttribute("aria-hidden","true");mark.textContent=game.mark;
+      const title=root.document.createElement("small");
+      title.textContent=game.title;
+      item.append(mark,title);
+      if(game.present===false){item.title="Not installed on this server";item.setAttribute("aria-label",game.title+" · unavailable");}
+      container.append(item);
+    }
+  }
+  function updateLanternPreviews(games) {
+    currentGames=games;
+    root.document.querySelectorAll(".lantern-game-previews").forEach(renderLanternPreview);
+  }
   function lanternURL(base) {
     const url = new URL("https://johnrigler.github.io/lantern/lantern.html");
     url.searchParams.set("server", endpoint(base));
@@ -43,8 +73,8 @@
       const body = await response.json();
       if (body?.ok !== true || (service === "lantern" && body.service !== "lantern")) throw Error("Unexpected health response");
       if (service === "lantern") {
-        const games = Object.values(body.games || {}).filter(g => g?.present === true).length;
-        return {ok:true,message:body.dfrotz && games ? "Available · " + games + " game(s)" : "Server online · game runtime/files not confirmed"};
+        const previews=gamePreviews(body.games||{}), games=previews.filter(g=>g.present===true).length;
+        return {ok:true,games:previews,message:body.dfrotz && games ? "Available · " + games + " game(s)" : "Server online · game runtime/files not confirmed"};
       }
       return {ok:true,message:"Available"};
     } catch(error) {
@@ -58,7 +88,7 @@
     if (!active().fileproxy) throw Error("No FileProxy configured for this target");
     return new URL("youtube-metadata", active().fileproxy).href;
   }
-  root.MogwaiTargets = {endpoint, profile, config, defaults, fetchOptions, lanternURL, health, active, metadataURL};
+  root.MogwaiTargets = {endpoint, profile, config, defaults, fetchOptions, lanternURL, health, active, metadataURL, gamePreviews, renderLanternPreview};
   if (!root.document) return;
   const $ = id => root.document.getElementById(id);
   if (!$("target-select")) return;
@@ -74,12 +104,14 @@
   }
   async function check() {
     const token=++serial, p=active();
+    updateLanternPreviews(gamePreviews());
     $("lantern-launch").hidden=true; $("lantern-launch").removeAttribute("href");
     $("lantern-state").textContent=p.lantern?"Checking…":"Not configured";
     $("fileproxy-state").textContent=p.fileproxy?"FileProxy · Checking…":"FileProxy · Not configured";
     await Promise.all([health(p.lantern,"lantern").then(result=>{
       if(token!==serial)return;
       $("lantern-state").textContent=result.message;
+      if(result.ok)updateLanternPreviews(result.games);
       if(result.ok){$("lantern-launch").href=lanternURL(p.lantern);$("lantern-launch").hidden=false;}
     }),health(p.fileproxy,"fileproxy").then(result=>{
       if(token===serial)$("fileproxy-state").textContent="FileProxy · "+result.message;
