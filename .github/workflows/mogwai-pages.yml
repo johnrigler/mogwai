@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p _pages/app/tools/image-factory _pages/app/recorder
           cp app/index.html app/app.css app/app.js app/core.js app/targets.js \
-             app/user-data.js app/tool-registry.js app/sw.js \
+             app/user-data.js app/tool-registry.js app/home-launcher.js app/sw.js \
              app/manifest.webmanifest app/icon.svg app/icon-192.png \
              app/icon-512.png _pages/app/
           cp app/tools/image-factory/index.html _pages/app/tools/image-factory/

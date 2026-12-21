@@ -15,6 +15,7 @@ function updateChiselHome() {
   try {
     const url = new URL($("chisel-url").value);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw Error("Invalid address");
+    url.searchParams.set("from", "mogwai");
     home.href = url.href;
   } catch { home.removeAttribute?.("href"); }
 }
@@ -267,7 +268,9 @@ function openChisel(event) {
     const target = MogwaiShare.chiselURL($("chisel-url").value, selected.content, record);
     try { localStorage.setItem(CHISEL, $("chisel-url").value); } catch {}
     status("Opening Chisel…");
-    location.assign(target);
+    const launch = new URL(target);
+    launch.searchParams.set("from", "mogwai");
+    location.assign(launch.href);
   } catch (error) { status(error.message, true); }
 }
 $("share-form").addEventListener("submit", openChisel);
@@ -357,7 +360,9 @@ function dispatchDefaultShare(description) {
     try { sessionStorage.removeItem(LAST); } catch {}
     preview();
     status("Opening Chisel…");
-    location.assign(target);
+    const launch = new URL(target);
+    launch.searchParams.set("from", "mogwai");
+    location.assign(launch.href);
     return true;
   } catch (error) {
     $("shared-url").value = description.content;
@@ -370,6 +375,9 @@ function receiveFromLocation() {
   const query = new URLSearchParams(location.search);
   const hasShare = fragment.has("share") || ["title", "text", "url"].some(key => query.has(key));
   let incoming = null, received = null;
+  if (hasShare || fragment.has("share-error") || fragment.has("draft")) {
+    $("mogwai-main").prepend($("share-panel"));
+  }
   if (hasShare) {
     // A new receipt must not inherit a previous link from this browser session.
     $("shared-url").value = "";

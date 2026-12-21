@@ -1,0 +1,117 @@
+(function (root) {
+  "use strict";
+  const DEFAULT = "https://johnrigler.github.io/";
+  const KEY = "mogwai.home.v1";
+
+  function httpsURL(value, base) {
+    if (!value || value.length > 2048) throw Error("Enter an HTTPS home page.");
+    const url = new URL(value.trim(), base);
+    if (url.protocol !== "https:" || url.username || url.password)
+      throw Error("Use an HTTPS address without credentials.");
+    return url.href;
+  }
+
+  function links(html, base, document) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const marked = template.content.querySelector("[data-mogwai-apps]");
+    const candidates = marked ? marked.querySelectorAll("a[href]") :
+      [...template.content.querySelectorAll(".grid .card")].flatMap(card => {
+        const link = card.querySelector("a[href]");
+        return link ? [link] : [];
+      });
+    const seen = new Set();
+    const result = [];
+    for (const link of candidates) {
+      try {
+        const href = httpsURL(link.getAttribute("href"), base);
+        if (seen.has(href)) continue;
+        const name = (link.getAttribute("data-mogwai-app") ||
+          (!marked && link.closest(".card")?.querySelector("h3")?.textContent) ||
+          link.textContent).trim().replace(/\s+/g, " ").slice(0, 100);
+        if (!name) continue;
+        seen.add(href);
+        result.push({href, name});
+        if (result.length === 48) break;
+      } catch {}
+    }
+    return result;
+  }
+
+  if (typeof module !== "undefined" && module.exports) module.exports = {httpsURL};
+  if (!root.document) return;
+  const $ = id => document.getElementById(id);
+  let home = DEFAULT, controller;
+  try { home = httpsURL(localStorage.getItem(KEY) || DEFAULT); } catch {}
+
+  async function show() {
+    controller?.abort();
+    const request = controller = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 5000);
+    $("launcher-url").value = home;
+    $("launcher-source").href = home;
+    $("launcher-source").textContent = new URL(home).hostname;
+    $("home-projects").replaceChildren();
+    $("launcher-status").textContent = "Loading projects…";
+    try {
+      const requestURL = new URL(home);
+      requestURL.hash = "";
+      const r = await fetch(requestURL.href, {credentials:"omit", referrerPolicy:"no-referrer",
+        redirect:"error", signal:request.signal});
+      if (!r.ok || !/text\/html/i.test(r.headers.get("content-type") || ""))
+        throw Error("Home page unavailable");
+      const reader = r.body.getReader();
+      const decoder = new TextDecoder();
+      let html = "", bytes = 0;
+      for (;;) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > 524288) {
+          await reader.cancel();
+          throw Error("Home page too large");
+        }
+        html += decoder.decode(value, {stream:true});
+      }
+      html += decoder.decode();
+      if (request !== controller) return;
+      const rows = links(html, requestURL.href, document);
+      for (const row of rows) {
+        const a = document.createElement("a");
+        a.className = "tool-tile";
+        const href = new URL(row.href);
+        if (href.origin === new URL(DEFAULT).origin && /^\/chisel(?:\/(?:index\.html)?)?$/.test(href.pathname))
+          href.searchParams.set("from", "mogwai");
+        a.href = href.href;
+        a.rel = "noreferrer";
+        a.textContent = row.name;
+        $("home-projects").append(a);
+      }
+      $("launcher-status").textContent = rows.length ? "" :
+        "No project links found. You can still open the home page.";
+    } catch {
+      if (request === controller) $("launcher-status").textContent =
+        "Can’t load project tiles here. You can still open the home page or use Mogwai tools.";
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  $("launcher-settings").addEventListener("submit", event => {
+    event.preventDefault();
+    try {
+      const next = httpsURL($("launcher-url").value);
+      if (next === DEFAULT) localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, next);
+      home = next;
+      show();
+    } catch (e) { $("launcher-status").textContent = e.message; }
+  });
+  $("launcher-reset").addEventListener("click", () => {
+    try { localStorage.removeItem(KEY); }
+    catch { $("launcher-status").textContent = "Could not clear the saved home."; return; }
+    home = DEFAULT;
+    show();
+  });
+  show();
+})(typeof window !== "undefined" ? window : globalThis);

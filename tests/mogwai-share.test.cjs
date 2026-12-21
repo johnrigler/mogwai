@@ -51,7 +51,7 @@ test("the Chisel handoff preserves the selected base and supplies only OP_RETURN
 function controller(share, options = {}) {
   const nodes = new Map();
   const ids = [...readFileSync(path.join(base, "index.html"), "utf8").matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
-  for (const name of ids) nodes.set(name, {value: "", textContent: "", disabled: false, hidden: false, listeners: {}, addEventListener(type, handler) {this.listeners[type] = handler;}});
+  for (const name of ids) nodes.set(name, {value: "", textContent: "", disabled: false, hidden: false, listeners: {}, prepend(child) {this.firstChild = child;}, addEventListener(type, handler) {this.listeners[type] = handler;}});
   const storage = new Map(options.storage || []), session = new Map(options.session || []), navigations = [], events = {}, history = [];
   const makeStorage = map => ({getItem(key) {if (options.noStorage) throw Error("blocked"); return map.get(key) || null;}, setItem(key, value) {if (options.noStorage) throw Error("blocked"); map.set(key, value);}, removeItem(key) {if (options.noStorage) throw Error("blocked"); map.delete(key);}});
   const location = {protocol: "https:", pathname: "/mogwai/app/", search: options.search || "", hash: options.hash ?? (share !== null && share !== undefined ? (options.review ? "#review=1&share=" : "#share=") + encodeURIComponent(JSON.stringify(share)) : ""), replace(target) {navigations.push(target);}, assign(target) {navigations.push(target);}};
@@ -62,6 +62,12 @@ function controller(share, options = {}) {
   vm.runInContext(core + "\n" + userData + "\n" + app, ctx);
   return {nodes, navigations, storage, session, history, events, location};
 }
+test("ordinary launch keeps Home first; incoming shares put the share panel first", () => {
+  const home = controller(null);
+  assert.equal(home.nodes.get("mogwai-main").firstChild, undefined);
+  const incoming = controller({text: "plain fixture"}, {review: true});
+  assert.equal(incoming.nodes.get("mogwai-main").firstChild, incoming.nodes.get("share-panel"));
+});
 test("a fresh YouTube share dispatches directly, before metadata, and Back cannot redispatch", () => {
   const ui = controller({text: "Watch this " + short + "?si=tracking"}, {fetch: () => assert.fail("Automatic dispatch must not wait for metadata")});
   assert.equal(ui.navigations.length, 1);
@@ -72,7 +78,7 @@ test("a fresh YouTube share dispatches directly, before metadata, and Back canno
   assert.equal(ui.navigations.length, 1);
   assert.equal(controller(null, {session: [...ui.session]}).navigations.length, 0);
   const url = new URL(ui.navigations[0]);
-  assert.equal(url.origin, "https://johnrigler.github.io"); assert.equal(url.pathname, "/chisel/");
+  assert.equal(url.origin, "https://johnrigler.github.io"); assert.equal(url.pathname, "/chisel/"); assert.equal(url.searchParams.get("from"), "mogwai");
   assert.equal(new URLSearchParams(url.hash.slice(1)).get("opreturn"), short);
 });
 

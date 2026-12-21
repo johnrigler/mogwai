@@ -312,3 +312,17 @@ node --test tests/mogwai-share.test.cjs tests/mogwai-user-data.test.cjs
 
 Keep the app files and icons together when serving on another static host
 or HTTPS IPFS gateway. Its manifest, worker scope and assets use relative URLs.
+
+### Home launcher
+
+Opening the app shows project links from John Rigler’s GitHub Pages home.
+Share-sheet launches still put the received-item panel first, and the local
+service tools are under **Mogwai tools**. Chisel opens at its own app URL;
+Mogwai does not install Chisel or transfer any wallet state.
+
+**Change home page** stores an HTTPS URL on this device. To mirror another
+home’s tiles, put the desired links inside an element marked
+`data-mogwai-apps`. A different origin must allow the browser to read the
+page with CORS. If it doesn’t, the home page is still a clickable link.
+**Reset home** removes the saved URL. Mogwai uses only the link text and
+HTTPS destinations. It does not embed the home page or run its scripts.

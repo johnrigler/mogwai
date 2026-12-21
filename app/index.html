@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#141b22">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="Receive text and web links, inspect shared fields, test system sharing, and prepare Chisel.">
-<title>Mogwai · Share receiver</title>
+<meta name="description" content="Open your projects and receive shared text and web links.">
+<title>Mogwai · Home</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -15,13 +15,29 @@
 <script defer src="core.js?v=0.4.169"></script>
 <script defer src="user-data.js?v=0.4.169"></script>
 <script defer src="targets.js?v=0.4.169"></script>
+<script defer src="home-launcher.js?v=0.4.169"></script>
 <script defer src="app.js?v=0.4.169"></script>
 </head>
 <body>
 <header><div class="brand"><img src="icon.svg" width="36" height="36" alt=""><span>Mogwai<small>Share receiver · 0.4.169</small></span></div><div class="header-actions"><a href="./">Mogwai homepage</a><button id="install" type="button">Install Mogwai</button><button id="update-app" type="button">Update app</button><details id="tools"><summary>☰ Tools</summary><div class="tools-menu"><label class="console-toggle"><input id="console-enabled" type="checkbox"> Share console</label><p class="hint">Dump incoming share fields and keep the last 20 receipts.</p></div></details></div></header>
-<main>
-  <section class="panel launcher" aria-labelledby="launcher-heading">
-    <h2 id="launcher-heading">Mogwai tools</h2>
+<main id="mogwai-main">
+  <section class="panel launcher" aria-labelledby="home-heading">
+    <h2 id="home-heading">Home</h2>
+    <p><a id="launcher-source" href="https://johnrigler.github.io/" rel="noreferrer">johnrigler.github.io</a></p>
+    <div class="tool-grid" id="home-projects"></div>
+    <p id="launcher-status" class="hint" role="status"></p>
+    <details>
+      <summary>Change home page</summary>
+      <form id="launcher-settings">
+        <label for="launcher-url">Home page URL</label>
+        <input type="url" id="launcher-url" required maxlength="2048" autocomplete="off" spellcheck="false">
+        <div class="actions"><button type="submit">Save home</button><button id="launcher-reset" type="button">Reset home</button></div>
+        <p class="hint">Choose any HTTPS home page. To show its project tiles here, the page must allow Mogwai to read it and mark its links with <code>data-mogwai-apps</code>.</p>
+      </form>
+    </details>
+  </section>
+  <details class="panel launcher" aria-label="Mogwai tools">
+    <summary>Mogwai tools</summary>
     <div class="tool-grid">
       <a id="chisel-home" class="tool-tile" href="https://johnrigler.github.io/chisel/"><strong>Chisel</strong><small>Ledger portal</small></a>
       <div class="tool-tile"><strong>Daisy 2026</strong><small>Private archive · read-only local browser</small><a href="http://127.0.0.1:39692/" rel="noreferrer">Browse local archive</a><a href="https://github.com/johnrigler/daisy_2026" rel="noreferrer">Open private GitHub repository</a></div>
@@ -34,7 +50,7 @@
     </div>
     <div class="target-bar"><span>Target: <strong id="active-target-name">Rigler.org</strong></span><button id="check-targets" type="button">Check servers</button></div>
     <p id="fileproxy-state" class="hint" role="status"></p>
-  </section>
+  </details>
   <details class="panel target-settings" id="target-settings">
     <summary>Mogwai targets</summary>
     <label for="target-select">Active server profile</label><select id="target-select"></select>
@@ -46,7 +62,7 @@
     <p class="hint">The selected profile controls metadata requests and Lantern. HTTP loopback is supported; public targets require HTTPS. Chrome may request local network permission. No automatic fallback sends data to another target.</p>
     <details><summary>Import / export target configuration</summary><label for="target-json">Target JSON (no credentials)</label><textarea id="target-json" rows="5" spellcheck="false"></textarea><div class="actions"><button id="target-export" type="button">Show saved JSON</button><button id="target-import" type="button">Replace from JSON</button><button id="target-reset" type="button">Reset targets</button></div></details>
   </details>
-  <section class="panel send-panel" aria-labelledby="link-heading">
+  <section id="share-panel" class="panel send-panel" aria-labelledby="link-heading">
     <h1 id="link-heading">Shared item</h1>
     <form id="share-form">
       <label for="shared-url">Link or note</label><textarea id="shared-url" rows="2" autocomplete="off" spellcheck="false" placeholder="Paste a link or write a note…" aria-describedby="detected"></textarea><p id="detected" class="hint">New YouTube shares open Chisel directly. Paste a link or note here to review it manually.</p>
