@@ -11,7 +11,22 @@
     return url.href;
   }
 
-  function links(html, base, document) {
+  function isOwnHome(value, current) {
+    try {
+      const href = new URL(value);
+      const normalized = url => url.pathname.replace(/\/index\.html$/i, "/").replace(/\/+$/, "") || "/";
+      const path = normalized(href);
+      if (href.origin === new URL(DEFAULT).origin && /^\/mogwai(?:\/app)?$/i.test(path))
+        return true;
+      if (!current) return false;
+      const here = new URL(current);
+      if (href.origin !== here.origin) return false;
+      const home = normalized(here);
+      return path === home || (home.endsWith("/app") && path === (home.slice(0, -4) || "/"));
+    } catch { return false; }
+  }
+
+  function links(html, base, document, current) {
     const template = document.createElement("template");
     template.innerHTML = html;
     const marked = template.content.querySelector("[data-mogwai-apps]");
@@ -25,7 +40,7 @@
     for (const link of candidates) {
       try {
         const href = httpsURL(link.getAttribute("href"), base);
-        if (seen.has(href)) continue;
+        if (isOwnHome(href, current) || seen.has(href)) continue;
         const name = (link.getAttribute("data-mogwai-app") ||
           (!marked && link.closest(".card")?.querySelector("h3")?.textContent) ||
           link.textContent).trim().replace(/\s+/g, " ").slice(0, 100);
@@ -38,7 +53,7 @@
     return result;
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = {httpsURL};
+  if (typeof module !== "undefined" && module.exports) module.exports = {httpsURL, isOwnHome, links};
   if (!root.document) return;
   const $ = id => document.getElementById(id);
   let home = DEFAULT, controller;
@@ -75,7 +90,7 @@
       }
       html += decoder.decode();
       if (request !== controller) return;
-      const rows = links(html, requestURL.href, document);
+      const rows = links(html, requestURL.href, document, root.location.href);
       for (const row of rows) {
         const a = document.createElement("a");
         a.className = "tool-tile";
