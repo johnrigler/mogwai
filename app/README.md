@@ -90,6 +90,41 @@ A stale invitation or channel that does not open times out with a
 specific message. Try the same Wi-Fi if the direct route fails; the
 app does not add a relay server or store network candidates.
 
+### QR scanning and temporary pairing diagnostics
+
+Use **Scan QR** on the launcher or Media Notes, including the installed PWA.
+A QR invite opens the phone controller and starts pairing without another
+Connect tap. The host must still accept the incoming device. Ordinary HTTPS
+links open directly in the browser/app window; plain text is copyable, HTTP
+links require confirmation, and credential/custom-scheme links are blocked.
+Some websites disallow iframe embedding, so this is URL navigation, not a
+universal iframe browser. Camera access requires a secure context and user
+permission. Chromium's native QR detector is preferred; the bundled
+jsQR 1.4.0 decoder handles browsers without native support. Images are decoded
+locally, with no external decoder request. The upstream Apache-2.0 license is
+in `app/vendor/jsQR.LICENSE.txt` (source blob `99ea9df26907009e5553233ffe03c529c1521739`).
+The image picker is also available if camera access fails.
+
+During the pairing experiment, **FileProxy diagnostics** is enabled by
+default on Media Notes, with a per-tab opt-out. Each pairing attempt expires
+after 30 minutes; use the checkbox to stop uploads and reconnect to start a
+new trace. The selected FileProxy profile receives bounded JSON snapshots via
+its existing `POST /save` route at
+`data-root:mogwai-debug/webrtc/<SHA256 trace>/<role>-<random run>.json`.
+The SHA-256 trace is derived from the host's random pairing ID so both ends
+have the same correlation ID without exposing the invitation itself.
+Snapshots have at most 160 events and are overwritten by their own run,
+not appended to Chisel's permanent journal. The device records message types
+(no contents), protocol/ICE states, failure categories and UTC timestamps;
+it never records candidate IPs, SDP, browser credentials, or raw QR data.
+Each snapshot's role, random run, and sequence numbers distinguish peers.
+**Download local trace** works if FileProxy is unreachable. The UI reports an
+actual successful save response, not just an attempted upload. The FileProxy
+filesystem owner may read and delete these temporary diagnostic files; do not
+publish them to GitHub or IPFS. No new server endpoint or automatic retention
+job is needed; remove the directory after testing. Data-root routing and
+browser CORS must permit the existing save route.
+
 On short landscape screens the active host player automatically uses
 the viewport height, with a compact side rail for reactions. Hide the
 reaction controls to gain a little width; Options returns to the normal

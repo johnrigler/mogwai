@@ -4,6 +4,35 @@
   const buttons=[...document.querySelectorAll("[data-remote-reaction]")],pending=new Map();
   let role="host",link=null,accepted=false,host=null,requestReply=null,remote=null,remoteAt=0,range=null,attempt=0,peerScript=null,handshakeAt=0;
   const status=(id,text)=>{$(id).textContent=text;};
+  let trace=null,lastTrace=null,loggedTypes=new Set(),debugEnabled=true;
+  try{debugEnabled=sessionStorage.getItem("mogwai.webrtc.debug")!=="off";}catch{}
+  $("pair-debug-enabled").checked=debugEnabled;
+  $("pair-debug-enabled").onchange=()=>{
+    debugEnabled=$("pair-debug-enabled").checked;
+    try{sessionStorage.setItem("mogwai.webrtc.debug",debugEnabled?"on":"off");}catch{}
+    if(!debugEnabled){lastTrace?.disable();status("pair-debug-status","Diagnostics off.");}
+    else status("pair-debug-status","Diagnostics enabled for the next pairing attempt.");
+  };
+  function record(event,detail){trace?.record(event,detail);}
+  function recordMessage(direction,type){
+    const key=direction+":"+type;
+    if(type==="state"&&loggedTypes.has(key)&&direction!=="app-send-failed")return;
+    loggedTypes.add(key);record(direction,type);
+  }
+  function beginTrace(session){
+    if(!debugEnabled)return;
+    const base=window.MogwaiTargets.active().fileproxy;
+    const instance=window.MogwaiPairDebug.create({session,role,enabled:true,base,fetchOptions:base?window.MogwaiTargets.fetchOptions(new URL(base)):{},
+      status:(message,id)=>{if(lastTrace===instance){status("pair-debug-status",message);status("pair-debug-id",id?"Trace: "+id:"");}}
+    });
+    trace=lastTrace=instance;loggedTypes=new Set();$("pair-debug-download").disabled=false;
+    record("start",role);
+  }
+  $("pair-debug-download").onclick=async()=>{
+    if(!lastTrace)return;await lastTrace.ready;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(lastTrace.doc(),null,2)+"\n"],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="mogwai-webrtc-debug-"+lastTrace.doc().role+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
   function log(who,text){
     const p=document.createElement("p");p.textContent=who+": "+text;$("pair-log").append(p);
     while($("pair-log").children.length>100)$("pair-log").firstChild.remove();
@@ -26,7 +55,7 @@
     pending.clear();range=null;remote=null;remoteAt=0;
   }
   function stop(){
-    attempt++;link?.stop();link=null;accepted=false;host=null;requestReply=null;handshakeAt=0;clearPending();
+    attempt++;trace?.finish();trace=null;link?.stop();link=null;accepted=false;host=null;requestReply=null;handshakeAt=0;clearPending();
     $("invite-panel").hidden=$("pair-request").hidden=$("pair-stop").hidden=true;
     $("pair-start").disabled=false;const dialogue=$("pair-chat").closest("details");if(dialogue)delete dialogue.dataset.paired;renderRemote();
   }
@@ -37,19 +66,19 @@
     $("join-form").hidden=role!=="join";$("pair-mode").textContent=role==="host"?"Join device":"Host video";
     status("pair-status","Not paired");
   }
-  function send(type,fields={}){if(!link)throw Error("Not paired.");link.send(C.encode(type,fields));}
+  function send(type,fields={}){try{if(!link)throw Error("Not paired.");link.send(C.encode(type,fields));recordMessage("app-send",type);}catch(e){recordMessage("app-send-failed",type);throw e;}}
   function pushState(){if(role==="host"&&accepted)try{send("state",media.snapshot());}catch{}}
   function onMessage(raw){
-    const m=C.decode(raw);if(!m)return;
+    const m=C.decode(raw);if(!m){record("app-invalid");return;}recordMessage("app-receive",m.type);
     if(role==="join"&&m.type==="hello"){
       // A repeated hello is safe, and each one is acknowledged until the host
       // verifies application messages can travel in both directions.
-      try{send("hello-ack");accepted=true;handshakeAt=0;status("pair-status","Paired with Chromebook");renderRemote();}
+      try{send("hello-ack");accepted=true;handshakeAt=0;record("app-ready");status("pair-status","Paired with Chromebook");renderRemote();}
       catch{status("pair-status","Channel opened but handshake reply failed.");}
       return;
     }
     if(role==="host"&&m.type==="hello-ack"&&host){
-      if(!accepted){accepted=true;handshakeAt=0;status("pair-status","Phone paired");renderRemote();pushState();}
+      if(!accepted){accepted=true;handshakeAt=0;record("app-ready");status("pair-status","Phone paired");renderRemote();pushState();}
       return;
     }
     if(!accepted)return;
@@ -84,23 +113,25 @@
     return peerScript;
   }
   async function pair(target=""){
-    stop();const ticket=++attempt,expectedRole=role;
+    stop();const ticket=++attempt,expectedRole=role,own=P.random();
+    try{beginTrace(target||own);}catch{status("pair-debug-status","Diagnostics unavailable.");}
+    record("signal-loading");
     status("pair-status","Starting WebRTC signaling…");$("pair-start").disabled=true;$("pair-stop").hidden=false;
     try{
-      await loadPeer();if(ticket!==attempt||role!==expectedRole)return;
-      link=P.create({peerFactory:id=>new Peer(id,{debug:1}),
+      await loadPeer();if(ticket!==attempt||role!==expectedRole)return;record("signal-ready");
+      link=P.create({sessionId:own,onTrace:record,peerFactory:id=>new Peer(id,{debug:1}),
         onReady:id=>{
           if(role==="host"){
             const url=P.invite(location.href,id);$("invite-link").href=url;$("invite-link").textContent=url;$("invite-panel").hidden=false;
             $("pair-qr").replaceChildren();try{new QRCode($("pair-qr"),{text:url,width:220,height:220,correctLevel:QRCode.CorrectLevel.M});}catch{}
-            status("pair-status","Scan this code on your phone, connect, then accept here.");
+            status("pair-status","Scan this code with Mogwai, then accept the phone here.");
           }else status("pair-status","Connecting to Chromebook…");
         },
         onRequest:(id,reply)=>{
           requestReply=reply;$("pair-request").hidden=false;status("pair-request-name","Incoming device · "+id.slice(0,8));status("pair-status","Accept only your own device.");
         },
         onOpen:()=>{
-          requestReply=null;$("pair-request").hidden=true;
+          record("app-open");requestReply=null;$("pair-request").hidden=true;
           if(role==="host"){
             host=C.host(media);$("invite-panel").hidden=true;
             handshakeAt=Date.now();status("pair-status","Data channel open. Confirming phone response…");
@@ -110,11 +141,11 @@
         },
         onMessage,onStatus:message=>{if(!accepted)status("pair-status",message);},onClose:message=>{stop();status("pair-status",message);}
       });link.start(target);
-    }catch(error){if(ticket===attempt){stop();status("pair-status",error.message);}}
+    }catch(error){if(ticket===attempt){record("signal-error");stop();status("pair-status",error.message);}}
   }
   $("pair-mode").onclick=()=>setRole(role==="host"?"join":"host");
   $("pair-start").onclick=()=>pair();
-  $("pair-stop").onclick=()=>{stop();status("pair-status","Disconnected");};
+  $("pair-stop").onclick=()=>{record("disconnect");stop();status("pair-status","Disconnected");};
   $("pair-accept").onclick=()=>{const reply=requestReply;requestReply=null;$("pair-request").hidden=true;reply?.(true);};
   $("pair-reject").onclick=()=>{const reply=requestReply;requestReply=null;$("pair-request").hidden=true;reply?.(false);};
   $("copy-pair").onclick=async()=>{try{await navigator.clipboard.writeText($("invite-link").href);status("pair-status","Pairing link copied.");}catch{status("pair-status","Copy the pairing URL above.");}};
@@ -135,7 +166,7 @@
   $("remote-clear").onclick=()=>{if(accepted)try{send("clear-range");range=null;renderRemote();}catch(error){status("remote-receipt",error.message);}};
   setInterval(()=>{
     if(handshakeAt&&!accepted&&Date.now()-handshakeAt>25000){
-      stop();status("pair-status","Data channel opened but the other device did not confirm. Refresh both Media Notes pages and pair again.");return;
+      record("app-handshake-timeout");stop();status("pair-status","Data channel opened but the other device did not confirm. Refresh both Media Notes pages and pair again.");return;
     }
     if(role==="host"){
       if(accepted)pushState();
@@ -143,6 +174,13 @@
     }else renderRemote();
   },1000);
   window.addEventListener("pagehide",stop);
-  try{const id=P.fromLocation(location.href);if(id){setRole("join");$("join-input").value=id;}else setRole("host");}
-  catch(error){status("pair-status",error.message);}
+  function autoJoin(id){
+    setRole("join");$("join-input").value=id;pair(id);
+  }
+  window.MogwaiMediaPairFromQR=autoJoin;
+  function readInvite(){
+    try{const id=P.fromLocation(location.href);if(id)autoJoin(id);else setRole("host");}
+    catch(error){status("pair-status",error.message);}
+  }
+  window.addEventListener("hashchange",readInvite);readInvite();
 })();

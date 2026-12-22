@@ -22,6 +22,7 @@
     function cancelTimer(){if(timer!==null){clearTimer(timer);timer=null;}}
     function deadline(ms,fn){cancelTimer();timer=setTimer(()=>{timer=null;fn();},ms);}
     const notify=(type,...args)=>options[type]?.(...args);
+    const trace=(event,detail)=>{try{options.onTrace?.(event,detail);}catch{}};
     function stop(){
       generation++;cancelTimer();const old=peer,c=connection;
       peer=connection=null;approved=connected=false;
@@ -33,67 +34,77 @@
     }
     function start(target=""){
       if(target)id(target);
-      stop();const ticket=generation,own=random(options.crypto);
+      stop();const ticket=generation,own=options.sessionId?id(options.sessionId):random(options.crypto);
       const p=peer=options.peerFactory(own);
       function current(){return ticket===generation&&peer===p;}
       function attach(c,inbound){
-        if(!current()||connection||target&&inbound){c.close();return;}
+        if(!current()||connection||target&&inbound){trace("transport-rejected");c.close();return;}
         try{id(c.peer);if(c.peer===own||c.label!=="mogwai-watch-v1")throw Error("Incompatible peer");}
-        catch{c.close();return;}
-        connection=c;approved=!inbound;connected=false;
+        catch{trace("transport-rejected");c.close();return;}
+        trace(inbound?"transport-incoming":"transport-outgoing");connection=c;approved=!inbound;connected=false;
         const live=()=>current()&&connection===c;
         function ready(){
           if(!live()||!approved||!c.open||connected)return;
           cancelTimer();connected=true;notify("onOpen",c.peer,inbound);
         }
-        c.on("open",ready);
+        c.on("open",()=>{if(live()){trace("channel-open");ready();}});
         c.on("data",raw=>{if(live()&&approved&&connected)notify("onMessage",raw);});
         function closed(reason){
           if(!live())return;
           cancelTimer();connection=null;approved=connected=false;notify("onClose",reason);
         }
-        c.on("close",()=>closed("Device disconnected."));
+        c.on("close",()=>{if(live())trace("transport-close");closed("Device disconnected.");});
         function fail(reason){if(!live())return;closed(reason);try{c.close();}catch{}}
-        c.on("error",()=>fail("WebRTC connection failed. Try again with both devices on the same Wi-Fi."));
+        c.on("error",e=>{if(live())trace("transport-error",e?.type);fail("WebRTC connection failed. Try again with both devices on the same Wi-Fi.");});
         // Signaling and an incoming offer are not an open data channel.
         // Only report sanitized ICE state; never log IPs or candidate data.
         const transport=c.peerConnection;
         function ice(){
-          if(!live()||!approved||connected)return;
-          const state=transport?.iceConnectionState;
+          if(!live())return;
+          const state=transport?.iceConnectionState;trace("ice-state",state);
+          if(!approved||connected)return;
           if(state==="failed")fail("Direct WebRTC route failed. Try both devices on the same Wi-Fi.");
           else if(["checking","connected","completed","disconnected"].includes(state))
             notify("onStatus","Accepted; network "+state+". Waiting for data channel…");
         }
-        transport?.addEventListener?.("iceconnectionstatechange",ice);
+        transport?.addEventListener?.("iceconnectionstatechange",ice);ice();
+        if(transport){
+          const connectionState=()=>{if(live())trace("connection-state",transport.connectionState);};
+          const gatheringState=()=>{if(live())trace("gathering-state",transport.iceGatheringState);};
+          transport.addEventListener?.("connectionstatechange",connectionState);transport.addEventListener?.("icegatheringstatechange",gatheringState);
+          connectionState();gatheringState();
+        }
+        if(c.open)trace("channel-open");
         function awaitChannel(){
           notify("onStatus",inbound?"Accepted. Establishing direct data channel…":"Connecting data channel…");
-          deadline(25000,()=>fail("Data channel did not open. Try both devices on the same Wi-Fi and pair again."));
+          deadline(25000,()=>{trace("channel-timeout");fail("Data channel did not open. Try both devices on the same Wi-Fi and pair again.");});
           ready();
         }
         if(inbound){
-          deadline(60000,()=>fail("Invitation expired before acceptance. Pair again."));
+          deadline(60000,()=>{trace("offer-timeout");fail("Invitation expired before acceptance. Pair again.");});
           notify("onRequest",c.peer,yes=>{
             if(!live()||approved)return;
-            if(!yes){closed("Pairing rejected.");c.close();return;}
-            approved=true;awaitChannel();
+            if(!yes){trace("offer-declined");closed("Pairing rejected.");c.close();return;}
+            trace("offer-accepted");approved=true;awaitChannel();
           });
         }else awaitChannel();
       }
       p.on("open",actual=>{
         if(!current())return;
+        cancelTimer();trace("signal-open");
         if(actual!==own){stop();notify("onClose","Unexpected session ID.");return;}
         notify("onReady",own);
         if(target){
           if(target===own){stop();notify("onClose","Cannot connect to this device.");return;}
           try{attach(p.connect(target,{label:"mogwai-watch-v1",reliable:true}),false);}
-          catch{notify("onClose","Could not start WebRTC connection.");}
+          catch{trace("transport-error");notify("onClose","Could not start WebRTC connection.");}
         }
       });
       p.on("connection",c=>attach(c,true));
-      p.on("disconnected",()=>{if(current())notify("onStatus","Signaling disconnected. An existing WebRTC channel may still work.");});
-      p.on("close",()=>{if(current()){stop();notify("onClose","Pairing session closed.");}});
-      p.on("error",()=>{if(current()){stop();notify("onClose","PeerJS signaling or connection failed. Try pairing again.");}});
+      p.on("disconnected",()=>{if(current()){trace("signal-disconnected");notify("onStatus","Signaling disconnected. An existing WebRTC channel may still work.");}});
+      p.on("close",()=>{if(current()){trace("signal-close");stop();notify("onClose","Pairing session closed.");}});
+      p.on("error",error=>{if(current()){trace("signal-error",error?.type);stop();notify("onClose","PeerJS signaling or connection failed. Try pairing again.");}});
+      deadline(20000,()=>{if(current()){trace("signal-timeout");stop();notify("onClose","Signaling did not open. Check the network and try again.");}});
       return own;
     }
     return {start,stop,send,get connected(){return connected;}};

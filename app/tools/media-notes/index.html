@@ -58,7 +58,11 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 }
 
 </style>
+<script defer src="../../targets.js"></script>
+<script defer src="pair-debug.js"></script>
+<script defer src="../../qr-scan.js"></script>
 <script defer src="media-notes.js"></script>
+<link rel="stylesheet" href="../../qr-scan.css">
 <script defer src="qrcode.min.js"></script>
 <script defer src="peer-link.js"></script>
 <script defer src="pairing-core.js"></script>
@@ -66,7 +70,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <link rel="stylesheet" href="pairing.css">
 </head>
 <body data-media-role="host">
-<header><div class="brand"><img src="../../icon.svg" width="36" height="36" alt=""><span>Mogwai<small>Media Notes</small></span></div><div class="header-actions"><a href="../../">← Home</a><button id="pair-mode" type="button">Join device</button></div></header>
+<header><div class="brand"><img src="../../icon.svg" width="36" height="36" alt=""><span>Mogwai<small>Media Notes</small></span></div><div class="header-actions"><a href="../../">← Home</a><button data-mogwai-qr type="button">Scan QR</button><button id="pair-mode" type="button">Join device</button></div></header>
 <main>
 <section class="panel" id="media-host">
 <h1>Watch &amp; react</h1>
@@ -115,6 +119,11 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <div id="pair-log" role="log" aria-live="polite"></div>
 <form id="pair-chat"><label for="pair-message">Message</label><input id="pair-message" maxlength="500" autocomplete="off" disabled><button id="pair-send" type="submit" disabled>Send</button></form>
 </details>
+<details id="pair-debug" open><summary>FileProxy diagnostics (temporary)</summary>
+<label><input id="pair-debug-enabled" type="checkbox" checked> Send pairing diagnostics to the selected FileProxy</label>
+<p id="pair-debug-status" role="status">Ready for next pairing attempt.</p><p class="hint" id="pair-debug-id" style="overflow-wrap:anywhere"></p>
+<button type="button" id="pair-debug-download" disabled>Download local trace</button>
+<p class="hint">Experimental mode: stops after 30 minutes per attempt. Logs only protocol events and states, not message text, pairing secrets, video URLs, IPs, or ICE candidates. FileProxy traces may be readable on the selected server; disable to stop uploads.</p></details>
 <p class="hint">Uses the public PeerJS signaling service and a direct WebRTC data channel. Accept only your own device. Dialogue is enabled once both devices confirm the channel. If pairing stalls, try both devices on the same Wi-Fi and refresh both pages. A session ID is not an authenticated identity.</p>
 </section>
 <section class="panel" id="media-weekly">

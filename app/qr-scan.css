@@ -1,0 +1,6 @@
+.mogwai-qr-dialog{color:inherit;background:#141c24;border:1px solid #536477;border-radius:12px;padding:16px;width:min(94vw,540px);max-height:92dvh;overflow:auto;box-sizing:border-box}
+.mogwai-qr-dialog::backdrop{background:#04070ccc}
+.mogwai-qr-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mogwai-qr-heading h2{margin:0}.mogwai-qr-dialog video{display:block;width:100%;max-height:55dvh;object-fit:contain;background:#05080c;margin:12px 0}
+.mogwai-qr-dialog button,[data-mogwai-qr]{min-height:44px}.mogwai-qr-dialog textarea{width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.mogwai-qr-dialog input[type=file]{display:block;max-width:100%;margin:8px 0}.mogwai-qr-dialog [hidden]{display:none!important}

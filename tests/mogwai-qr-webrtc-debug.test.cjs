@@ -1,0 +1,58 @@
+const test=require("node:test"),assert=require("node:assert/strict"),vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
+const {route}=require("../app/qr-scan.js"),D=require("../app/tools/media-notes/pair-debug.js"),P=require("../app/tools/media-notes/peer-link.js"),jsQR=require("../app/vendor/jsQR.js");
+const official="https://johnrigler.github.io/mogwai/app/",ipfs="https://gateway.example/ipfs/bafy/app/",id="a".repeat(32);
+test("scanner opens a pairing invite immediately on the current app origin and restricts schemes",()=>{
+ const invite=P.invite(official+"tools/media-notes/?v=example",id);
+ assert.deepEqual(route(invite,ipfs),{kind:"pair",id,url:ipfs+"tools/media-notes/#connect="+id});
+ assert.deepEqual(route(id,official),{kind:"pair",id,url:official+"tools/media-notes/#connect="+id});
+ assert.equal(route("https://example.com/",official).kind,"web");
+ assert.equal(route("https://evil.example/#connect="+id,official).kind,"web");
+ assert.equal(route("https://user:pass@example.com/",official).kind,"blocked");
+ assert.equal(route("javascript:alert(1)",official).kind,"blocked");
+ assert.equal(route("intent://app",official).kind,"blocked");
+ assert.equal(route("http://example.com/",official).kind,"confirm");
+ assert.equal(route("hello",official).kind,"text");
+ assert.equal(route(official+"tools/media-notes/#connect=bad",official).kind,"blocked");
+});
+test("bundled QR decoder reads a real Media Notes invitation produced by Mogwai's generator",()=>{
+ const el=()=>({children:[],setAttribute(){},setAttributeNS(){},appendChild(e){this.children.push(e);},hasChildNodes(){return this.children.length>0;},removeChild(e){this.children.pop();}});
+ const sandbox={document:{documentElement:{tagName:"svg"},createElementNS:el},navigator:{userAgent:""},console};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../app/tools/media-notes/qrcode.min.js"),"utf8"),sandbox);
+ const link=P.invite(official+"tools/media-notes/",id);
+ const generator=new sandbox.QRCode(el(),{text:link,correctLevel:sandbox.QRCode.CorrectLevel.M});
+ const matrix=generator._oQRCode,n=matrix.getModuleCount(),scale=5,margin=4,w=(n+margin*2)*scale,rgba=new Uint8ClampedArray(w*w*4).fill(255);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(matrix.isDark(y,x))for(let v=0;v<scale;v++)for(let u=0;u<scale;u++){
+   const offset=(((y+margin)*scale+v)*w+(x+margin)*scale+u)*4;rgba[offset]=rgba[offset+1]=rgba[offset+2]=0;
+ }
+ assert.equal(jsQR(rgba,w,w).data,link);
+ assert.equal(route(jsQR(rgba,w,w).data,official).kind,"pair");
+});
+test("host and join FileProxy snapshots correlate without transmitting pairing secrets or content",async()=>{
+ const saves=[],status=[];
+ const make=role=>D.create({role,session:id,enabled:true,base:"https://fileproxy.example/fileproxy/",status:s=>status.push(s),
+   fetcher:async(url,options)=>{saves.push({url,options});return {ok:true,json:async()=>({ok:true})};}});
+ const a=make("host"),b=make("join");await Promise.all([a.ready,b.ready]);
+ assert.equal(a.trace,b.trace);assert.notEqual(a.trace,id);assert.equal(a.trace.length,64);
+ a.record("signal-open");a.record("ice-state","connected");a.record("app-send","chat");
+ b.record("app-receive","chat");b.record("app-send","private chat body");b.record("unknown","example leaked payload");
+ await Promise.all([a.flush(),b.flush()]);
+ assert.equal(saves.length,2);
+ for(const {url,options} of saves){
+   assert.equal(url,"https://fileproxy.example/fileproxy/save");
+   assert.equal(options.credentials,"omit");
+   assert.equal(options.referrerPolicy,"no-referrer");
+   const {path,text}=JSON.parse(options.body),doc=JSON.parse(text);
+   assert.match(path,/^data-root:mogwai-debug\/webrtc\/[a-f0-9]{64}\/(host|join)-[a-f0-9]{24}\.json$/);
+   assert.equal(doc.trace,a.trace);
+   assert.ok(!options.body.includes(id)&&!options.body.includes("private chat body")&&!options.body.includes("example leaked payload"));
+ }
+ assert.ok(status.some(s=>s.startsWith("Saved to FileProxy")));
+ a.disable();b.disable();a.record("app-send","chat");await a.flush();assert.equal(saves.length,2);
+});
+test("debug snapshot is bounded, safe, and deployments contain the QR and diagnostic assets",()=>{
+ assert.deepEqual(D.sanitize("ice-state","192.168.1.23"),{event:"ice-state"});
+ assert.equal(D.sanitize("candidate","secret"),null);
+ const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8"),sw=read("app/sw.js"),pages=read(".github/workflows/mogwai-pages.yml");
+ for(const entry of ["qr-scan.js","qr-scan.css","vendor/jsQR.js","tools/media-notes/pair-debug.js"]){assert.ok(sw.includes(entry));assert.ok(pages.includes("app/"+entry));}
+ assert.match(read("app/tools/media-notes/pairing.js"),/function autoJoin\(id\)\{[\s\S]*?pair\(id\)/);
+});
