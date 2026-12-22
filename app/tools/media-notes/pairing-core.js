@@ -10,7 +10,7 @@
     try{
       const m=JSON.parse(raw);if(m?.v!==1||typeof m.type!=="string")return null;
       const has=keys=>exact(m,["v","type",...keys]);
-      if(m.type==="hello"&&has([]))return m;
+      if(["hello","hello-ack"].includes(m.type)&&has([]))return m;
       if(m.type==="state"&&has(["videoId","seconds","playerState"])&&
         (m.videoId===null&&m.seconds===null&&m.playerState===null||isVideo(m.videoId)&&time(m.seconds)&&[-1,0,1,2,3,5].includes(m.playerState)))return m;
       if(m.type==="chat"&&has(["text"])&&typeof m.text==="string"&&m.text.trim()&&m.text.length<=500)return m;

@@ -83,6 +83,13 @@ reviewed. Draft lines use `Y:id:start::!` for an instant and
 symbols; whole-video references are `Y:id`. This is a proposed Fiona
 source notation rather than a finalized Bitcoin wire format.
 
+The pairing status distinguishes the public signaling invitation, local
+approval, open WebRTC data channel, and bidirectional hello/ack. Until
+both ends confirm, Dialogue and remote reactions remain disabled.
+A stale invitation or channel that does not open times out with a
+specific message. Try the same Wi-Fi if the direct route fails; the
+app does not add a relay server or store network candidates.
+
 On short landscape screens the active host player automatically uses
 the viewport height, with a compact side rail for reactions. Hide the
 reaction controls to gain a little width; Options returns to the normal

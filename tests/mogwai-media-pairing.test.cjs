@@ -75,3 +75,28 @@ test("actual Media Notes app uses local draft bridge and caches all new pairing 
    assert.ok(pages.includes("app/tools/media-notes/"+path));
  }
 });
+test("an accepted invitation is not paired until the data channel opens; timeout clears the stalled connection",()=>{
+ let peer,reply,opened=0,reason="",status=[],timers=new Map(),n=0;
+ const channel=P.create({crypto:makeCrypto(170),peerFactory:id=>peer=new Peer(id),
+   setTimer:(fn,ms)=>{const key=++n;timers.set(key,{fn,ms});return key;},clearTimer:key=>timers.delete(key),
+   onRequest:(_id,cb)=>reply=cb,onOpen:()=>opened++,onClose:m=>reason=m,onStatus:m=>status.push(m)});
+ channel.start();peer.emit("open",A);const incoming=new Conn(B);peer.emit("connection",incoming);
+ assert.equal([...timers.values()][0].ms,60000);
+ reply(true);assert.equal(opened,0);assert.equal(channel.connected,false);
+ assert.match(status.at(-1),/Accepted.*data channel/);
+ const timer=[...timers.values()][0];assert.equal(timer.ms,25000);
+ assert.throws(()=>channel.send("not yet"));
+ timer.fn();assert.match(reason,/did not open/);assert.equal(channel.connected,false);
+ incoming.open=true;incoming.emit("open");assert.equal(opened,0);
+});
+test("approved incoming handshake can complete after asynchronous open; hello acknowledgement is typed",()=>{
+ let peer,reply,opened=0,timers=new Map(),n=0;
+ const channel=P.create({crypto:makeCrypto(170),peerFactory:id=>peer=new Peer(id),
+   setTimer:(fn,ms)=>{const k=++n;timers.set(k,{fn,ms});return k;},clearTimer:k=>timers.delete(k),
+   onRequest:(_id,cb)=>reply=cb,onOpen:()=>opened++});
+ channel.start();peer.emit("open",A);const incoming=new Conn(B);peer.emit("connection",incoming);
+ reply(true);incoming.open=true;incoming.emit("open");assert.equal(opened,1);assert.equal(timers.size,0);
+ assert.equal(C.decode(C.encode("hello-ack")).type,"hello-ack");
+ assert.equal(C.decode('{"v":1,"type":"hello-ack","extra":1}'),null);
+ channel.stop();
+});

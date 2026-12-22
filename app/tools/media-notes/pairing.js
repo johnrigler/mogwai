@@ -2,7 +2,7 @@
   "use strict";
   const P=window.MogwaiPeer,C=window.MogwaiPairingCore,media=window.MogwaiMediaNotes,$=id=>document.getElementById(id);
   const buttons=[...document.querySelectorAll("[data-remote-reaction]")],pending=new Map();
-  let role="host",link=null,accepted=false,host=null,requestReply=null,remote=null,remoteAt=0,range=null,attempt=0,peerScript=null;
+  let role="host",link=null,accepted=false,host=null,requestReply=null,remote=null,remoteAt=0,range=null,attempt=0,peerScript=null,handshakeAt=0;
   const status=(id,text)=>{$(id).textContent=text;};
   function log(who,text){
     const p=document.createElement("p");p.textContent=who+": "+text;$("pair-log").append(p);
@@ -17,15 +17,18 @@
     $("remote-clear").hidden=range===null;
     $("remote-range").textContent=range===null?"Mark start of passage":"Start: "+C.stamp(range);
     $("pair-message").disabled=$("pair-send").disabled=!accepted;
+    if(accepted&&$("pair-chat").closest("details")&&!$("pair-chat").closest("details").dataset.paired){
+      $("pair-chat").closest("details").open=true;$("pair-chat").closest("details").dataset.paired="true";
+    }
   }
   function clearPending(){
     if(pending.size)status("remote-receipt",pending.size+" request(s) not acknowledged. Check the Chromebook draft.");
     pending.clear();range=null;remote=null;remoteAt=0;
   }
   function stop(){
-    attempt++;link?.stop();link=null;accepted=false;host=null;requestReply=null;clearPending();
+    attempt++;link?.stop();link=null;accepted=false;host=null;requestReply=null;handshakeAt=0;clearPending();
     $("invite-panel").hidden=$("pair-request").hidden=$("pair-stop").hidden=true;
-    $("pair-start").disabled=false;renderRemote();
+    $("pair-start").disabled=false;const dialogue=$("pair-chat").closest("details");if(dialogue)delete dialogue.dataset.paired;renderRemote();
   }
   function setRole(next){
     stop();role=next;document.body.dataset.mediaRole=next;
@@ -38,7 +41,17 @@
   function pushState(){if(role==="host"&&accepted)try{send("state",media.snapshot());}catch{}}
   function onMessage(raw){
     const m=C.decode(raw);if(!m)return;
-    if(role==="join"&&m.type==="hello"){accepted=true;status("pair-status","Paired with Chromebook");renderRemote();return;}
+    if(role==="join"&&m.type==="hello"){
+      // A repeated hello is safe, and each one is acknowledged until the host
+      // verifies application messages can travel in both directions.
+      try{send("hello-ack");accepted=true;handshakeAt=0;status("pair-status","Paired with Chromebook");renderRemote();}
+      catch{status("pair-status","Channel opened but handshake reply failed.");}
+      return;
+    }
+    if(role==="host"&&m.type==="hello-ack"&&host){
+      if(!accepted){accepted=true;handshakeAt=0;status("pair-status","Phone paired");renderRemote();pushState();}
+      return;
+    }
     if(!accepted)return;
     if(m.type==="chat"){log("Other device",m.text);return;}
     if(role==="host"){
@@ -89,12 +102,13 @@
         onOpen:()=>{
           requestReply=null;$("pair-request").hidden=true;
           if(role==="host"){
-            accepted=true;host=C.host(media);$("invite-panel").hidden=true;status("pair-status","Phone paired");
-            try{send("hello");pushState();}catch{status("pair-status","Could not send initial state.");}
-          }else status("pair-status","Waiting for Chromebook to accept…");
+            host=C.host(media);$("invite-panel").hidden=true;
+            handshakeAt=Date.now();status("pair-status","Data channel open. Confirming phone response…");
+            try{send("hello");}catch{status("pair-status","Could not send initial state; retrying…");}
+          }else{handshakeAt=Date.now();status("pair-status","Data channel open. Waiting for Chromebook to accept…");}
           renderRemote();
         },
-        onMessage,onStatus:message=>status("pair-status",message),onClose:message=>{stop();status("pair-status",message);}
+        onMessage,onStatus:message=>{if(!accepted)status("pair-status",message);},onClose:message=>{stop();status("pair-status",message);}
       });link.start(target);
     }catch(error){if(ticket===attempt){stop();status("pair-status",error.message);}}
   }
@@ -119,7 +133,15 @@
   buttons.forEach(b=>b.onclick=()=>request("react",b.dataset.remoteReaction));
   $("remote-range").onclick=()=>request("range");
   $("remote-clear").onclick=()=>{if(accepted)try{send("clear-range");range=null;renderRemote();}catch(error){status("remote-receipt",error.message);}};
-  setInterval(()=>{if(role==="host")pushState();else renderRemote();},1000);
+  setInterval(()=>{
+    if(handshakeAt&&!accepted&&Date.now()-handshakeAt>25000){
+      stop();status("pair-status","Data channel opened but the other device did not confirm. Refresh both Media Notes pages and pair again.");return;
+    }
+    if(role==="host"){
+      if(accepted)pushState();
+      else if(host&&handshakeAt)try{send("hello");}catch{}
+    }else renderRemote();
+  },1000);
   window.addEventListener("pagehide",stop);
   try{const id=P.fromLocation(location.href);if(id){setRole("join");$("join-input").value=id;}else setRole("host");}
   catch(error){status("pair-status",error.message);}

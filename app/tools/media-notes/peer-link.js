@@ -17,10 +17,13 @@
   // A session ID is not a proof of identity. Incoming connections require
   // a local button press before any application message can be delivered.
   function create(options){
-    let peer=null, connection=null, approved=false, connected=false, generation=0;
+    let peer=null, connection=null, approved=false, connected=false, generation=0, timer=null;
+    const setTimer=options.setTimer||setTimeout,clearTimer=options.clearTimer||clearTimeout;
+    function cancelTimer(){if(timer!==null){clearTimer(timer);timer=null;}}
+    function deadline(ms,fn){cancelTimer();timer=setTimer(()=>{timer=null;fn();},ms);}
     const notify=(type,...args)=>options[type]?.(...args);
     function stop(){
-      generation++;const old=peer,c=connection;
+      generation++;cancelTimer();const old=peer,c=connection;
       peer=connection=null;approved=connected=false;
       try{c?.close();}catch{}try{old?.destroy();}catch{}
     }
@@ -41,23 +44,41 @@
         const live=()=>current()&&connection===c;
         function ready(){
           if(!live()||!approved||!c.open||connected)return;
-          connected=true;notify("onOpen",c.peer,inbound);
+          cancelTimer();connected=true;notify("onOpen",c.peer,inbound);
         }
         c.on("open",ready);
         c.on("data",raw=>{if(live()&&approved&&connected)notify("onMessage",raw);});
         function closed(reason){
           if(!live())return;
-          connection=null;approved=connected=false;notify("onClose",reason);
+          cancelTimer();connection=null;approved=connected=false;notify("onClose",reason);
         }
         c.on("close",()=>closed("Device disconnected."));
-        c.on("error",()=>{closed("WebRTC connection failed.");try{c.close();}catch{}});
+        function fail(reason){if(!live())return;closed(reason);try{c.close();}catch{}}
+        c.on("error",()=>fail("WebRTC connection failed. Try again with both devices on the same Wi-Fi."));
+        // Signaling and an incoming offer are not an open data channel.
+        // Only report sanitized ICE state; never log IPs or candidate data.
+        const transport=c.peerConnection;
+        function ice(){
+          if(!live()||!approved||connected)return;
+          const state=transport?.iceConnectionState;
+          if(state==="failed")fail("Direct WebRTC route failed. Try both devices on the same Wi-Fi.");
+          else if(["checking","connected","completed","disconnected"].includes(state))
+            notify("onStatus","Accepted; network "+state+". Waiting for data channel…");
+        }
+        transport?.addEventListener?.("iceconnectionstatechange",ice);
+        function awaitChannel(){
+          notify("onStatus",inbound?"Accepted. Establishing direct data channel…":"Connecting data channel…");
+          deadline(25000,()=>fail("Data channel did not open. Try both devices on the same Wi-Fi and pair again."));
+          ready();
+        }
         if(inbound){
+          deadline(60000,()=>fail("Invitation expired before acceptance. Pair again."));
           notify("onRequest",c.peer,yes=>{
             if(!live()||approved)return;
             if(!yes){closed("Pairing rejected.");c.close();return;}
-            approved=true;ready();
+            approved=true;awaitChannel();
           });
-        }else ready();
+        }else awaitChannel();
       }
       p.on("open",actual=>{
         if(!current())return;
