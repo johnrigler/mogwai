@@ -125,12 +125,14 @@
     const saved = persist({...state,[week]:entries});
     render();
     noteStatus(message + (saved ? " · saved on this device." : " · session only; download before closing."));
+    return saved;
   }
   function clocks(n) { return Math.floor(n / 60) + ":" + String(n % 60).padStart(2,"0"); }
   function enabled(value) { ready = value; btns.forEach(b => b.disabled = !value); $("mark-start").disabled = !value; }
   function clearStart() { start = null; $("clear-start").hidden = true; $("mark-start").textContent = "Mark start of passage"; }
   function current() {
     if (!ready || !player || !selected) throw Error("Wait for the player.");
+    if (youtubeId(player.getVideoUrl()) !== selected) throw Error("The player changed videos.");
     const seconds = Math.floor(player.getCurrentTime());
     if (!time(seconds)) throw Error("Playback position unavailable.");
     return seconds;
@@ -172,13 +174,26 @@
     try { const id = youtubeId($("video-url").value); openVideo(id); }
     catch(e) { playerStatus(e.message); }
   });
-  btns.forEach(b => b.addEventListener("click", () => {
+  // The host player is authoritative for both local and paired reactions.
+  // Use exactly the same weekly Fiona storage and rendering path.
+  function snapshot() {
     try {
-      const seconds = current(), line = timed(selected,seconds,b.dataset.reaction,start);
-      const activeWeek = isoWeek(); if (week !== activeWeek) { week = activeWeek; fileHandle = null; linkedWeek = ""; }
-      add([line], "Marked " + (start === null ? clocks(seconds) : clocks(start) + "–" + clocks(seconds)));
-      clearStart();
-    } catch(e) { noteStatus(e.message); }
+      const seconds = current(), playerState = player.getPlayerState();
+      if (![-1,0,1,2,3,5].includes(playerState)) throw Error("Playback state unavailable.");
+      return {videoId:selected,seconds,playerState};
+    } catch { return {videoId:null,seconds:null,playerState:null}; }
+  }
+  function capture(reaction, expectedVideo, rangeStart = null) {
+    if (!expectedVideo || selected !== expectedVideo) throw Error("The player changed videos.");
+    const seconds = current(), line = timed(selected,seconds,reaction,rangeStart);
+    const activeWeek = isoWeek(); if (week !== activeWeek) { week = activeWeek; fileHandle = null; linkedWeek = ""; }
+    const saved = add([line], "Marked " + (rangeStart === null ? clocks(seconds) : clocks(rangeStart) + "–" + clocks(seconds)));
+    return {videoId:selected,seconds,start:rangeStart,saved};
+  }
+  root.MogwaiMediaNotes = Object.freeze({snapshot,capture,pause(){try{player?.pauseVideo();}catch{}}});
+  btns.forEach(b => b.addEventListener("click", () => {
+    try { capture(b.dataset.reaction,selected,start); clearStart(); }
+    catch(e) { noteStatus(e.message); }
   }));
   $("mark-start").addEventListener("click", () => {
     try { start = current(); $("mark-start").textContent = "Start: " + clocks(start); $("clear-start").hidden = false; playerStatus("Tap a reaction at the end of this passage."); }

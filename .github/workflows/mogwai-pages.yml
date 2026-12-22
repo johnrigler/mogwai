@@ -36,7 +36,10 @@ jobs:
              app/manifest.webmanifest app/icon.svg app/icon-192.png \
              app/icon-512.png _pages/app/
           cp app/tools/image-factory/index.html _pages/app/tools/image-factory/
-          cp app/tools/media-notes/index.html app/tools/media-notes/media-notes.js _pages/app/tools/media-notes/
+          cp app/tools/media-notes/index.html app/tools/media-notes/media-notes.js \
+             app/tools/media-notes/peer-link.js app/tools/media-notes/pairing-core.js \
+             app/tools/media-notes/pairing.js app/tools/media-notes/pairing.css \
+             app/tools/media-notes/qrcode.min.js app/tools/media-notes/QRCODE-LICENSE.txt _pages/app/tools/media-notes/
           cp app/recorder/index.html _pages/app/recorder/
           printf '%s\n' '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=app/"><title>Mogwai</title><a href="app/">Install or open Mogwai</a>' > _pages/index.html
           touch _pages/.nojekyll

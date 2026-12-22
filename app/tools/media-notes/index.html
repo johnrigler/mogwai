@@ -19,11 +19,16 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;b
 #file-picker{max-width:100%} button{min-height:44px}
 </style>
 <script defer src="media-notes.js"></script>
+<script defer src="qrcode.min.js"></script>
+<script defer src="peer-link.js"></script>
+<script defer src="pairing-core.js"></script>
+<script defer src="pairing.js"></script>
+<link rel="stylesheet" href="pairing.css">
 </head>
-<body>
-<header><div class="brand"><img src="../../icon.svg" width="36" height="36" alt=""><span>Mogwai<small>Media Notes</small></span></div><div class="header-actions"><a href="../../">← Home</a></div></header>
+<body data-media-role="host">
+<header><div class="brand"><img src="../../icon.svg" width="36" height="36" alt=""><span>Mogwai<small>Media Notes</small></span></div><div class="header-actions"><a href="../../">← Home</a><button id="pair-mode" type="button">Join device</button></div></header>
 <main>
-<section class="panel">
+<section class="panel" id="media-host">
 <h1>Watch &amp; react</h1>
 <form id="video-form">
 <label for="video-url">YouTube link or video ID</label>
@@ -41,7 +46,33 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;b
 <button type="button" id="clear-start" hidden>Clear start</button>
 <p id="player-status" class="hint" role="status">Playback continues while you react. Nothing is published.</p>
 </section>
-<section class="panel">
+<section class="panel" id="media-controller" hidden>
+<h1>Phone controller</h1>
+<p class="hint" id="remote-video">Waiting for the Chromebook</p>
+<div id="remote-clock" aria-label="Chromebook playback time">--:--</div>
+<div class="reactions" aria-label="Send reaction to the Chromebook">
+<button type="button" data-remote-reaction="+" disabled>👍<small>Like</small></button>
+<button type="button" data-remote-reaction="?" disabled>❓<small>Question</small></button>
+<button type="button" data-remote-reaction="!" disabled>❗<small>Understood</small></button>
+</div>
+<button type="button" id="remote-range" disabled>Mark start of passage</button>
+<button type="button" id="remote-clear" hidden>Clear start</button>
+<p id="remote-receipt" role="status">Reactions are timestamped and saved by the Chromebook.</p>
+</section>
+<section class="panel" id="media-pairing">
+<div class="pair-heading"><h2>Device connection</h2><button type="button" id="pair-stop" hidden>Disconnect</button></div>
+<p id="pair-status" role="status">Not paired</p>
+<button class="primary" type="button" id="pair-start">Pair phone · show QR</button>
+<form id="join-form" hidden><label for="join-input">Pairing link or session ID</label><input id="join-input" required maxlength="2048" autocomplete="off" spellcheck="false" autocapitalize="none"><button type="submit">Connect</button></form>
+<div id="invite-panel" hidden><div id="pair-qr" aria-label="Pairing QR code"></div><p><a id="invite-link" target="_blank" rel="noopener noreferrer"></a></p><button type="button" id="copy-pair">Copy pairing link</button></div>
+<div id="pair-request" hidden><p id="pair-request-name"></p><button type="button" id="pair-accept">Accept device</button><button type="button" id="pair-reject">Reject</button></div>
+<details><summary>Dialogue</summary>
+<div id="pair-log" role="log" aria-live="polite"></div>
+<form id="pair-chat"><label for="pair-message">Message</label><input id="pair-message" maxlength="500" autocomplete="off" disabled><button id="pair-send" type="submit" disabled>Send</button></form>
+</details>
+<p class="hint">Uses the public PeerJS signaling service and a WebRTC data channel. Accept only your own device. A session ID is not an authenticated identity.</p>
+</section>
+<section class="panel" id="media-weekly">
 <h2>Weekly Fiona draft</h2>
 <label for="week-select">ISO week (UTC)</label>
 <select id="week-select"></select>

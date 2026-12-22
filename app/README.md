@@ -350,3 +350,32 @@ home’s tiles, put the desired links inside an element marked
 page with CORS. If it doesn’t, the home page is still a clickable link.
 **Reset home** removes the saved URL. Mogwai uses only the link text and
 HTTPS destinations. It does not embed the home page or run its scripts.
+
+### Media Notes: player and phone controller
+
+Open Media Notes on the Chromebook, load the YouTube video, then select
+**Pair phone · show QR**. Scan the QR with the phone camera, open the same
+Media Notes page, tap **Connect**, and accept the incoming device on the
+Chromebook. The controller shows a recent playback position. Use Like,
+Question or Understood without pausing the player. Mark the start of a
+passage on the phone, then react at its end. The optional Dialogue drawer
+sends short text in either direction. Disconnect ends the session.
+
+The player determines the actual video ID and integer-second position when
+it receives a reaction; the phone does not send its own clock as evidence.
+Every reaction enters the same local UTC-week Fiona draft and follows the
+existing export / explicit Daisy merge and save process. Receipts distinguish
+browser persistence from session-only storage failures. No keys, wallet
+authority, file writes on the phone, or publication are granted by pairing.
+Timestamps are approximate to network latency, and this does not control a
+separate native YouTube tab. The embedded video must permit playback.
+
+The WebRTC data-channel driver adapts the existing Peer-to-Peer Cue System
+experiment. A QR encodes a random per-session Mogwai link in its fragment;
+it does not authenticate a person. The Chromebook explicitly accepts the
+incoming connection. PeerJS 1.5.0 loads only on request and uses the external
+public signaling service and default ICE configuration, not FileProxy.
+Networks that prevent a direct connection may require a separately configured
+relay. The player remains usable independently when signaling is unavailable.
+The QR library is the existing vendored MIT qrcodejs copy. No dialogue is
+persisted or sent to Daisy; only explicit media notes enter the local draft.

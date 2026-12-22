@@ -1,0 +1,77 @@
+const test=require("node:test"),assert=require("node:assert/strict");
+const {readFileSync}=require("node:fs"),{EventEmitter}=require("node:events");
+const P=require("../app/tools/media-notes/peer-link.js"),C=require("../app/tools/media-notes/pairing-core.js"),M=require("../app/tools/media-notes/media-notes.js");
+const A="a".repeat(32),B="b".repeat(32),R="c".repeat(32),S="d".repeat(32),V="3KBjOJaS_6g",base="https://example.org/ipfs/bafy/app/tools/media-notes/?v="+V;
+const makeCrypto=byte=>({getRandomValues:buf=>buf.fill(byte)});
+
+test("one QR link contains a random session ID and strips video/query; accepts only same app invitation",()=>{
+ const id=P.random(makeCrypto(170));assert.equal(id,A);
+ const link=P.invite(base,id);assert.equal(link,"https://example.org/ipfs/bafy/app/tools/media-notes/#connect="+A);
+ assert.equal(P.fromLocation(link),A);assert.equal(P.fromInput(link,base),A);assert.equal(P.fromInput(A,base),A);
+ assert.throws(()=>P.fromInput("https://evil.example/#connect="+A,base));
+ assert.throws(()=>P.fromInput("https://example.org/other/#connect="+A,base));
+ assert.throws(()=>P.fromLocation(base+"#connect=abc"));
+});
+class Conn extends EventEmitter{
+ constructor(peer){super();this.peer=peer;this.label="mogwai-watch-v1";this.open=false;this.sent=[];}
+ send(data){this.sent.push(data);}
+ close(){this.open=false;this.emit("close");}
+}
+class Peer extends EventEmitter{
+ constructor(id){super();this.id=id;}
+ connect(target,opts){this.opts=opts;return this.outgoing=new Conn(target);}
+ destroy(){this.emit("close");}
+}
+test("incoming WebRTC data is blocked until the local host accepts, then two-way messages pass",()=>{
+ let peer,reply,opened=0,received=[];
+ const channel=P.create({crypto:makeCrypto(170),peerFactory:id=>peer=new Peer(id),onRequest:(id,cb)=>{assert.equal(id,B);reply=cb;},onOpen:()=>opened++,onMessage:x=>received.push(x)});
+ assert.equal(channel.start(),A);peer.emit("open",A);
+ const incoming=new Conn(B);peer.emit("connection",incoming);incoming.open=true;incoming.emit("open");
+ incoming.emit("data","untrusted");assert.deepEqual(received,[]);assert.equal(opened,0);assert.throws(()=>channel.send("no"));
+ reply(true);assert.equal(opened,1);incoming.emit("data","hello");channel.send("reply");
+ assert.deepEqual(received,["hello"]);assert.deepEqual(incoming.sent,["reply"]);
+ channel.stop();incoming.emit("data","late");assert.deepEqual(received,["hello"]);assert.equal(channel.connected,false);
+});
+test("controller initiates connection to one QR peer and rejects unrelated incoming peers",()=>{
+ let peer,opened=0;
+ const channel=P.create({crypto:makeCrypto(187),peerFactory:id=>peer=new Peer(id),onOpen:()=>opened++});
+ channel.start(A);peer.emit("open",B);assert.equal(peer.outgoing.peer,A);assert.equal(peer.opts.reliable,true);
+ const intruder=new Conn(R);intruder.open=true;peer.emit("connection",intruder);assert.equal(intruder.open,false);
+ peer.outgoing.open=true;peer.outgoing.emit("open");assert.equal(opened,1);
+ channel.send("hi");assert.deepEqual(peer.outgoing.sent,["hi"]);
+});
+test("typed messages reject invented timestamps, malformed IDs, and other commands",()=>{
+ assert.equal(C.decode(C.encode("react",{id:R,videoId:V,reaction:"?"})).reaction,"?");
+ assert.equal(C.decode(JSON.stringify({v:1,type:"react",id:R,videoId:V,reaction:"?",seconds:50})),null);
+ assert.equal(C.decode(JSON.stringify({v:1,type:"exec",code:"foo"})),null);
+ assert.equal(C.decode(JSON.stringify({v:1,type:"chat",text:"x".repeat(501)})),null);
+ assert.equal(C.decode(C.encode("state",{videoId:null,seconds:null,playerState:null})).videoId,null);
+});
+test("phone taps append the same Fiona entries, stamped by host playback; retry is idempotent",()=>{
+ let sec=95,lines=[],persisted=true;
+ const media={snapshot:()=>({videoId:V,seconds:sec,playerState:1}),capture:(reaction,id,start)=>{
+   lines.push(M.timed(id,sec,reaction,start));return {videoId:id,seconds:sec,start,saved:persisted};
+ }};
+ const host=C.host(media);
+ const mark={v:1,type:"react",id:R,videoId:V,reaction:"?"};
+ const first=host.reply(mark);assert.deepEqual(first,{type:"ack",id:R,videoId:V,seconds:95,start:null,reaction:"?",saved:true});
+ sec=111;assert.deepEqual(host.reply(mark),first);assert.deepEqual(lines,["Y:"+V+":95::?"]);
+ const range=host.reply({type:"range",id:S,videoId:V});assert.equal(range.seconds,111);
+ sec=132;persisted=false;const second=host.reply({type:"react",id:A,videoId:V,reaction:"!"});
+ assert.equal(second.saved,false);assert.equal(second.start,111);assert.equal(second.seconds,132);assert.equal(lines[1],"Y:"+V+":111:132:!");
+ assert.match(M.format("2026-W52",lines),/111:132:!/);
+ assert.equal(host.reply({type:"react",id:B,videoId:"12345678901",reaction:"+"}).type,"reject");
+});
+test("actual Media Notes app uses local draft bridge and caches all new pairing assets",()=>{
+ const read=path=>readFileSync(require("node:path").join(__dirname,"..",path),"utf8");
+ const html=read("app/tools/media-notes/index.html"),source=read("app/tools/media-notes/media-notes.js"),pair=read("app/tools/media-notes/pairing.js"),sw=read("app/sw.js"),pages=read(".github/workflows/mogwai-pages.yml");
+ assert.match(html,/id="pair-start"/);assert.match(html,/id="media-controller" hidden/);
+ assert.equal((html.match(/data-remote-reaction=/g)||[]).length,3);
+ assert.match(source,/MogwaiMediaNotes = Object.freeze\(\{snapshot,capture/);
+ assert.match(source,/const saved = add\(\[line\]/);
+ assert.match(pair,/host=C.host\(media\)/);
+ for(const path of ["peer-link.js","pairing-core.js","pairing.js","pairing.css","qrcode.min.js"]){
+   assert.match(sw,new RegExp("tools/media-notes/"+path.replace(".","\\.")));
+   assert.ok(pages.includes("app/tools/media-notes/"+path));
+ }
+});

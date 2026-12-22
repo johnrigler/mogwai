@@ -1,0 +1,126 @@
+(function(){
+  "use strict";
+  const P=window.MogwaiPeer,C=window.MogwaiPairingCore,media=window.MogwaiMediaNotes,$=id=>document.getElementById(id);
+  const buttons=[...document.querySelectorAll("[data-remote-reaction]")],pending=new Map();
+  let role="host",link=null,accepted=false,host=null,requestReply=null,remote=null,remoteAt=0,range=null,attempt=0,peerScript=null;
+  const status=(id,text)=>{$(id).textContent=text;};
+  function log(who,text){
+    const p=document.createElement("p");p.textContent=who+": "+text;$("pair-log").append(p);
+    while($("pair-log").children.length>100)$("pair-log").firstChild.remove();
+    $("pair-log").scrollTop=$("pair-log").scrollHeight;
+  }
+  function renderRemote(){
+    const valid=accepted&&remote?.videoId&&Date.now()-remoteAt<4000;
+    $("remote-clock").textContent=valid?C.stamp(remote.seconds):"--:--";
+    status("remote-video",valid?"YouTube · "+remote.videoId+" · "+({1:"Playing",2:"Paused",3:"Buffering",0:"Ended",5:"Ready","-1":"Ready"}[remote.playerState]||""):"Waiting for Chromebook playback position");
+    buttons.forEach(b=>b.disabled=!valid);$("remote-range").disabled=!valid||[...pending.values()].some(x=>x.type==="range");
+    $("remote-clear").hidden=range===null;
+    $("remote-range").textContent=range===null?"Mark start of passage":"Start: "+C.stamp(range);
+    $("pair-message").disabled=$("pair-send").disabled=!accepted;
+  }
+  function clearPending(){
+    if(pending.size)status("remote-receipt",pending.size+" request(s) not acknowledged. Check the Chromebook draft.");
+    pending.clear();range=null;remote=null;remoteAt=0;
+  }
+  function stop(){
+    attempt++;link?.stop();link=null;accepted=false;host=null;requestReply=null;clearPending();
+    $("invite-panel").hidden=$("pair-request").hidden=$("pair-stop").hidden=true;
+    $("pair-start").disabled=false;renderRemote();
+  }
+  function setRole(next){
+    stop();role=next;document.body.dataset.mediaRole=next;
+    if(role==="join")media.pause();
+    $("media-controller").hidden=role!=="join";$("media-host").hidden=$("media-weekly").hidden=role!=="host";
+    $("join-form").hidden=role!=="join";$("pair-mode").textContent=role==="host"?"Join device":"Host video";
+    status("pair-status","Not paired");
+  }
+  function send(type,fields={}){if(!link)throw Error("Not paired.");link.send(C.encode(type,fields));}
+  function pushState(){if(role==="host"&&accepted)try{send("state",media.snapshot());}catch{}}
+  function onMessage(raw){
+    const m=C.decode(raw);if(!m)return;
+    if(role==="join"&&m.type==="hello"){accepted=true;status("pair-status","Paired with Chromebook");renderRemote();return;}
+    if(!accepted)return;
+    if(m.type==="chat"){log("Other device",m.text);return;}
+    if(role==="host"){
+      const response=host.reply(m);
+      if(response){const {type,...fields}=response;try{send(type,fields);}catch{}}
+      return;
+    }
+    if(m.type==="state"){
+      if(remote?.videoId!==m.videoId)range=null;
+      remote=m;remoteAt=Date.now();renderRemote();return;
+    }
+    const p=pending.get(m.id);if(!p)return;
+    if(m.type==="ack"&&p.type==="react"&&p.videoId===m.videoId&&p.reaction===m.reaction){
+      pending.delete(m.id);range=null;
+      status("remote-receipt",m.reaction+" · "+(m.start===null?C.stamp(m.seconds):C.stamp(m.start)+"–"+C.stamp(m.seconds))+
+        (m.saved?" · saved to Chromebook draft":" · session only on Chromebook; download draft"));
+    }else if(m.type==="range-ack"&&p.type==="range"&&p.videoId===m.videoId){
+      pending.delete(m.id);range=remote?.videoId===m.videoId?m.seconds:null;status("remote-receipt","Start marked · "+C.stamp(m.seconds));
+    }else if(m.type==="reject"){pending.delete(m.id);status("remote-receipt","Not saved: "+m.reason);}
+    renderRemote();
+  }
+  function loadPeer(){
+    if(window.Peer)return Promise.resolve();
+    if(!peerScript)peerScript=new Promise((resolve,reject)=>{
+      const s=document.createElement("script"),timer=setTimeout(()=>{s.remove();reject(Error("PeerJS load timed out."));},15000);
+      s.src="https://unpkg.com/peerjs@1.5.0/dist/peerjs.min.js";s.crossOrigin="anonymous";
+      s.onload=()=>{clearTimeout(timer);window.Peer?resolve():reject(Error("PeerJS unavailable."));};
+      s.onerror=()=>{clearTimeout(timer);reject(Error("PeerJS could not load."));};document.head.append(s);
+    }).catch(e=>{peerScript=null;throw e;});
+    return peerScript;
+  }
+  async function pair(target=""){
+    stop();const ticket=++attempt,expectedRole=role;
+    status("pair-status","Starting WebRTC signaling…");$("pair-start").disabled=true;$("pair-stop").hidden=false;
+    try{
+      await loadPeer();if(ticket!==attempt||role!==expectedRole)return;
+      link=P.create({peerFactory:id=>new Peer(id,{debug:1}),
+        onReady:id=>{
+          if(role==="host"){
+            const url=P.invite(location.href,id);$("invite-link").href=url;$("invite-link").textContent=url;$("invite-panel").hidden=false;
+            $("pair-qr").replaceChildren();try{new QRCode($("pair-qr"),{text:url,width:220,height:220,correctLevel:QRCode.CorrectLevel.M});}catch{}
+            status("pair-status","Scan this code on your phone, connect, then accept here.");
+          }else status("pair-status","Connecting to Chromebook…");
+        },
+        onRequest:(id,reply)=>{
+          requestReply=reply;$("pair-request").hidden=false;status("pair-request-name","Incoming device · "+id.slice(0,8));status("pair-status","Accept only your own device.");
+        },
+        onOpen:()=>{
+          requestReply=null;$("pair-request").hidden=true;
+          if(role==="host"){
+            accepted=true;host=C.host(media);$("invite-panel").hidden=true;status("pair-status","Phone paired");
+            try{send("hello");pushState();}catch{status("pair-status","Could not send initial state.");}
+          }else status("pair-status","Waiting for Chromebook to accept…");
+          renderRemote();
+        },
+        onMessage,onStatus:message=>status("pair-status",message),onClose:message=>{stop();status("pair-status",message);}
+      });link.start(target);
+    }catch(error){if(ticket===attempt){stop();status("pair-status",error.message);}}
+  }
+  $("pair-mode").onclick=()=>setRole(role==="host"?"join":"host");
+  $("pair-start").onclick=()=>pair();
+  $("pair-stop").onclick=()=>{stop();status("pair-status","Disconnected");};
+  $("pair-accept").onclick=()=>{const reply=requestReply;requestReply=null;$("pair-request").hidden=true;reply?.(true);};
+  $("pair-reject").onclick=()=>{const reply=requestReply;requestReply=null;$("pair-request").hidden=true;reply?.(false);};
+  $("copy-pair").onclick=async()=>{try{await navigator.clipboard.writeText($("invite-link").href);status("pair-status","Pairing link copied.");}catch{status("pair-status","Copy the pairing URL above.");}};
+  $("join-form").onsubmit=e=>{e.preventDefault();try{pair(P.fromInput($("join-input").value,location.href));}catch(error){status("pair-status",error.message);}};
+  $("pair-chat").onsubmit=e=>{e.preventDefault();const text=$("pair-message").value.trim();if(!accepted||!text)return;try{send("chat",{text});log("Me",text);$("pair-message").value="";}catch(error){status("pair-status",error.message);}};
+  function request(type,reaction){
+    if(!accepted||!remote?.videoId||Date.now()-remoteAt>=4000){status("remote-receipt","No recent Chromebook playback position.");return;}
+    if(pending.size>=30){status("remote-receipt","Too many pending requests; check the connection.");return;}
+    if(type==="range"&&[...pending.values()].some(x=>x.type==="range"))return;
+    const id=P.random(),fields={id,videoId:remote.videoId};if(type==="react")fields.reaction=reaction;
+    pending.set(id,{type,...fields});
+    try{send(type,fields);status("remote-receipt",pending.size+" request(s) waiting for Chromebook receipt.");}
+    catch(error){pending.delete(id);status("remote-receipt","Not saved: "+error.message);}
+    renderRemote();
+  }
+  buttons.forEach(b=>b.onclick=()=>request("react",b.dataset.remoteReaction));
+  $("remote-range").onclick=()=>request("range");
+  $("remote-clear").onclick=()=>{if(accepted)try{send("clear-range");range=null;renderRemote();}catch(error){status("remote-receipt",error.message);}};
+  setInterval(()=>{if(role==="host")pushState();else renderRemote();},1000);
+  window.addEventListener("pagehide",stop);
+  try{const id=P.fromLocation(location.href);if(id){setRole("join");$("join-input").value=id;}else setRole("host");}
+  catch(error){status("pair-status",error.message);}
+})();

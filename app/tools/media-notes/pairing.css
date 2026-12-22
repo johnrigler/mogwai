@@ -1,0 +1,13 @@
+[hidden]{display:none!important}
+.pair-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#pair-qr{display:inline-block;background:#fff;padding:10px;border-radius:6px;max-width:100%;margin-top:12px}
+#pair-qr img,#pair-qr canvas{max-width:100%;height:auto}
+#invite-link,#pair-status,#pair-request-name{overflow-wrap:anywhere}
+#pair-request{padding:12px;border:1px solid #617386;border-radius:8px;margin-top:10px}
+#pair-log{max-height:240px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+#pair-log p{margin:5px 0}
+#remote-clock{font-size:42px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+#media-controller .reactions button{min-height:88px}
+#remote-receipt{min-height:1.5em;overflow-wrap:anywhere}
+body[data-media-role="join"] #media-host,body[data-media-role="join"] #media-weekly,body[data-media-role="join"] #pair-start{display:none!important}
+@media(max-width:600px){#media-controller{padding:14px}#media-controller .reactions{gap:6px}#media-controller .reactions button{min-width:70px;padding:8px}}
