@@ -83,6 +83,13 @@ reviewed. Draft lines use `Y:id:start::!` for an instant and
 symbols; whole-video references are `Y:id`. This is a proposed Fiona
 source notation rather than a finalized Bitcoin wire format.
 
+On short landscape screens the active host player automatically uses
+the viewport height, with a compact side rail for reactions. Hide the
+reaction controls to gain a little width; Options returns to the normal
+screen including pairing and the weekly draft. Rotation and these
+controls do not reload or pause the video. YouTube's own controls remain
+uncovered; the remote phone-controller layout is unchanged.
+
 Entries persist on the current browser, with explicit copy, download,
 undo and clear. Import inert Fiona function snapshots without executing
 them. On supported browsers a Chromebook user can select their local

@@ -41,3 +41,16 @@ test("tool linked, cached and staged without changing share default",()=>{
   assert.ok(sw.includes('"tools/media-notes/media-notes.js"'));
   assert.ok(pages.includes('cp app/tools/media-notes/index.html app/tools/media-notes/media-notes.js'));
 });
+test("landscape host view uses available viewport with controls beside, not over, the player",()=>{
+  const html=fs.readFileSync("app/tools/media-notes/index.html","utf8");
+  const js=fs.readFileSync("app/tools/media-notes/media-notes.js","utf8");
+  assert.match(html,/@media \(orientation:landscape\) and \(max-height:620px\)/);
+  assert.match(html,/grid-template-columns:minmax\(0,1fr\) auto/);
+  assert.match(html,/height:100vh;height:100dvh/);
+  assert.match(html,/data-media-role="host"\]\[data-video-active="true"\]/);
+  assert.match(html,/id="cinema-options"/);
+  assert.match(html,/id="cinema-hide"/);
+  assert.match(html,/id="cinema-return"/);
+  assert.match(js,/document.body.dataset.videoActive=String\(value\)/);
+  assert.match(js,/document.body.dataset.cinemaControls=hide\?"hidden":"shown"/);
+});

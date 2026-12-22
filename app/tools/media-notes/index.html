@@ -8,7 +8,7 @@
 <title>Mogwai · Media Notes</title>
 <link rel="stylesheet" href="../../app.css">
 <style>
-main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;background:#10151a;border-radius:12px;overflow:hidden;display:grid;place-items:center}
+main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;min-height:200px;background:#10151a;border-radius:12px;overflow:hidden;display:grid;place-items:center}
 .player-shell iframe{width:100%;height:100%;border:none} .player-shell p{padding:12px;text-align:center}
 .reactions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
 .reactions button{flex:1;min-width:88px;min-height:64px;font-size:24px}
@@ -17,6 +17,46 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;b
 #notes-status{min-height:1.5em} .action-label{display:inline-block;margin-top:10px}
 #video-url{width:100%;box-sizing:border-box} #week-select{max-width:100%}
 #file-picker{max-width:100%} button{min-height:44px}
+#cinema-tools,#cinema-return,#landscape-feedback{display:none}
+@media (orientation:landscape) and (max-height:620px){
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]){overflow:hidden}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) > header,
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) main > :not(#media-host),
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #media-host > h1,
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #video-form,
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #youtube-link,
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #player-status{display:none!important}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) main{width:100%;max-width:none;margin:0;padding:0;height:100vh;height:100dvh}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #media-host{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;
+    width:100%;height:100%;padding:0 max(env(safe-area-inset-right),0px) 0 max(env(safe-area-inset-left),0px);margin:0;border:0;border-radius:0;background:#000;gap:0;overflow:hidden
+  }
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) .player-shell{width:100%;height:100%;min-height:0;aspect-ratio:auto;border-radius:0;background:#000}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) .player-shell iframe{display:block;width:100%;height:100%}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #watch-controls{
+    width:76px;max-height:100%;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:5px;
+    justify-content:flex-start;padding:4px 3px;background:#10171d;border-left:1px solid #34434f
+  }
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #watch-controls .reactions{
+    display:flex;flex-direction:column;gap:4px;margin:0;flex-wrap:nowrap
+  }
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #watch-controls button{
+    width:100%;min-width:0;min-height:44px;padding:4px;font-size:12px;line-height:1.1;overflow-wrap:anywhere
+  }
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #watch-controls .reactions button{font-size:23px;flex:none}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #watch-controls .reactions button small{display:none}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #watch-range{display:grid;gap:4px}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #cinema-tools{display:grid;gap:4px}
+  body[data-media-role="host"][data-video-active="true"]:not([data-cinema-options="true"]) #landscape-feedback{
+    display:block;margin:0;color:var(--muted);font-size:11px;line-height:1.3;overflow-wrap:anywhere
+  }
+  body[data-media-role="host"][data-video-active="true"][data-cinema-options="true"] #cinema-return{display:inline-block}
+  body[data-media-role="host"][data-video-active="true"][data-cinema-controls="hidden"]:not([data-cinema-options="true"]) #watch-controls{width:48px}
+  body[data-media-role="host"][data-video-active="true"][data-cinema-controls="hidden"]:not([data-cinema-options="true"]) #watch-reactions,
+  body[data-media-role="host"][data-video-active="true"][data-cinema-controls="hidden"]:not([data-cinema-options="true"]) #watch-range,
+  body[data-media-role="host"][data-video-active="true"][data-cinema-controls="hidden"]:not([data-cinema-options="true"]) #landscape-feedback{display:none}
+}
+
 </style>
 <script defer src="media-notes.js"></script>
 <script defer src="qrcode.min.js"></script>
@@ -30,21 +70,26 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;b
 <main>
 <section class="panel" id="media-host">
 <h1>Watch &amp; react</h1>
+<button type="button" id="cinema-return">Full landscape view</button>
 <form id="video-form">
 <label for="video-url">YouTube link or video ID</label>
 <input id="video-url" type="text" placeholder="Paste a YouTube link" required autocomplete="off" spellcheck="false" maxlength="2048">
 <button class="primary" type="submit">Open video</button>
 </form>
 <div class="player-shell" id="player-shell"><p>Open a video to start watching.</p></div>
+<div id="watch-controls">
+<div id="cinema-tools"><button type="button" id="cinema-options" aria-label="Show player options and weekly draft">Options</button><button type="button" id="cinema-hide" aria-label="Hide reaction controls" aria-expanded="true">Hide</button></div>
 <a id="youtube-link" hidden target="_blank" rel="noopener noreferrer">Open on YouTube</a>
-<div class="reactions" aria-label="Save a reaction at the current time">
-<button type="button" data-reaction="+" disabled>👍<small>Like</small></button>
-<button type="button" data-reaction="?" disabled>❓<small>Question</small></button>
-<button type="button" data-reaction="!" disabled>❗<small>Understood</small></button>
+<div class="reactions" id="watch-reactions" aria-label="Save a reaction at the current time">
+<button type="button" data-reaction="+" aria-label="Like" disabled>👍<small>Like</small></button>
+<button type="button" data-reaction="?" aria-label="Question" disabled>❓<small>Question</small></button>
+<button type="button" data-reaction="!" aria-label="Understood" disabled>❗<small>Understood</small></button>
 </div>
-<button type="button" id="mark-start" disabled>Mark start of passage</button>
-<button type="button" id="clear-start" hidden>Clear start</button>
+<div id="watch-range"><button type="button" id="mark-start" disabled>Mark start of passage</button>
+<button type="button" id="clear-start" hidden>Clear start</button></div>
+<p id="landscape-feedback" role="status" aria-live="polite"></p>
 <p id="player-status" class="hint" role="status">Playback continues while you react. Nothing is published.</p>
+</div>
 </section>
 <section class="panel" id="media-controller" hidden>
 <h1>Phone controller</h1>

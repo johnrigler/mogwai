@@ -92,7 +92,21 @@
   const btns = [...document.querySelectorAll("[data-reaction]")];
   let state = {}, storageOK = true, player = null, ready = false, selected = "", start = null, fileHandle = null, linkedWeek = "", generation = 0;
   let week = isoWeek();
-  const noteStatus = message => { $("notes-status").textContent = message; };
+  const noteStatus = message => {
+    $("notes-status").textContent = message;
+    $("landscape-feedback").textContent = message.split(" · ")[0];
+  };
+  // CSS responds to viewport orientation; these controls never replace or
+  // pause the iframe, and they stay outside YouTube's native player.
+  $("cinema-options").addEventListener("click", () => { document.body.dataset.cinemaOptions="true"; });
+  $("cinema-return").addEventListener("click", () => { delete document.body.dataset.cinemaOptions; });
+  $("cinema-hide").addEventListener("click", () => {
+    const hide=document.body.dataset.cinemaControls!=="hidden";
+    document.body.dataset.cinemaControls=hide?"hidden":"shown";
+    $("cinema-hide").textContent=hide?"Show":"Hide";
+    $("cinema-hide").setAttribute("aria-label",hide?"Show reaction controls":"Hide reaction controls");
+    $("cinema-hide").setAttribute("aria-expanded",String(!hide));
+  });
   const playerStatus = message => { $("player-status").textContent = message; };
   function read() {
     const raw = localStorage.getItem(KEY);
@@ -128,7 +142,10 @@
     return saved;
   }
   function clocks(n) { return Math.floor(n / 60) + ":" + String(n % 60).padStart(2,"0"); }
-  function enabled(value) { ready = value; btns.forEach(b => b.disabled = !value); $("mark-start").disabled = !value; }
+  function enabled(value) {
+    ready = value; btns.forEach(b => b.disabled = !value); $("mark-start").disabled = !value;
+    document.body.dataset.videoActive=String(value);
+  }
   function clearStart() { start = null; $("clear-start").hidden = true; $("mark-start").textContent = "Mark start of passage"; }
   function current() {
     if (!ready || !player || !selected) throw Error("Wait for the player.");
