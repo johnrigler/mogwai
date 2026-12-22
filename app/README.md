@@ -110,7 +110,10 @@ default on Media Notes, with a per-tab opt-out. Each pairing attempt expires
 after 30 minutes; use the checkbox to stop uploads and reconnect to start a
 new trace. The selected FileProxy profile receives bounded JSON snapshots via
 its existing `POST /save` route at
-`data-root:mogwai-debug/webrtc/<SHA256 trace>/<role>-<random run>.json`.
+`data/mogwai-debug/webrtc/<SHA256 trace>/<role>-<random run>.json` when FileProxy
+uses its own data folder (as currently on rigler.org). For a separate data root,
+use the `data-root:mogwai-debug/webrtc/` path namespace; `/ping` selects the
+correct path without logging filesystem paths.
 The SHA-256 trace is derived from the host's random pairing ID so both ends
 have the same correlation ID without exposing the invitation itself.
 Snapshots have at most 160 events and are overwritten by their own run,
@@ -122,8 +125,7 @@ Each snapshot's role, random run, and sequence numbers distinguish peers.
 actual successful save response, not just an attempted upload. The FileProxy
 filesystem owner may read and delete these temporary diagnostic files; do not
 publish them to GitHub or IPFS. No new server endpoint or automatic retention
-job is needed; remove the directory after testing. Data-root routing and
-browser CORS must permit the existing save route.
+job is needed; remove the directory after testing. The selected service must permit the existing ping/save routes and browser CORS.
 
 On short landscape screens the active host player automatically uses
 the viewport height, with a compact side rail for reactions. Hide the

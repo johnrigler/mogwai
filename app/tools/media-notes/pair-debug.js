@@ -1,6 +1,6 @@
 (function(root){
   "use strict";
-  const prefix="data-root:mogwai-debug/webrtc/";
+  const relativePrefix="data/mogwai-debug/webrtc/",externalPrefix="data-root:mogwai-debug/webrtc/";
   const events=new Set("start signal-loading signal-ready signal-open signal-disconnected signal-error signal-close signal-timeout transport-incoming transport-outgoing transport-rejected transport-error transport-close offer-accepted offer-declined offer-timeout channel-timeout channel-open ice-state connection-state gathering-state app-open app-send app-receive app-invalid app-handshake-timeout app-send-failed app-ready disconnect stop".split(" "));
   const details=new Set("new checking connected completed disconnected failed closed gathering complete connecting stable unknown browser-unavailable browser-incompatible disconnected invalid-id invalid-key network peer-unavailable ssl-unavailable server-error socket-error socket-closed unavailable-id webrtc hello hello-ack state chat react range clear-range ack range-ack reject host join".split(" "));
   async function traceId(session,crypto=root.crypto){
@@ -16,24 +16,40 @@
     const crypto=options.crypto||root.crypto,fetcher=options.fetcher||root.fetch.bind(root);
     const run=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");
     const started=Date.now(),role=options.role==="join"?"join":"host",records=[];
-    let path="",trace="",dirty=false,enabled=!!options.enabled,timer=null,inflight=false,closed=false,seq=0,tries=0;
+    let path="",directory="",trace="",dirty=false,enabled=!!options.enabled,timer=null,inflight=false,closed=false,seq=0,tries=0;
     const expires=started+30*60*1000;
     const say=s=>options.status?.(s,trace);
     const target=options.base?new URL("save",options.base):null;
-    const ready=traceId(options.session,crypto).then(id=>{trace=id;path=prefix+trace+"/"+role+"-"+run+".json";if(enabled)say("Diagnostics ready");}).catch(()=>say("Could not generate diagnostic trace"));
+    const ready=traceId(options.session,crypto).then(id=>{trace=id;if(enabled)say("Diagnostics ready");}).catch(()=>say("Could not generate diagnostic trace"));
     function doc(){return {schema:"mogwai-webrtc-debug-v1",trace,run,role,startedAt:new Date(started).toISOString(),events:records.slice()};}
     function schedule(delay=750){if(!enabled||!target||timer||inflight||!dirty||tries>=3)return;timer=setTimeout(()=>{timer=null;flush();},delay);}
     async function flush(){
       clearTimeout(timer);timer=null;if(!enabled||!target||inflight||!dirty||Date.now()>expires||tries>=3)return;
       inflight=true;await ready;
-      if(!enabled||!path){inflight=false;return;}
+      if(!enabled||!trace){inflight=false;return;}
       dirty=false;
+      let failure="network/CORS";
       try{
         const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
-        let response;try{response=await fetcher(target.href,{method:"POST",credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({path,text:JSON.stringify(doc(),null,2)+"\n"}),keepalive:true,signal:controller.signal,...(options.fetchOptions||{})});}finally{clearTimeout(timeout);}
-        if(!response.ok||!(await response.json()).ok)throw Error("FileProxy rejected diagnostic");
-        tries=0;if(enabled)say("Saved to FileProxy · "+records.length+" events");
-      }catch{dirty=true;tries++;if(enabled)say(tries>=3?"FileProxy unavailable · download local trace":"FileProxy not confirmed · retrying");}
+        const common={credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",signal:controller.signal,...(options.fetchOptions||{})};
+        try{
+          if(!directory){
+            const health=await fetcher(new URL("ping",options.base).href,common);
+            if(!health.ok){failure="ping HTTP "+health.status;throw Error("FileProxy ping failed");}
+            const config=await health.json();
+            if(config?.ok!==true){failure="unexpected ping response";throw Error("Invalid FileProxy ping");}
+            const tidy=value=>typeof value==="string"?value.replace(/\/+$/,""):"";
+            const root=tidy(config.root),data=tidy(config.data_root);
+            directory=root&&data&&data!==root+"/data"?externalPrefix:relativePrefix;
+            path=directory+trace+"/"+role+"-"+run+".json";
+          }
+          if(!enabled)return;
+          const response=await fetcher(target.href,{...common,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path,text:JSON.stringify(doc(),null,2)+"\n"}),keepalive:true});
+          if(!response.ok){failure="save HTTP "+response.status;throw Error("FileProxy save failed");}
+          if(!(await response.json()).ok){failure="save rejected";throw Error("FileProxy rejected diagnostic");}
+          tries=0;if(enabled)say("Saved to FileProxy · "+records.length+" events");
+        }finally{clearTimeout(timeout);}
+      }catch(error){if(error?.name==="AbortError")failure="timeout";dirty=true;tries++;if(enabled)say("FileProxy "+failure+(tries>=3?" · download local trace":" · retrying"));}
       finally{inflight=false;schedule(tries?3000:750);}
     }
     function record(event,detail){

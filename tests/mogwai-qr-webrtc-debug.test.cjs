@@ -30,7 +30,7 @@ test("bundled QR decoder reads a real Media Notes invitation produced by Mogwai'
 test("host and join FileProxy snapshots correlate without transmitting pairing secrets or content",async()=>{
  const saves=[],status=[];
  const make=role=>D.create({role,session:id,enabled:true,base:"https://fileproxy.example/fileproxy/",status:s=>status.push(s),
-   fetcher:async(url,options)=>{saves.push({url,options});return {ok:true,json:async()=>({ok:true})};}});
+   fetcher:async(url,options)=>{if(url.endsWith("/ping"))return {ok:true,json:async()=>({ok:true,root:"/test/fileProxy",data_root:"/test/fileProxy/data"})};saves.push({url,options});return {ok:true,json:async()=>({ok:true})};}});
  const a=make("host"),b=make("join");await Promise.all([a.ready,b.ready]);
  assert.equal(a.trace,b.trace);assert.notEqual(a.trace,id);assert.equal(a.trace.length,64);
  a.record("signal-open");a.record("ice-state","connected");a.record("app-send","chat");
@@ -42,7 +42,7 @@ test("host and join FileProxy snapshots correlate without transmitting pairing s
    assert.equal(options.credentials,"omit");
    assert.equal(options.referrerPolicy,"no-referrer");
    const {path,text}=JSON.parse(options.body),doc=JSON.parse(text);
-   assert.match(path,/^data-root:mogwai-debug\/webrtc\/[a-f0-9]{64}\/(host|join)-[a-f0-9]{24}\.json$/);
+   assert.match(path,/^data\/mogwai-debug\/webrtc\/[a-f0-9]{64}\/(host|join)-[a-f0-9]{24}\.json$/);
    assert.equal(doc.trace,a.trace);
    assert.ok(!options.body.includes(id)&&!options.body.includes("private chat body")&&!options.body.includes("example leaked payload"));
  }
