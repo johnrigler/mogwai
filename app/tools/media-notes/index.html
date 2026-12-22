@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#141b22">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Mogwai · Media Notes</title>
+<link rel="stylesheet" href="../../app.css">
+<style>
+main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;background:#10151a;border-radius:12px;overflow:hidden;display:grid;place-items:center}
+.player-shell iframe{width:100%;height:100%;border:none} .player-shell p{padding:12px;text-align:center}
+.reactions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.reactions button{flex:1;min-width:88px;min-height:64px;font-size:24px}
+.reactions button small{display:block;font-size:12px}
+#fiona-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+#notes-status{min-height:1.5em} .action-label{display:inline-block;margin-top:10px}
+#video-url{width:100%;box-sizing:border-box} #week-select{max-width:100%}
+#file-picker{max-width:100%} button{min-height:44px}
+</style>
+<script defer src="media-notes.js"></script>
+</head>
+<body>
+<header><div class="brand"><img src="../../icon.svg" width="36" height="36" alt=""><span>Mogwai<small>Media Notes</small></span></div><div class="header-actions"><a href="../../">← Home</a></div></header>
+<main>
+<section class="panel">
+<h1>Watch &amp; react</h1>
+<form id="video-form">
+<label for="video-url">YouTube link or video ID</label>
+<input id="video-url" type="text" placeholder="Paste a YouTube link" required autocomplete="off" spellcheck="false" maxlength="2048">
+<button class="primary" type="submit">Open video</button>
+</form>
+<div class="player-shell" id="player-shell"><p>Open a video to start watching.</p></div>
+<a id="youtube-link" hidden target="_blank" rel="noopener noreferrer">Open on YouTube</a>
+<div class="reactions" aria-label="Save a reaction at the current time">
+<button type="button" data-reaction="+" disabled>👍<small>Like</small></button>
+<button type="button" data-reaction="?" disabled>❓<small>Question</small></button>
+<button type="button" data-reaction="!" disabled>❗<small>Understood</small></button>
+</div>
+<button type="button" id="mark-start" disabled>Mark start of passage</button>
+<button type="button" id="clear-start" hidden>Clear start</button>
+<p id="player-status" class="hint" role="status">Playback continues while you react. Nothing is published.</p>
+</section>
+<section class="panel">
+<h2>Weekly Fiona draft</h2>
+<label for="week-select">ISO week (UTC)</label>
+<select id="week-select"></select>
+<p id="notes-status" role="status" aria-live="polite"></p>
+<pre id="fiona-preview" tabindex="0"></pre>
+<div class="actions">
+<button type="button" id="copy-fiona">Copy Fiona</button>
+<button type="button" id="download-fiona">Download draft</button>
+<button type="button" id="undo-note">Undo last entry</button>
+<button type="button" id="clear-week">Clear this local week</button>
+</div>
+<details>
+<summary>Merge with your Daisy checkout</summary>
+<p class="hint">Open the existing weekly chisel-fiona.bash file to merge its entries, then save it explicitly. A Chromebook may support selecting the local file directly; otherwise download and merge the draft yourself. This does not commit or publish to GitHub.</p>
+<label class="action-label" for="file-picker">Import a Fiona draft</label>
+<input id="file-picker" type="file" accept=".bash,.sh,.txt,text/plain">
+<div class="actions"><button type="button" id="open-daisy" hidden>Open local weekly file</button><button type="button" id="save-daisy" disabled hidden>Save to selected file</button></div>
+</details>
+<p class="hint">Drafts stay in this browser until you export them. The typed notation is a human-readable draft, not a finalized R1 wire format. No signing or blockchain transaction occurs here.</p>
+</section>
+</main>
+</body>
+</html>

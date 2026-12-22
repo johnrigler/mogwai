@@ -73,6 +73,26 @@ authentication and security review.
 
 Open **Tools → Image Factory** from the installed Mogwai app, or use the direct launcher link. The standalone Dark Star Z factory lives in `app/tools/image-factory/index.html`, has no dependencies or ledger access, and supports local PNG and GIF downloads. The Mogwai service worker caches it during installation/update. Other bundled static tools can follow the same directory pattern and get a launcher entry and shell cache entry. Generated images and exported parameter JSON are downloaded to the device; they are not automatically uploaded or cataloged by FileProxy. Browser storage and installed-app behavior still require a device test.
 
+**Media Notes** is a separate Mogwai tool at `app/tools/media-notes/`.
+Paste a YouTube link or use `?v=<video-id>` to load the official embedded
+player. The controls read the current playback offset without pausing;
+mark a start and tap a reaction at the end for a passage. The current UTC
+ISO week is selected for new reactions, and earlier saved weeks can be
+reviewed. Draft lines use `Y:id:start::!` for an instant and
+`Y:id:start:stop:!` for a range, with `+`, `?`, `!` as local reaction
+symbols; whole-video references are `Y:id`. This is a proposed Fiona
+source notation rather than a finalized Bitcoin wire format.
+
+Entries persist on the current browser, with explicit copy, download,
+undo and clear. Import inert Fiona function snapshots without executing
+them. On supported browsers a Chromebook user can select their local
+Daisy weekly file and explicitly save append-only entries to it; the
+tool checks its ISO week, re-reads it before save, preserves its existing
+text/comments, and deduplicates entries. It never commits to GitHub,
+sends private data to FileProxy, signs or broadcasts. Embeds can be
+disabled by YouTube; an external link remains available, but timestamp
+buttons require the embedded player. The system-share default is unchanged.
+
 For manual review or an unhandled share, the shared item appears with a large **Send to Chisel** button.
 Received fields, metadata checks, and the TX portal JSON remain available in
 collapsed details below the main action. Sending opens Chisel's prepared record;
