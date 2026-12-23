@@ -9,8 +9,8 @@
   "background_color": "#10171d",
   "theme_color": "#141b22",
   "icons": [
-    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+    {"src": "icon-192.png?mark=mo-gwai-v1", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icon-512.png?mark=mo-gwai-v1", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
   ],
   "share_target": {
     "action": "./share",
