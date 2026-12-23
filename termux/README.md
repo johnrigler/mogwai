@@ -103,6 +103,33 @@ The local controller provides an authenticated composer at `/mail`. See
 experiment, terminal CLI and server-side configuration over an SSH tunnel.
 No bridge is installed automatically and no account credentials reach Pages.
 
+## Rigler.org email
+
+The Email tile in Mogwai opens the existing local controller at
+<http://127.0.0.1:1132/rigler-mail>. Enable this capability explicitly with
+the Unix account associated with the sender's address:
+
+```sh
+python3 ~/mogwai/termux/controller.py --rigler-mail-user john
+```
+
+Use the same command in a Chromebook Linux terminal or Termux; if the
+browser cannot reach the local controller, use the existing SSH tunnel
+instructions above. Log in with the controller's printed code, open Email,
+compose a plain-text message, review it and select Send via rigler.org.
+The device must already be authorized for `ssh john@rigler.org` and have
+verified the host key. No email password is needed.
+
+The sender and SSH user come from the local startup option, not the browser.
+Only the fixed remote Postfix sendmail command is permitted for this route.
+The controller holds the reviewed draft in memory, consumes its token once,
+clears it on logout, and does not put message content into URLs, logs,
+FileProxy, Git or IPFS. A successful submission confirms server acceptance,
+not recipient delivery. Do not automatically retry an ambiguous failure.
+The public PWA only links to loopback; it cannot directly authenticate SSH
+or send mail from an unconfigured browser. Inbox access, attachment support
+and cross-device draft sync are not implemented by this route.
+
 ## Boundaries
 
 The controller uses a per-process random login code, a session cookie,

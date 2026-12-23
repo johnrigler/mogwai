@@ -104,6 +104,43 @@ class ControllerTests(unittest.TestCase):
     def test_host_rejected(self):
         self.assertEqual(self.request("/", host="example.org")[0], 403)
 
+    def test_rigler_mail_opt_in_and_review(self):
+        _, cookie, _ = self.request("/login", {"code": self.server.code})
+        cookie = cookie.split(";")[0]
+        fields = {"to": "recipient@example.org", "subject": "Test", "body": "<script>sample</script>"}
+        with patch.object(ctl.rigler_mail, "submit", return_value="Accepted for delivery") as send:
+            self.assertIn(b"Email is disabled", self.request("/rigler-mail", cookie=cookie)[2])
+            self.assertEqual(self.request("/rigler-mail-preview", fields, cookie)[0], 403)
+            self.server.rigler_mail_user = "testuser"
+            self.assertIn(b"testuser@rigler.org", self.request("/rigler-mail", cookie=cookie)[2])
+            self.assertEqual(self.request("/rigler-mail-preview", fields)[0], 403)
+            self.assertEqual(self.request("/rigler-mail-preview", fields, cookie, "https://example.org")[0], 403)
+            self.assertEqual(self.request("/rigler-mail-preview", dict(fields, subject="test\r\nBcc: other@example.org"), cookie)[0], 400)
+            status, _, html = self.request("/rigler-mail-preview", fields, cookie)
+            self.assertEqual(status, 200)
+            self.assertIn(b"&lt;script&gt;sample", html)
+            self.assertNotIn(b"<script>", html)
+            token = self.server.rigler_draft[0]
+            send.assert_not_called()
+            status, _, html = self.request("/rigler-mail-edit", {"token": token}, cookie)
+            self.assertEqual(status, 200)
+            self.assertIn(b"&lt;script&gt;sample", html)
+            self.assertEqual(self.request("/rigler-mail-send", {"token": token}, cookie)[0], 409)
+            self.request("/rigler-mail-preview", fields, cookie)
+            token = self.server.rigler_draft[0]
+            self.assertEqual(self.request("/rigler-mail-send", {"token": "wrong"}, cookie)[0], 409)
+            self.assertEqual(self.request("/rigler-mail-send", {"token": token, "from": "someone@example.org"}, cookie)[0], 303)
+            send.assert_called_once_with("testuser", fields["to"], fields["subject"], fields["body"])
+            self.assertEqual(self.request("/rigler-mail-send", {"token": token}, cookie)[0], 409)
+            self.assertIn(b"Accepted for delivery", self.request("/rigler-mail", cookie=cookie)[2])
+            self.request("/rigler-mail-preview", fields, cookie)
+            self.request("/rigler-mail-cancel", {}, cookie)
+            self.assertIsNone(self.server.rigler_draft)
+            self.request("/rigler-mail-preview", fields, cookie)
+            self.request("/logout", {}, cookie)
+            self.assertIsNone(self.server.rigler_draft)
+            send.assert_called_once()
+
     def test_inventory_rejects_command_injection(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "services.json"

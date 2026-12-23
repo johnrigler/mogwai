@@ -16,6 +16,7 @@ from urllib.parse import parse_qs
 # Same local checkout for script launch and importlib-based tests.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import proton_mail
+import rigler_mail
 
 HOST = "127.0.0.1"
 PORT = 1132
@@ -76,7 +77,9 @@ def esc(value):
 
 
 class Controller(HTTPServer):
-    def __init__(self, services):
+    def __init__(self, services, rigler_mail_user=None):
+        if rigler_mail_user is not None:
+            rigler_mail.sender(rigler_mail_user)
         super().__init__((HOST, PORT), Handler)
         self.services = services
         self.code = secrets.token_urlsafe(18)
@@ -84,6 +87,9 @@ class Controller(HTTPServer):
         self.message = ""
         self.mail_draft = None
         self.mail_message = ""
+        self.rigler_mail_user = rigler_mail_user
+        self.rigler_draft = None
+        self.rigler_message = ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -114,7 +120,9 @@ class Handler(BaseHTTPRequestHandler):
 <style>body{font:16px system-ui;margin:1rem;max-width:50rem}
 button,input,textarea{font:inherit;padding:.6rem;margin:.25rem}
 section{border:1px solid #888;padding:.7rem;margin:.7rem 0}
-pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}textarea{width:95%;box-sizing:border-box}</style>
+pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}textarea{width:95%;box-sizing:border-box}
+.compose input,.compose textarea{display:block;width:100%;box-sizing:border-box;margin:.3rem 0 1rem}
+.compose button{min-height:44px}</style>
 <h1>Mogwai / Termux</h1><p>SSH target: rigler.org</p>""" + body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -163,6 +171,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}textarea{wid
                 body += f'<button name="action" value="{action}">{action.title()}</button>'
             body += "</form></section>"
         body += '<section><a href="/mail">Proton Mail</a><p>Compose or submit using the local SMTP bridge.</p></section>'
+        body += '<section><a href="/rigler-mail">Email</a><p>Compose and send through rigler.org using SSH.</p></section>'
         body += '<form action="/logout" method="post"><button>Log out</button></form>'
         self.page(body, cookie=cookie)
 
@@ -224,12 +233,72 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}textarea{wid
                 self.server.mail_message = str(exc)
         self.redirect_home(location="/mail")
 
+    def rigler_page(self, draft=("", "", "")):
+        body = '<p><a href="/">Back to Mogwai controller</a></p><h2>New email</h2>'
+        if self.server.rigler_mail_user is None:
+            return self.page(body + '<p>Email is disabled. Start the local controller '
+                             'with <code>--rigler-mail-user YOUR_UNIX_USER</code>.</p>')
+        body += f'<p>From: <strong>{esc(rigler_mail.sender(self.server.rigler_mail_user))}</strong></p>'
+        if self.server.rigler_message:
+            body += f'<p role="status">{esc(self.server.rigler_message)}</p>'
+        to, subject, message = draft
+        body += ('<form class="compose" action="/rigler-mail-preview" method="post" autocomplete="off">'
+                 f'<label>To <input name="to" type="email" required maxlength="254" value="{esc(to)}"></label>'
+                 f'<label>Subject <input name="subject" maxlength="500" value="{esc(subject)}"></label>'
+                 f'<label>Message <textarea name="body" rows="10">{esc(message)}</textarea></label>'
+                 '<button>Review email</button></form>')
+        self.page(body)
+
+    def rigler_action(self, fields):
+        if self.server.rigler_mail_user is None:
+            return self.page('Email is disabled. <a href="/rigler-mail">Back</a>', 403)
+        if self.path == "/rigler-mail-preview":
+            self.server.rigler_draft = None
+            self.server.rigler_message = ""
+            to, subject, body = (fields.get(k, [""])[0] for k in ("to", "subject", "body"))
+            try:
+                rigler_mail.validate(to, subject, body)
+            except rigler_mail.MailError as exc:
+                return self.page(f'<p>{esc(exc)}</p><a href="/rigler-mail">Back</a>', 400)
+            token = secrets.token_urlsafe(24)
+            self.server.rigler_draft = (token, to, subject, body)
+            self.page(f'<h2>Review email</h2>'
+                      f'<p>From: {esc(rigler_mail.sender(self.server.rigler_mail_user))}</p>'
+                      f'<p>To: {esc(to)}</p><p>Subject: {esc(subject)}</p><pre>{esc(body)}</pre>'
+                      '<form action="/rigler-mail-send" method="post">'
+                      f'<input type="hidden" name="token" value="{esc(token)}">'
+                      '<button>Send via rigler.org</button></form>'
+                      '<form action="/rigler-mail-edit" method="post">'
+                      f'<input type="hidden" name="token" value="{esc(token)}">'
+                      '<button>Edit email</button></form>'
+                      '<form action="/rigler-mail-cancel" method="post"><button>Discard draft</button></form>')
+            return
+        if self.path == "/rigler-mail-cancel":
+            self.server.rigler_draft = None
+            self.server.rigler_message = "Draft discarded."
+        elif self.path in ("/rigler-mail-send", "/rigler-mail-edit"):
+            draft = self.server.rigler_draft
+            token = fields.get("token", [""])[0]
+            if draft is None or not hmac.compare_digest(token.encode(), draft[0].encode()):
+                return self.page('Draft expired or already submitted. <a href="/rigler-mail">Back</a>', 409)
+            self.server.rigler_draft = None
+            if self.path == "/rigler-mail-edit":
+                return self.rigler_page(draft[1:])
+            try:
+                self.server.rigler_message = rigler_mail.submit(self.server.rigler_mail_user, *draft[1:])
+            except rigler_mail.MailError as exc:
+                self.server.rigler_message = str(exc)
+        self.redirect_home(location="/rigler-mail")
+
     def do_GET(self):
         if not self.allowed_host():
             return self.page("Invalid Host", 403)
-        if self.path not in ("/", "/mail"):
+        if self.path not in ("/", "/mail", "/rigler-mail"):
             return self.page("Not found", 404)
         if self.authenticated():
+            if self.path == "/rigler-mail":
+                self.server.rigler_draft = None
+                return self.rigler_page()
             if self.path == "/mail":
                 self.server.mail_draft = None
                 return self.mail_page()
@@ -241,13 +310,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}textarea{wid
                 or self.headers.get_all("Origin") != [ORIGIN]):
             return self.page("Invalid Host or Origin", 403)
         mail_paths = ("/mail-preview", "/mail-send", "/mail-check", "/mail-cancel")
-        if self.path not in ("/login", "/logout", "/action") + mail_paths:
+        rigler_paths = ("/rigler-mail-preview", "/rigler-mail-send", "/rigler-mail-edit", "/rigler-mail-cancel")
+        if self.path not in ("/login", "/logout", "/action") + mail_paths + rigler_paths:
             return self.page("Not found", 404)
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             return self.page("Unsupported form encoding", 415)
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 <= length <= (220000 if self.path == "/mail-preview" else 2048):
+            if not 0 <= length <= (220000 if self.path in ("/mail-preview", "/rigler-mail-preview") else 2048):
                 raise ValueError()
             fields = parse_qs(self.rfile.read(length).decode("utf-8"),
                               max_num_fields=4, strict_parsing=True, keep_blank_values=True)
@@ -269,10 +339,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}textarea{wid
             self.server.message = ""
             self.server.mail_draft = None
             self.server.mail_message = ""
+            self.server.rigler_draft = None
+            self.server.rigler_message = ""
             print("New login code:", self.server.code, flush=True)
             return self.redirect_home(cookie="mogwai_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
         if self.path in mail_paths:
             return self.mail_action(fields)
+        if self.path in rigler_paths:
+            return self.rigler_action(fields)
         sid, action = (fields.get(k, [""])[0] for k in ("service", "action"))
         try:
             argv = command(self.server.services, sid, action)
@@ -286,8 +360,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path,
                         default=Path.home() / ".config/mogwai/services.json")
+    parser.add_argument("--rigler-mail-user", help="Enable email via this rigler.org Unix SSH user")
     args = parser.parse_args()
-    with Controller(inventory(args.config)) as server:
+    if args.rigler_mail_user is not None:
+        try:
+            rigler_mail.sender(args.rigler_mail_user)
+        except rigler_mail.MailError as exc:
+            parser.error(str(exc))
+    with Controller(inventory(args.config), args.rigler_mail_user) as server:
         print(f"Mogwai controller: {ORIGIN}/", flush=True)
         print("Login code:", server.code, flush=True)
         print("Configured services:", len(server.services), flush=True)

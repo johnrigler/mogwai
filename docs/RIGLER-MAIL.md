@@ -115,6 +115,15 @@ or unfiltered config output. A live external port-25 test is a separate step.
 
 ## Long-term interface (not implemented)
 
+An initial, opt-in plain-text composer is provided by the
+[local Mogwai controller](../termux/README.md#riglerorg-email).
+It submits over the device's authorized SSH session as a locally configured
+Unix identity. It uses the server's existing Postfix transport and does not
+store SMTP relay credentials, add a public endpoint, or provide inbox access.
+The operator reported a successful SMTP2GO delivery to Proton Mail on
+2026-12-22 with SPF and DKIM passing; DMARC and this new SSH submit path
+still require live verification. The controller tests mock SSH.
+
 Mogwai should support outbound mail via the server's configured mail
 transport, and selected inbound access via a scoped per-user local driver.
 An agent's identity is bound to the Unix principal/session, never chosen
