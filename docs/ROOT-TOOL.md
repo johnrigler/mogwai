@@ -134,3 +134,12 @@ One initial installation of the stable Mogwai APK is required to obtain
 the native layer; subsequent native releases should use its updater and
 Android's package installer. This document specifies the direction, not a
 claim that those features or the published APK already exist.
+
+## Related design notes
+
+- [Distributed personal services](DISTRIBUTED-SERVICES.md): user-owned
+  clients, substitutable cloud providers, SSH/email and optional Chisel.
+- [Lantern text world](LANTERN-TEXT-WORLD.md): standalone multilingual
+  rectangular text landscape and the linguistic creation of Mogwai.
+  This is an optional, network-independent tool, not a requirement for
+  the native SSH shell or a blockchain project by default.

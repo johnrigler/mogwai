@@ -132,3 +132,12 @@ The native shell supplies device interfaces; plugins request scoped access.
 Do not interpret "root tool" as unrestricted OS privileges or expose a
 privileged interface to arbitrary remote scripts. This is a roadmap, not
 an assertion that the capability broker or plugin catalog is implemented.
+
+## December 23 design notes
+
+Read [Distributed personal services](docs/DISTRIBUTED-SERVICES.md) for
+provider choice, the SSH/mail integration priority and Chisel as an
+optional ledger/money tool. Read [Lantern: the making of Mogwai](docs/LANTERN-TEXT-WORLD.md)
+for the optional monospace text-world concept. These are saved design
+notes; do not treat them as an instruction to build the game now or
+require IPFS/blockchain for it.
