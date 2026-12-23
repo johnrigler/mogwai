@@ -4,8 +4,10 @@ import argparse
 import hmac
 import html
 import json
+import os
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import time
@@ -62,6 +64,45 @@ def command(services, sid, action):
                   ACTIONS[action], "--", service["unit"]]
 
 
+def local_ssh_keys(directory=None):
+    """Offer names of local public/private key pairs, never read key bytes."""
+    directory = Path.home() / ".ssh" if directory is None else Path(directory)
+    result = {}
+    try:
+        candidates = sorted(directory.glob("*.pub"))
+    except OSError:
+        return result
+    for pub in candidates:
+        name = pub.name[:-4]
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", name):
+            continue
+        key = directory / name
+        try:
+            public_info, info = pub.lstat(), key.lstat()
+            if (not stat.S_ISREG(public_info.st_mode) or not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != os.getuid() or info.st_mode & 0o077):
+                continue
+        except OSError:
+            continue
+        result[name] = key.absolute()
+        if len(result) >= 64:
+            break
+    return result
+
+
+def hostname_command(user, identity, keys):
+    if user is not None:
+        rigler_mail.sender(user)  # Validate the locally configured Unix username.
+    if identity == "":
+        return SSH[:-1] + (["-l", user] if user else []) + ["rigler.org", "hostname"]
+    if user is None or identity not in keys:
+        raise ValueError("Choose an available local key and configure the SSH username.")
+    # An explicit key selection uses a direct connection rather than inheriting
+    # additional IdentityFile directives from the user's SSH configuration.
+    return SSH[:-1] + ["-F", "/dev/null", "-o", "IdentitiesOnly=yes",
+                       "-i", str(keys[identity]), "-l", user, "rigler.org", "hostname"]
+
+
 def execute(argv):
     try:
         p = subprocess.run(argv, stdin=subprocess.DEVNULL,
@@ -80,9 +121,11 @@ def esc(value):
 
 
 class Controller(HTTPServer):
-    def __init__(self, services, rigler_mail_user=None):
+    def __init__(self, services, rigler_mail_user=None, ssh_user=None):
         if rigler_mail_user is not None:
             rigler_mail.sender(rigler_mail_user)
+        if ssh_user is not None:
+            rigler_mail.sender(ssh_user)
         super().__init__((HOST, PORT), Handler)
         self.services = services
         self.new_login_code()
@@ -93,6 +136,9 @@ class Controller(HTTPServer):
         self.rigler_mail_user = rigler_mail_user
         self.rigler_draft = None
         self.rigler_message = ""
+        self.ssh_user = ssh_user if ssh_user is not None else rigler_mail_user
+        self.ssh_identity = ""
+        self.ssh_result = ""
 
     def new_login_code(self):
         self.code = secrets.token_urlsafe(18)
@@ -222,8 +268,43 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
             body += "</form></section>"
         body += '<section><a href="/mail">Proton Mail</a><p>Compose or submit using the local SMTP bridge.</p></section>'
         body += '<section><a href="/rigler-inbox">Email inbox</a> · <a href="/rigler-mail">Compose</a><p>Mail through rigler.org using SSH.</p></section>'
+        body += '<section><a href="/ssh">SSH</a><p>Select a device key and test hostname on rigler.org.</p></section>'
         body += '<form action="/logout" method="post"><button>Log out</button></form>'
         self.page(body, cookie=cookie)
+
+    def ssh_page(self, message="", status=200):
+        keys = local_ssh_keys()
+        user = self.server.ssh_user
+        body = ('<p><a href="/">Mogwai controller</a></p><h2>SSH</h2>'
+                '<p>Host: <strong>rigler.org</strong></p>'
+                f'<p>User: <strong>{esc(user or "SSH configuration")}</strong></p>'
+                '<form action="/ssh-hostname" method="post"><label>Identity '
+                '<select name="identity" style="font:inherit;padding:.6rem;max-width:100%">'
+                '<option value="">Default SSH config / agent</option>')
+        if user:
+            for name in keys:
+                selected = ' selected' if name == self.server.ssh_identity else ''
+                body += f'<option value="{esc(name)}"{selected}>{esc(name)}</option>'
+        body += '</select></label><button>Run hostname</button></form>'
+        if not user:
+            body += '<p>To select a specific key, restart with <code>--ssh-user YOUR_UNIX_USER</code>.</p>'
+        elif not keys:
+            body += '<p>No local key pairs found in ~/.ssh. The default SSH configuration is still available.</p>'
+        if message or self.server.ssh_result:
+            body += f'<pre role="status">{esc(message or self.server.ssh_result)}</pre>'
+        self.page(body, status)
+
+    def ssh_hostname(self, fields):
+        identity = fields.get("identity", [""])[0]
+        try:
+            if set(fields) != {"identity"}:
+                raise ValueError("Select a local identity; the command is fixed to hostname.")
+            argv = hostname_command(self.server.ssh_user, identity, local_ssh_keys())
+        except (ValueError, rigler_mail.MailError) as exc:
+            return self.ssh_page(str(exc), 400)
+        self.server.ssh_identity = identity
+        self.server.ssh_result = execute(argv)
+        self.redirect_home(location="/ssh")
 
     def mail_page(self):
         body = '<p><a href="/">Back to controller</a> · <a href="https://mail.proton.me/" rel="noreferrer">Open Proton Mail</a></p><h2>Proton Mail</h2>'
@@ -389,9 +470,11 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
             return self.page("Invalid Host", 403)
         if self.path == "/launch":
             return self.launch_page()
-        if self.path not in ("/", "/mail", "/rigler-mail", "/rigler-inbox"):
+        if self.path not in ("/", "/mail", "/rigler-mail", "/rigler-inbox", "/ssh"):
             return self.page("Not found", 404)
         if self.authenticated():
+            if self.path == "/ssh":
+                return self.ssh_page()
             if self.path == "/rigler-inbox":
                 return self.rigler_inbox_page()
             if self.path == "/rigler-mail":
@@ -409,7 +492,7 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
             return self.page("Invalid Host or Origin", 403)
         mail_paths = ("/mail-preview", "/mail-send", "/mail-check", "/mail-cancel")
         rigler_paths = ("/rigler-mail-preview", "/rigler-mail-send", "/rigler-mail-edit", "/rigler-mail-cancel")
-        if self.path not in ("/login", "/launch", "/logout", "/action", "/rigler-read") + mail_paths + rigler_paths:
+        if self.path not in ("/login", "/launch", "/logout", "/action", "/rigler-read", "/ssh-hostname") + mail_paths + rigler_paths:
             return self.page("Not found", 404)
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             return self.page("Unsupported form encoding", 415)
@@ -439,10 +522,14 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
             self.server.mail_message = ""
             self.server.rigler_draft = None
             self.server.rigler_message = ""
+            self.server.ssh_identity = ""
+            self.server.ssh_result = ""
             self.server.print_login()
             return self.redirect_home(cookie="mogwai_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
         if self.path in mail_paths:
             return self.mail_action(fields)
+        if self.path == "/ssh-hostname":
+            return self.ssh_hostname(fields)
         if self.path == "/rigler-read":
             return self.rigler_read_page(fields)
         if self.path in rigler_paths:
@@ -461,13 +548,16 @@ def main():
     parser.add_argument("--config", type=Path,
                         default=Path.home() / ".config/mogwai/services.json")
     parser.add_argument("--rigler-mail-user", help="Enable email via this rigler.org Unix SSH user")
+    parser.add_argument("--ssh-user", help="Unix user for the hostname test (defaults to the mail user or SSH configuration)")
     args = parser.parse_args()
-    if args.rigler_mail_user is not None:
+    for user in (args.rigler_mail_user, args.ssh_user):
+        if user is None:
+            continue
         try:
-            rigler_mail.sender(args.rigler_mail_user)
+            rigler_mail.sender(user)
         except rigler_mail.MailError as exc:
             parser.error(str(exc))
-    with Controller(inventory(args.config), args.rigler_mail_user) as server:
+    with Controller(inventory(args.config), args.rigler_mail_user, args.ssh_user) as server:
         print(f"Mogwai controller: {ORIGIN}/", flush=True)
         server.print_login()
         print("Configured services:", len(server.services), flush=True)

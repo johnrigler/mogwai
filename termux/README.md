@@ -53,6 +53,28 @@ host keys, ask for passwords, or expose credentials to the browser.
 Use an agent locally if your key requires a passphrase. The SSH account
 must have only the server permissions it needs.
 
+### Browser SSH hostname test
+
+Open the SSH tile in Mogwai or <http://127.0.0.1:1132/ssh> after login.
+Choose Default SSH config / agent or one of your existing local key
+pairs, and select Run hostname to execute the single read-only
+`hostname` command on rigler.org. No arbitrary command or hostname
+can be submitted. Domain mail's configured Unix user is the default
+for this test; it can be overridden with `--ssh-user john`.
+
+Explicit key selection lists only regular local files under ~/.ssh with
+a matching .pub file and a private key owned by your local account
+without group or world permissions. Key bytes are never read by the
+controller or uploaded through the browser. When selecting a key,
+OpenSSH connects directly using that identity, ignoring additional
+identities in SSH config. The default option uses normal SSH config
+and the local agent. Both require a previously verified rigler.org
+host key. A passphrase-protected key should already be loaded in the
+local SSH agent. A successful result is the remote hostname and exit 0.
+The test neither installs a key nor changes mail identity configuration.
+It currently requires the running local controller in Crostini or Termux;
+it is not yet native SSH embedded into the Mogwai APK.
+
 ## Service inventory
 
 The controller starts with no configured services. SSH check works

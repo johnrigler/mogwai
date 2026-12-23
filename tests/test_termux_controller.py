@@ -107,6 +107,51 @@ class ControllerTests(unittest.TestCase):
     def test_host_rejected(self):
         self.assertEqual(self.request("/", host="example.org")[0], 403)
 
+    def test_ssh_identity_selection_and_fixed_hostname(self):
+        keys = {"id_test": Path("/fixture/.ssh/id_test")}
+        with patch.object(ctl, "local_ssh_keys", return_value=keys), patch.object(
+                ctl, "execute", return_value="Exit 0\nrigler.example") as run:
+            self.assertNotIn(b"id_test", self.request("/ssh")[2])
+            self.assertEqual(self.request("/ssh-hostname", {"identity": "id_test"})[0], 403)
+            _, cookie, _ = self.request("/login", {"code": self.server.code})
+            cookie = cookie.split(";")[0]
+            self.server.ssh_user = "testuser"
+            self.assertIn(b"id_test", self.request("/ssh", cookie=cookie)[2])
+            self.assertEqual(self.request("/ssh-hostname", {"identity": "id_test"}, cookie,
+                                          "https://example.org")[0], 403)
+            self.assertEqual(self.request("/ssh-hostname", {"identity": "../../etc/passwd"}, cookie)[0], 400)
+            self.assertEqual(self.request("/ssh-hostname", {"identity": "id_test", "command": "id"}, cookie)[0], 400)
+            run.assert_not_called()
+            self.assertEqual(self.request("/ssh-hostname", {"identity": "id_test"}, cookie)[0], 303)
+            args = run.call_args.args[0]
+            self.assertEqual(args[-6:], ["-i", "/fixture/.ssh/id_test", "-l", "testuser", "rigler.org", "hostname"])
+            self.assertIn("IdentitiesOnly=yes", args)
+            self.assertIn("StrictHostKeyChecking=yes", args)
+            self.assertEqual(self.last_location, "/ssh")
+            self.assertIn(b"Exit 0\nrigler.example", self.request("/ssh", cookie=cookie)[2])
+            run.assert_called_once()
+            self.assertEqual(self.request("/ssh-hostname", {"identity": ""}, cookie)[0], 303)
+            run.assert_called_with(ctl.SSH[:-1] + ["-l", "testuser", "rigler.org", "hostname"])
+            self.request("/logout", {}, cookie)
+            self.assertEqual(self.server.ssh_result, "")
+
+    def test_local_ssh_identity_discovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            good = directory / "id_test"
+            good.touch(mode=0o600)
+            (directory / "id_test.pub").touch()
+            (directory / "public_only.pub").touch()
+            broad = directory / "bad_mode"
+            broad.touch(mode=0o644)
+            broad.chmod(0o644)
+            (directory / "bad_mode.pub").touch()
+            (directory / "link").symlink_to(good)
+            (directory / "link.pub").touch()
+            self.assertEqual(ctl.local_ssh_keys(directory), {"id_test": good})
+            with self.assertRaises(ValueError):
+                ctl.hostname_command(None, "id_test", {"id_test": good})
+
     def test_launch_redeems_shared_code_once(self):
         code = self.server.code
         self.server.rigler_mail_user = "testuser"
