@@ -4,6 +4,13 @@ The [GitHub Pages app](https://johnrigler.github.io/mogwai/app/) stays the canon
 
 ## First package: one Android pilot
 
+The separate [native SSH pilot](../native-ssh/README.md) is an experimental
+debug APK project, intended to test an independently authorized
+`hostname` connection without Termux or Crostini. It does not use the
+planned production package identity, replace the PWA, or implement the
+web app share target. Its disposable test signing is not the release
+signing arrangement described below.
+
 - Try a small [Trusted Web Activity generated with Bubblewrap](https://developer.chrome.com/docs/android/trusted-web-activity/quick-start/) pointing at the existing Pages app. Keep one web implementation, not another copy of the JavaScript.
 - Confirm the permanent Android application ID and who controls release signing before the first distributed build. Do not commit signing secrets. Test signing, release signing and any Google Play signing arrangement must be understood before expecting one channel to update another.
 - Publish the real signing-certificate association at `https://johnrigler.github.io/.well-known/assetlinks.json` once package identity and certificate are known. This is the account Pages root, not under `/mogwai/app/`. Do not deploy an example fingerprint.
