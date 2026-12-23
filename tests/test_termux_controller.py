@@ -104,6 +104,35 @@ class ControllerTests(unittest.TestCase):
     def test_host_rejected(self):
         self.assertEqual(self.request("/", host="example.org")[0], 403)
 
+    def test_rigler_inbox_requires_local_auth_and_escapes_content(self):
+        fixture = {"total": 1, "validity": 123,
+                   "messages": [{"uid": 456, "subject": "<script>subject</script>",
+                                 "from": "Reader", "date": "Today", "seen": False}]}
+        with patch.object(ctl.rigler_inbox, "recent", return_value=fixture) as recent, patch.object(
+                ctl.rigler_inbox, "read", return_value={"from": "Reader", "subject": "Test",
+                                                       "date": "Today", "body": "<img src=evil>text"}) as read:
+            self.assertNotIn(b"subject", self.request("/rigler-inbox")[2])
+            _, cookie, _ = self.request("/login", {"code": self.server.code})
+            cookie = cookie.split(";")[0]
+            self.assertEqual(self.request("/rigler-inbox", cookie=cookie)[0], 403)
+            recent.assert_not_called()
+            self.server.rigler_mail_user = "testuser"
+            status, _, html = self.request("/rigler-inbox", cookie=cookie)
+            self.assertEqual(status, 200)
+            self.assertIn(b"&lt;script&gt;subject", html)
+            self.assertNotIn(b"<script>", html)
+            recent.assert_called_once_with("testuser")
+            params = {"uid": "456", "validity": "123"}
+            self.assertEqual(self.request("/rigler-read", params)[0], 403)
+            self.assertEqual(self.request("/rigler-read", params, cookie, "https://example.org")[0], 403)
+            self.assertEqual(self.request("/rigler-read", dict(params, uid="*"), cookie)[0], 400)
+            read.assert_not_called()
+            status, _, html = self.request("/rigler-read", params, cookie)
+            self.assertEqual(status, 200)
+            self.assertIn(b"&lt;img src=evil&gt;text", html)
+            self.assertNotIn(b"<img", html)
+            read.assert_called_once_with("testuser", "456", "123")
+
     def test_rigler_mail_opt_in_and_review(self):
         _, cookie, _ = self.request("/login", {"code": self.server.code})
         cookie = cookie.split(";")[0]

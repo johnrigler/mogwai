@@ -1,6 +1,6 @@
 # Mogwai mail: rigler.org first
 
-Status: initial read-only diagnostic; live configuration not verified.
+Status: local composer and read-only inbox implemented; full live verification pending.
 The operator wants ordinary sending and receiving at rigler.org first.
 Mogwai owns the shared mail tooling and future scoped mail access; Chisel,
 FileProxy and Daisy do not become mailbox stores or mail transports.
@@ -113,16 +113,23 @@ or unfiltered config output. A live external port-25 test is a separate step.
    Mogwai. Restrict envelope/From identities in the future submission
    adapter and authenticated submission config.
 
-## Long-term interface (not implemented)
+## Initial composer and Inbox
 
-An initial, opt-in plain-text composer is provided by the
+An initial, opt-in plain-text composer and read-only Inbox are provided by the
 [local Mogwai controller](../termux/README.md#riglerorg-email).
 It submits over the device's authorized SSH session as a locally configured
 Unix identity. It uses the server's existing Postfix transport and does not
-store SMTP relay credentials, add a public endpoint, or provide inbox access.
+store SMTP relay credentials or add a public endpoint. Inbox access uses
+the same locally configured Unix user with a pre-authenticated Dovecot IMAP
+session over SSH. It reads recent headers and bounded message bodies with
+EXAMINE and BODY.PEEK; it does not allow mailbox writes or render active HTML.
 The operator reported a successful SMTP2GO delivery to Proton Mail on
 2026-12-22 with SPF and DKIM passing; DMARC and this new SSH submit path
-still require live verification. The controller tests mock SSH.
+still require live verification. The operator also demonstrated PREAUTH,
+EXAMINE and FETCH via `doveadm exec imap` in a manual SSH session. The
+controller tests mock SSH, including a simulated IMAP server.
+
+## Long-term interface
 
 Mogwai should support outbound mail via the server's configured mail
 transport, and selected inbound access via a scoped per-user local driver.
