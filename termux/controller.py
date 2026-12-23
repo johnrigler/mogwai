@@ -8,6 +8,7 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -22,6 +23,7 @@ import rigler_inbox
 HOST = "127.0.0.1"
 PORT = 1132
 ORIGIN = f"http://{HOST}:{PORT}"
+LOGIN_TTL = 300
 ACTIONS = {"status": "is-active", "start": "start", "stop": "stop",
            "restart": "restart"}
 SSH = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
@@ -83,7 +85,7 @@ class Controller(HTTPServer):
             rigler_mail.sender(rigler_mail_user)
         super().__init__((HOST, PORT), Handler)
         self.services = services
-        self.code = secrets.token_urlsafe(18)
+        self.new_login_code()
         self.session = secrets.token_urlsafe(32)
         self.message = ""
         self.mail_draft = None
@@ -91,6 +93,24 @@ class Controller(HTTPServer):
         self.rigler_mail_user = rigler_mail_user
         self.rigler_draft = None
         self.rigler_message = ""
+
+    def new_login_code(self):
+        self.code = secrets.token_urlsafe(18)
+        self.code_expires = time.monotonic() + LOGIN_TTL
+
+    def print_login(self):
+        print(f"Open Mogwai: {ORIGIN}/launch#{self.code}", flush=True)
+        print("Login code (one use, expires in 5 minutes):", self.code, flush=True)
+
+    def redeem_login(self, value):
+        # HTTPServer processes these requests serially, so only one can redeem.
+        if (self.code is None or time.monotonic() >= self.code_expires
+                or not hmac.compare_digest(value.encode(), self.code.encode())):
+            return False
+        self.code = None
+        self.code_expires = 0
+        self.session = secrets.token_urlsafe(32)
+        return True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -114,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
         except (CookieError, KeyError):
             return False
 
-    def page(self, body, status=200, cookie=None):
+    def page(self, body, status=200, cookie=None, script_nonce=None):
         doc = ("""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mogwai local controller</title>
@@ -138,9 +158,11 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'unsafe-inline'; "
-                         "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        csp = ("default-src 'none'; style-src 'unsafe-inline'; "
+               "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        if script_nonce:
+            csp += f"; script-src 'nonce-{script_nonce}'"
+        self.send_header("Content-Security-Policy", csp)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -160,7 +182,28 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
                   '<form action="/login" method="post">'
                   '<label>Termux login code <input name="code" type="password" '
                   'autocomplete="off" required></label><button>Log in</button>'
-                  '</form><p>Use the code printed by the controller.</p>', status)
+                  '</form><p>Use the one-time code printed by the controller. '
+                  'If the code has expired, restart the controller. '
+                  '<a href="/">Return to Mogwai</a>.</p>', status)
+
+    def launch_page(self):
+        nonce = secrets.token_urlsafe(18)
+        # The fragment is not sent in the HTTP request. Clear it before a
+        # same-origin POST; the server consumes the same one-time code as /login.
+        self.page(
+            '<h2>Open Mogwai</h2><p id="launch-status">Signing in…</p>'
+            '<p><a href="/">Return to Mogwai or enter the code manually</a>.</p>'
+            '<form id="launch-form" method="post" action="/launch">'
+            '<input id="launch-code" type="hidden" name="code"></form>'
+            f'<script nonce="{esc(nonce)}">'
+            'const code = location.hash.slice(1);'
+            'history.replaceState(null, "", "/launch");'
+            'if (/^[A-Za-z0-9_-]{24}$/.test(code)) {'
+            'document.getElementById("launch-code").value = code;'
+            'document.getElementById("launch-form").submit();'
+            '} else { document.getElementById("launch-status").textContent = '
+            '"No launch code. Use the link printed in your terminal."; }'
+            '</script>', script_nonce=nonce)
 
     def dashboard(self, message="", cookie=None):
         body = '<form action="/action" method="post"><input type="hidden" '
@@ -344,6 +387,8 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
     def do_GET(self):
         if not self.allowed_host():
             return self.page("Invalid Host", 403)
+        if self.path == "/launch":
+            return self.launch_page()
         if self.path not in ("/", "/mail", "/rigler-mail", "/rigler-inbox"):
             return self.page("Not found", 404)
         if self.authenticated():
@@ -364,7 +409,7 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
             return self.page("Invalid Host or Origin", 403)
         mail_paths = ("/mail-preview", "/mail-send", "/mail-check", "/mail-cancel")
         rigler_paths = ("/rigler-mail-preview", "/rigler-mail-send", "/rigler-mail-edit", "/rigler-mail-cancel")
-        if self.path not in ("/login", "/logout", "/action", "/rigler-read") + mail_paths + rigler_paths:
+        if self.path not in ("/login", "/launch", "/logout", "/action", "/rigler-read") + mail_paths + rigler_paths:
             return self.page("Not found", 404)
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             return self.page("Unsupported form encoding", 415)
@@ -378,23 +423,23 @@ background:transparent;color:inherit;border:0;cursor:pointer;overflow-wrap:anywh
                 raise ValueError()
         except (ValueError, UnicodeError):
             return self.page("Invalid form", 400)
-        if self.path == "/login":
-            if not hmac.compare_digest(fields.get("code", [""])[0].encode(),
-                                       self.server.code.encode()):
-                return self.login("Incorrect code", 403)
+        if self.path in ("/login", "/launch"):
+            if not self.server.redeem_login(fields.get("code", [""])[0]):
+                return self.login("Incorrect, expired or already used code", 403)
+            location = "/rigler-inbox" if self.path == "/launch" and self.server.rigler_mail_user else "/"
             return self.redirect_home(cookie="mogwai_session=" + self.server.session
-                                  + "; Path=/; HttpOnly; SameSite=Strict")
+                                  + "; Path=/; HttpOnly; SameSite=Strict", location=location)
         if not self.authenticated():
             return self.login("Log in first", 403)
         if self.path == "/logout":
             self.server.session = secrets.token_urlsafe(32)
-            self.server.code = secrets.token_urlsafe(18)
+            self.server.new_login_code()
             self.server.message = ""
             self.server.mail_draft = None
             self.server.mail_message = ""
             self.server.rigler_draft = None
             self.server.rigler_message = ""
-            print("New login code:", self.server.code, flush=True)
+            self.server.print_login()
             return self.redirect_home(cookie="mogwai_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
         if self.path in mail_paths:
             return self.mail_action(fields)
@@ -424,7 +469,7 @@ def main():
             parser.error(str(exc))
     with Controller(inventory(args.config), args.rigler_mail_user) as server:
         print(f"Mogwai controller: {ORIGIN}/", flush=True)
-        print("Login code:", server.code, flush=True)
+        server.print_login()
         print("Configured services:", len(server.services), flush=True)
         try:
             server.serve_forever()

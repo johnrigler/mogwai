@@ -48,6 +48,9 @@ class ControllerTests(unittest.TestCase):
                      body=None if fields is None else urlencode(fields),
                      headers=headers)
         response = conn.getresponse()
+        self.last_location = response.getheader("Location")
+        self.last_csp = response.getheader("Content-Security-Policy")
+        self.last_cache_control = response.getheader("Cache-Control")
         result = response.status, response.getheader("Set-Cookie"), response.read()
         conn.close()
         return result
@@ -103,6 +106,45 @@ class ControllerTests(unittest.TestCase):
 
     def test_host_rejected(self):
         self.assertEqual(self.request("/", host="example.org")[0], 403)
+
+    def test_launch_redeems_shared_code_once(self):
+        code = self.server.code
+        self.server.rigler_mail_user = "testuser"
+        status, cookie, html = self.request("/launch")
+        self.assertEqual(status, 200)
+        self.assertIsNone(cookie)
+        self.assertNotIn(code.encode(), html)
+        self.assertIn(b"history.replaceState", html)
+        self.assertIn(b"location.hash", html)
+        self.assertIn("script-src 'nonce-", self.last_csp)
+        self.assertEqual(self.last_cache_control, "no-store")
+        self.assertEqual(self.request("/launch", {"code": code}, origin="https://example.org")[0], 403)
+        self.assertEqual(self.request("/launch", {"code": code}, host="example.org")[0], 403)
+        self.assertEqual(self.request("/launch", {"code": "wrong"})[0], 403)
+        status, cookie, _ = self.request("/launch", {"code": code})
+        self.assertEqual(status, 303)
+        self.assertEqual(self.last_location, "/rigler-inbox")
+        self.assertTrue(cookie.startswith("mogwai_session="))
+        cookie = cookie.split(";")[0]
+        self.assertIsNone(self.server.code)
+        for path in ("/launch", "/login"):
+            status, replay_cookie, _ = self.request(path, {"code": code})
+            self.assertEqual(status, 403)
+            self.assertIsNone(replay_cookie)
+        self.assertIn(b"Test scanner", self.request("/", cookie=cookie)[2])
+        self.request("/logout", {}, cookie)
+        self.assertNotEqual(self.server.code, code)
+        self.assertNotIn(b"Test scanner", self.request("/", cookie=cookie)[2])
+
+    def test_expired_code_rejected_and_manual_login_consumes(self):
+        old = self.server.code
+        self.server.code_expires = 0
+        self.assertEqual(self.request("/launch", {"code": old})[0], 403)
+        self.assertEqual(self.request("/login", {"code": old})[0], 403)
+        self.server.new_login_code()
+        code = self.server.code
+        self.assertEqual(self.request("/login", {"code": code})[0], 303)
+        self.assertEqual(self.request("/launch", {"code": code})[0], 403)
 
     def test_rigler_inbox_requires_local_auth_and_escapes_content(self):
         fixture = {"total": 1, "validity": 123,

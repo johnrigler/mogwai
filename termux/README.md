@@ -17,9 +17,16 @@ python ~/mogwai/termux/controller.py
 ```
 
 If the checkout does not exist, clone it using your existing GitHub
-authentication. The controller binds only to IPv4 loopback. Enter the
-fresh login code printed in Termux into the local browser page. The code
-and session change on each restart. Stop the controller with Ctrl-C.
+authentication. The controller binds only to IPv4 loopback. Open the
+clickable `Open Mogwai:` URL printed in Termux or the Chromebook shell.
+It signs in using the same one-time code as the manual login form and
+opens the inbox when domain mail is enabled. The URL contains the code
+in its fragment, not the HTTP request; the launch page removes it before
+posting the code to the local controller. The first successful login
+consumes the code, which otherwise expires after five minutes. The code
+and session change on restart or logout. If the link expires or you lose
+the authenticated browser session, restart the controller for a new link.
+Stop the controller with Ctrl-C.
 Leave Termux running while using the panel. Android may suspend or kill
 background processes; no boot or wake-lock configuration is installed.
 
@@ -146,7 +153,7 @@ messages on your own device.
 
 ## Boundaries
 
-The controller uses a per-process random login code, a session cookie,
+The controller uses a random, expiring, single-use login code, a session cookie,
 strict Host and Origin validation, same-origin forms and no CORS.
 It does not serve an arbitrary directory or offer a shell endpoint.
 Do not reverse proxy it, bind it to a LAN address or publish it on Pages.
