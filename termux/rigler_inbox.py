@@ -1,6 +1,7 @@
 """Read-only IMAP over an already authorized rigler.org SSH connection."""
 import imaplib
 import re
+import shutil
 import subprocess
 from contextlib import contextmanager
 from email import policy
@@ -79,6 +80,17 @@ class SSHIMAP(imaplib.IMAP4_stream):
         self.process.wait()
 
 
+class LocalIMAP(SSHIMAP):
+    """Preauthorized Dovecot IMAP over pipes on the mail host, no SSH recursion."""
+
+    def __init__(self, user):
+        sender(user)
+        doveadm = shutil.which("doveadm", path="/usr/bin:/usr/sbin:/bin:/sbin")
+        if not doveadm:
+            raise MailError("Dovecot command unavailable.")
+        imaplib.IMAP4_stream.__init__(self, [doveadm, "exec", "imap"])
+
+
 def uint(value):
     if isinstance(value, bytes):
         value = value.decode("ascii", errors="replace")
@@ -91,10 +103,10 @@ def uint(value):
 
 
 @contextmanager
-def inbox(user):
+def inbox(user, client_factory=None):
     client = None
     try:
-        client = SSHIMAP(user)
+        client = (client_factory or SSHIMAP)(user)
         if client.state != "AUTH":
             raise MailError("SSH did not return a pre-authenticated Dovecot session.")
         status, counts = client.select("INBOX", readonly=True)
@@ -152,8 +164,8 @@ def headers(raw):
             "date": value("Date", "")}
 
 
-def recent(user):
-    with inbox(user) as (client, total, validity):
+def recent(user, client_factory=None):
+    with inbox(user, client_factory) as (client, total, validity):
         if not total:
             return {"total": 0, "validity": validity, "messages": []}
         first = max(1, total - PAGE_SIZE + 1)

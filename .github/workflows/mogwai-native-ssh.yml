@@ -38,64 +38,99 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Test and build a disposable pilot APK
-        run: gradle --no-daemon -p native-ssh :app:testDebugUnitTest :app:assembleDebug
-      - name: Verify test APK and record source
-        run: |
-          mkdir -p pilot-artifact
-          cp native-ssh/app/build/outputs/apk/debug/app-debug.apk pilot-artifact/Mogwai-SSH-Pilot.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs pilot-artifact/Mogwai-SSH-Pilot.apk
-          ( cd pilot-artifact && sha256sum Mogwai-SSH-Pilot.apk > SHA256SUMS )
-          git rev-parse HEAD > pilot-artifact/SOURCE_REVISION
-      - name: Publish verified APK in Mogwai
+      - name: Test restricted native inbox helper
+        run: python3 -m unittest discover -s tests -p test_rigler_inbox.py
+      - name: Test and build native Mogwai (unsigned release)
+        run: gradle --no-daemon -p native-ssh :app:testDebugUnitTest :app:assembleRelease
+      - name: Prepare verified native APK
+        id: package
         if: github.ref == 'refs/heads/main'
         env:
-          GH_TOKEN: ${{ github.token }}
+          CI_KEYSTORE_BASE64: ${{ secrets.MOGWAI_ANDROID_KEYSTORE_BASE64 }}
+          CI_KEYSTORE_PASSWORD: ${{ secrets.MOGWAI_ANDROID_KEYSTORE_PASSWORD }}
+          CI_CERT_SHA256: ${{ vars.MOGWAI_ANDROID_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
           version=$(sed -nE "s/^[[:space:]]*versionName '([0-9]+\.[0-9]+\.[0-9]+)'[[:space:]]*$/\1/p" native-ssh/app/build.gradle)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           dist="native-ssh/downloads/$version"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p publish-apk
+          apk=publish-apk/Mogwai-SSH-Pilot.apk
           if test -f "$dist/Mogwai-SSH-Pilot.apk"; then
             cp "$dist"/{Mogwai-SSH-Pilot.apk,SHA256SUMS,SOURCE_REVISION} publish-apk/
-          elif [[ "$version" == 0.1.0 ]]; then
-            # Promote the exact binary already installed and tested on John's Chromebook.
-            gh run download 51268140428 --repo "$GITHUB_REPOSITORY" --name mogwai-native-ssh-pilot --dir publish-apk
-            test "$(cat publish-apk/SOURCE_REVISION)" = 923f4e8e8959bd4c2cc6b63c3a44517d68b2cb57
+          elif [[ -z "$CI_KEYSTORE_BASE64" && -z "$CI_KEYSTORE_PASSWORD" && -z "$CI_CERT_SHA256" ]]; then
+            echo "::notice::Tests passed; persistent signing must be configured before publishing. Keeping existing APK."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
           else
-            cp pilot-artifact/{Mogwai-SSH-Pilot.apk,SHA256SUMS,SOURCE_REVISION} publish-apk/
+            [[ -n "$CI_KEYSTORE_BASE64" && -n "$CI_KEYSTORE_PASSWORD" && "$CI_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo 'Incomplete signing configuration.' >&2; exit 1; }
+            umask 077
+            temp=$(mktemp -d "$RUNNER_TEMP/mogwai-sign.XXXXXXXX")
+            trap 'rm -rf -- "$temp"' EXIT
+            printf '%s' "$CI_KEYSTORE_BASE64" | base64 -d > "$temp/keystore.p12"
+            unset CI_KEYSTORE_BASE64
+            "$tools/zipalign" -f 4 native-ssh/app/build/outputs/apk/release/app-release-unsigned.apk "$temp/aligned.apk"
+            "$tools/apksigner" sign --ks "$temp/keystore.p12" --ks-type PKCS12 --ks-key-alias mogwai \
+              --ks-pass env:CI_KEYSTORE_PASSWORD --key-pass env:CI_KEYSTORE_PASSWORD \
+              --out "$apk" "$temp/aligned.apk"
+            unset CI_KEYSTORE_PASSWORD
+            (cd publish-apk && sha256sum Mogwai-SSH-Pilot.apk > SHA256SUMS)
+            git rev-parse HEAD > publish-apk/SOURCE_REVISION
           fi
           source=$(cat publish-apk/SOURCE_REVISION)
           [[ "$source" =~ ^[0-9a-f]{40}$ ]]
           git diff --quiet "$source" HEAD -- native-ssh/app native-ssh/build.gradle native-ssh/settings.gradle
           (cd publish-apk && sha256sum -c SHA256SUMS)
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs publish-apk/Mogwai-SSH-Pilot.apk
-          # Publish only these reviewed public files. Never commit keys or build directories.
+          cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          [[ "$cert" =~ ^[0-9a-f]{64}$ && "$cert" == "$CI_CERT_SHA256" ]] || { echo 'Signing certificate does not match the owner pin.' >&2; exit 1; }
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/mogwai-badging.txt"
+          grep -F "package: name='org.rigler.mogwai'" "$RUNNER_TEMP/mogwai-badging.txt" | grep -F "versionName='$version'" >/dev/null
+          # Refuse to replace the installed signer, including after a secret/variable change.
+          for previous in native-ssh/downloads/*/Mogwai-SSH-Pilot.apk; do
+            [[ -f "$previous" ]] || continue
+            [[ "$previous" != native-ssh/downloads/0.1.0/* ]] || continue
+            oldcert=$("$tools/apksigner" verify --print-certs "$previous" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            [[ "$oldcert" == "$cert" ]] || { echo 'Previous native APK has a different signing certificate.' >&2; exit 1; }
+          done
+          printf '%s\n' "$cert" > publish-apk/SIGNING_CERT_SHA256
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Publish signed APK in Mogwai
+        if: steps.package.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_VERSION: ${{ steps.package.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$APK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          dist="native-ssh/downloads/$APK_VERSION"
+          source=$(cat publish-apk/SOURCE_REVISION)
+          # Publish only signed APK and public metadata, never a keystore.
           gh auth setup-git --hostname github.com
           git fetch origin main
           git switch --detach origin/main
           git diff --quiet "$source" HEAD -- native-ssh/app native-ssh/build.gradle native-ssh/settings.gradle
           if test -e "$dist"; then
-            # Do not overwrite the bytes or signing identity of a distributed version.
-            for asset in Mogwai-SSH-Pilot.apk SHA256SUMS SOURCE_REVISION; do
+            for asset in Mogwai-SSH-Pilot.apk SHA256SUMS SOURCE_REVISION SIGNING_CERT_SHA256; do
               cmp "$dist/$asset" "publish-apk/$asset"
             done
           else
             mkdir -p "$dist"
-            cp publish-apk/{Mogwai-SSH-Pilot.apk,SHA256SUMS,SOURCE_REVISION} "$dist/"
+            cp publish-apk/{Mogwai-SSH-Pilot.apk,SHA256SUMS,SOURCE_REVISION,SIGNING_CERT_SHA256} "$dist/"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -- "$dist/Mogwai-SSH-Pilot.apk" "$dist/SHA256SUMS" "$dist/SOURCE_REVISION"
-            git commit -m "Publish Mogwai SSH APK $version [skip ci]"
+            git add -- "$dist/Mogwai-SSH-Pilot.apk" "$dist/SHA256SUMS" "$dist/SOURCE_REVISION" "$dist/SIGNING_CERT_SHA256"
+            git commit -m "Publish Mogwai Native APK $APK_VERSION [skip ci]"
             if ! git push origin HEAD:main; then
               git fetch origin main
               git rebase origin/main
               git push origin HEAD:main
             fi
           fi
-      - if: github.ref == 'refs/heads/main'
+      - if: steps.package.outputs.ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mogwai-native-ssh-pilot

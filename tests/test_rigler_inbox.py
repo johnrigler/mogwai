@@ -1,5 +1,7 @@
 """Exercise IMAP over local subprocess pipes. Never connect to real SSH/mail."""
 import sys
+import io
+import importlib.util
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -78,6 +80,27 @@ class InboxTests(unittest.TestCase):
                 mail.read("testuser", "456", "1234")
             with self.assertRaisesRegex(mail.MailError, "exceeds 512"):
                 mail.read("testuser", "999", "123")
+
+    def test_local_inbox_and_fixed_command(self):
+        spec = importlib.util.spec_from_file_location("native_server", Path(__file__).resolve().parents[1] / "native-ssh/server/mogwai-native-ssh.py")
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        with patch.object(mail.shutil, "which", return_value=sys.executable), patch.object(
+                mail.imaplib.IMAP4_stream, "__init__", autospec=True, return_value=None) as init:
+            mail.LocalIMAP("testuser")
+            self.assertEqual(init.call_args.args[1], [sys.executable, "exec", "imap"])
+        with patch.object(server, "LocalIMAP", side_effect=lambda user: mail.SSHIMAP(user)), patch.object(
+                mail, "ssh_argv", return_value=[sys.executable, "-u", "-c", FAKE]):
+            out = io.StringIO()
+            self.assertEqual(server.dispatch("mogwai-inbox-v1", "testuser", out), 0)
+            import json
+            result = json.loads(out.getvalue())
+            self.assertEqual(result["schema"], "mogwai-inbox-v1")
+            self.assertEqual(result["messages"][0]["subject"], "café")
+        with patch.object(server, "recent") as recent:
+            for command in ("", "sh", "hostname;id", "mogwai-inbox-v1 extra", "doveadm exec imap", "sendmail"):
+                self.assertEqual(server.dispatch(command, "testuser", io.StringIO()), 64)
+            recent.assert_not_called()
 
     def test_reject_uid_injection_before_open(self):
         with patch.object(mail, "SSHIMAP") as ssh:

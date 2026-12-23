@@ -14,13 +14,13 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.concurrent.TimeUnit;
 
-/** Private-key operations and exactly one permitted SSH command. */
+/** Private-key operations with only fixed, read-only SSH capabilities. */
 final class SshPilot {
-    static final String RESTRICTIONS = "restrict,command=\"/bin/hostname\" ";
+    static final String RESTRICTIONS = "restrict,command=\"~/.local/bin/mogwai-native-ssh\" ";
     private final File keyFile;
 
     SshPilot(File noBackupDir) {
-        keyFile = new File(noBackupDir, "mogwai-hostname-ecdsa");
+        keyFile = new File(noBackupDir, "mogwai-native-ecdsa");
     }
 
     String enrollmentLine() throws Exception {
@@ -58,7 +58,7 @@ final class SshPilot {
         KeyPair pair = KeyPair.load(jsch, keyFile.getAbsolutePath());
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            pair.writePublicKey(out, "mogwai-ssh-pilot");
+            pair.writePublicKey(out, "mogwai-native");
             String key = out.toString(StandardCharsets.US_ASCII.name()).trim();
             if (!key.startsWith(HostPin.TYPE + " ")) {
                 throw new IllegalStateException("Unexpected pilot key algorithm.");
@@ -77,6 +77,14 @@ final class SshPilot {
     }
 
     String hostname(String user, HostPin pin) throws Exception {
+        return execute(user, pin, "hostname", 4096, 10);
+    }
+
+    String inbox(String user, HostPin pin) throws Exception {
+        return execute(user, pin, "mogwai-inbox-v1", 1024 * 1024, 35);
+    }
+
+    private String execute(String user, HostPin pin, String command, int limit, int seconds) throws Exception {
         validateUser(user);
         if (!keyFile.isFile()) {
             throw new IllegalStateException("Generate the device key first.");
@@ -94,24 +102,31 @@ final class SshPilot {
             session.setConfig("server_host_key", HostPin.TYPE);
             session.setConfig("kex", "ecdh-sha2-nistp256");
             session.setConfig("PubkeyAcceptedAlgorithms", HostPin.TYPE);
-            session.setTimeout(8000);
+            session.setTimeout((seconds + 5) * 1000);
             session.connect(8000);
             channel = (ChannelExec) session.openChannel("exec");
-            channel.setCommand("hostname");
+            channel.setCommand(command);
             channel.setInputStream(null);
-            LimitedOutput stdout = new LimitedOutput();
-            LimitedOutput stderr = new LimitedOutput();
+            LimitedOutput stdout = new LimitedOutput(limit);
+            LimitedOutput stderr = new LimitedOutput(4096);
             channel.setOutputStream(stdout);
             channel.setErrStream(stderr);
             channel.connect(5000);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
             while (!channel.isClosed() && System.nanoTime() < deadline) {
                 Thread.sleep(50);
             }
             if (!channel.isClosed()) {
-                throw new IllegalStateException("Hostname command timed out.");
+                throw new IllegalStateException("SSH command timed out.");
             }
-            return "Exit " + channel.getExitStatus() + "\n" + stdout.text()
+            int exit = channel.getExitStatus();
+            if (!"hostname".equals(command)) {
+                if (exit != 0 || stdout.truncated()) {
+                    throw new IllegalStateException("Inbox unavailable. Check server helper and authorized key.");
+                }
+                return stdout.text();
+            }
+            return "Exit " + exit + "\n" + stdout.text()
                     + (stderr.text().isEmpty() ? "" : "\n" + stderr.text());
         } finally {
             if (channel != null) channel.disconnect();
@@ -122,15 +137,17 @@ final class SshPilot {
 
     /** Bound output even if a remote process sends more than expected. */
     private static final class LimitedOutput extends OutputStream {
-        private static final int LIMIT = 4096;
+        private final int limit;
+        LimitedOutput(int limit) { this.limit = limit; }
+        synchronized boolean truncated() { return truncated; }
         private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         private boolean truncated;
         @Override public synchronized void write(int value) {
-            if (bytes.size() < LIMIT) bytes.write(value);
+            if (bytes.size() < limit) bytes.write(value);
             else truncated = true;
         }
         @Override public synchronized void write(byte[] value, int off, int len) {
-            int take = Math.min(len, LIMIT - bytes.size());
+            int take = Math.min(len, limit - bytes.size());
             bytes.write(value, off, take);
             if (take < len) truncated = true;
         }

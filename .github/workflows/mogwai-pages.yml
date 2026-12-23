@@ -64,6 +64,8 @@ jobs:
           mkdir -p _pages/app/android
           cp "$dist"/{Mogwai-SSH-Pilot.apk,SHA256SUMS,SOURCE_REVISION} _pages/app/android/
           (cd _pages/app/android && sha256sum -c SHA256SUMS)
+          if test -f "$dist/SIGNING_CERT_SHA256"; then cp "$dist/SIGNING_CERT_SHA256" _pages/app/android/; fi
+          printf '%s\n' "${dist##*/}" > _pages/app/android/VERSION
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
         if: steps.android.outputs.ready == 'true'

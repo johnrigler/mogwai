@@ -17,16 +17,18 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Test-only native screen; no browser bridge, shell or runtime installation. */
+/** Native connection and read-only inbox; no WebView or shell. */
 public final class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LinearLayout content;
-    private TextView enrollment, status;
+    private TextView enrollment, status, messages;
     private EditText user, hostKey;
-    private Button copy, run;
+    private Button copy, run, inbox;
     private String enrollmentLine;
     private SshPilot pilot;
     private SharedPreferences settings;
@@ -50,9 +52,9 @@ public final class MainActivity extends Activity {
         scroll.addView(content);
         setContentView(scroll);
 
-        TextView title = text("Mogwai SSH", 26);
+        TextView title = text("Mogwai", 26);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        text("rigler.org · native pilot", 15);
+        text("rigler.org · native SSH and mail", 15);
         label("Unix username");
         user = edit(settings.getString("user", "john"), 1);
         user.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -66,7 +68,7 @@ public final class MainActivity extends Activity {
         copy.setOnClickListener(v -> {
             if (enrollmentLine == null) return;
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            clipboard.setPrimaryClip(ClipData.newPlainText("Mogwai pilot public key", enrollmentLine));
+            clipboard.setPrimaryClip(ClipData.newPlainText("Mogwai native public key", enrollmentLine));
             status.setText("Public enrollment line copied. Add it to your account's authorized_keys.");
         });
 
@@ -78,10 +80,15 @@ public final class MainActivity extends Activity {
         text("Obtain the host key through your existing trusted SSH connection before pasting it here.", 14);
         run = button("Run hostname");
         run.setEnabled(false);
+        inbox = button("Refresh inbox (read only)");
+        inbox.setEnabled(false);
         status = text("Preparing native SSH identity…", 15);
         status.setTypeface(Typeface.MONOSPACE);
         status.setTextIsSelectable(true);
-        run.setOnClickListener(v -> runHostname());
+        run.setOnClickListener(v -> connect(false));
+        inbox.setOnClickListener(v -> connect(true));
+        messages = text("", 16);
+        messages.setTextIsSelectable(true);
 
         executor.execute(() -> {
             try {
@@ -91,6 +98,7 @@ public final class MainActivity extends Activity {
                     enrollment.setText(line);
                     copy.setEnabled(true);
                     run.setEnabled(true);
+                    inbox.setEnabled(true);
                     status.setText("Ready. Authorize the public key and paste the trusted host key.");
                 });
             } catch (Exception e) {
@@ -99,7 +107,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void runHostname() {
+    private void connect(boolean fetchInbox) {
         final String username;
         final HostPin pin;
         try {
@@ -110,21 +118,54 @@ public final class MainActivity extends Activity {
             return;
         }
         run.setEnabled(false);
+        inbox.setEnabled(false);
+        messages.setText("");
         status.setText("Connecting to rigler.org…\nPinned host: " + pin.fingerprint());
         executor.execute(() -> {
             try {
-                String result = pilot.hostname(username, pin);
+                String result = fetchInbox ? formatInbox(pilot.inbox(username, pin)) : pilot.hostname(username, pin);
                 // Retain only an explicitly supplied pin after a verified SSH session.
                 settings.edit().putString("user", username)
                         .putString("hostKey", pin.publicLine()).apply();
-                onScreen(() -> status.setText(result + "\nHost: " + pin.fingerprint()));
+                onScreen(() -> {
+                    if (fetchInbox) {
+                        status.setText("INBOX · read only\nHost: " + pin.fingerprint());
+                        messages.setText(result);
+                    } else status.setText(result + "\nHost: " + pin.fingerprint());
+                });
             } catch (Exception e) {
                 onScreen(() -> status.setText("SSH failed: " + safeError(e)
                         + "\nCheck the authorized key, username and trusted host key."));
             } finally {
-                onScreen(() -> run.setEnabled(true));
+                onScreen(() -> { run.setEnabled(true); inbox.setEnabled(true); });
             }
         });
+    }
+
+    private static String field(JSONObject row, String name) {
+        String value = row.optString(name, "").replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim();
+        return value.substring(0, Math.min(value.length(), 500));
+    }
+
+    private static String formatInbox(String raw) throws Exception {
+        JSONObject data = new JSONObject(raw);
+        if (!"mogwai-inbox-v1".equals(data.optString("schema"))) {
+            throw new IllegalStateException("Unexpected inbox response. Install the Mogwai server helper.");
+        }
+        int total = data.getInt("total");
+        JSONArray rows = data.getJSONArray("messages");
+        if (total < 0 || rows.length() > 40 || rows.length() > total) {
+            throw new IllegalStateException("Invalid inbox response.");
+        }
+        StringBuilder result = new StringBuilder("Latest ").append(rows.length())
+                .append(" of ").append(total).append(" messages\n\n");
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            result.append(row.optBoolean("seen") ? "" : "● ").append(field(row, "subject"))
+                  .append('\n').append(field(row, "from")).append('\n')
+                  .append(field(row, "date")).append("\n\n");
+        }
+        return result.toString();
     }
 
     private void onScreen(Runnable action) {
