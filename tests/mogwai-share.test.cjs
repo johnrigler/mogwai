@@ -550,3 +550,36 @@ test("Write to Daisy sends only explicitly selected receipt to authenticated reg
   assert.match(ui.nodes.get("daisy-write-status").textContent,/Not committed to GitHub/);
   assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1")).length,1);
 });
+
+test("private Daisy queue sends only selected receipt and never reports it published",async()=>{
+  const calls=[],shared={text:"synthetic receipt"};
+  const ui=controller(shared,{fetch:async(url,opts)=>{
+    calls.push([url,opts]);
+    if(url.endsWith("/v1/health"))return {ok:true,json:async()=>({ok:true,service:"fileproxy",version:1,roots:[],capabilities:{mogwaiShareInbox:true}})};
+    const item=JSON.parse(opts.body), t=new Date(item.receivedAt);
+    const stamp=item.receivedAt.replace(/[-:.]/g,""), day=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate()));
+    day.setUTCDate(day.getUTCDate()+4-(day.getUTCDay()||7));
+    const year=day.getUTCFullYear(), week=String(Math.ceil(((day-Date.UTC(year,0,1))/86400000+1)/7)).padStart(2,"0");
+    return {ok:true,json:async()=>({ok:true,status:"queued",receiptId:item.id,archiveYear:year,archivePath:week+"/mogwai/inbox/share-"+stamp+"-"+item.id+".json",sha256:"a".repeat(64)})};
+  }});
+  assert.equal(calls.length,0);
+  ui.nodes.get("daisy-proxy-token").value="synthetic-write-token";
+  ui.nodes.get("daisy-proxy-url").value="https://rigler.org/fileproxy/";
+  await ui.nodes.get("daisy-proxy-write").listeners.click();
+  assert.equal(calls.length,2);
+  assert.equal(calls[1][0],"https://rigler.org/fileproxy/v1/mogwai-share");
+  assert.deepEqual(JSON.parse(calls[1][1].body),JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0]);
+  assert.equal(calls[0][1].headers,undefined);
+  assert.equal(calls[1][1].redirect,"error");
+  assert.match(ui.nodes.get("daisy-write-status").textContent,/Queued.*Not yet confirmed on GitHub/);
+  assert.equal(ui.nodes.get("daisy-proxy-token").value,"");
+});
+test("remote legacy FileProxy root is not used for a private receipt",async()=>{
+ const calls=[],ui=controller({text:"synthetic"},{fetch:async(url,opts)=>{calls.push(url);return {ok:true,json:async()=>({ok:true,service:"fileproxy",version:1,roots:["daisy2026"]})};}});
+ ui.nodes.get("daisy-proxy-token").value="fixture";
+ ui.nodes.get("daisy-proxy-url").value="https://rigler.org/fileproxy/";
+ await ui.nodes.get("daisy-proxy-write").listeners.click();
+ assert.equal(calls.length,1);
+ assert.match(ui.nodes.get("daisy-write-status").textContent,/does not advertise the private Daisy inbox/);
+ assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1")).length,1);
+});

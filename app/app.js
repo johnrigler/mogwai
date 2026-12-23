@@ -104,15 +104,15 @@ async function writeDaisy(mode) {
   button.disabled=true;
   $("daisy-write-status").textContent="Writing the selected receipt…";
   try {
-    let target;
+    let result;
     if(mode==="folder") {
       const handle=await window.showDirectoryPicker({mode:"readwrite"});
-      target=await MogwaiInbox.writeFolder(item,handle);
+      result={state:"local",target:await MogwaiInbox.writeFolder(item,handle)};
     } else {
       const token=$("daisy-proxy-token").value;
-      target=await MogwaiInbox.writeFileProxy(item,$("daisy-proxy-url").value,token);
+      result=await MogwaiInbox.writeFileProxy(item,$("daisy-proxy-url").value,token);
     }
-    $("daisy-write-status").textContent="Saved to "+target+". Not committed to GitHub. Sync private Daisy to make it available to other agents.";
+    $("daisy-write-status").textContent=result.state==="queued" ? "Queued for private Daisy: "+result.target+". Not yet confirmed on GitHub. The original remains in Mogwai." : "Saved to "+result.target+". Not committed to GitHub. Sync private Daisy to make it available to other agents.";
   } catch(error) { $("daisy-write-status").textContent=(error.name==="AbortError"?"Canceled.":"Daisy write not confirmed: "+error.message)+ " Item remains in Mogwai."; }
   finally { $("daisy-proxy-token").value="";renderInbox(); }
 }
@@ -571,9 +571,10 @@ function receiveFromLocation() {
   preview(hasShare && !fragment.has("review"));
   renderInbox();
 }
+if (window.MogwaiTargets?.active()?.fileproxy) $("daisy-proxy-url").value=window.MogwaiTargets.active().fileproxy;
 updateChiselHome();
 receiveFromLocation();
-window.addEventListener("mogwai-target-change", () => syncMetadata(true));
+window.addEventListener("mogwai-target-change", () => { if(window.MogwaiTargets?.active()?.fileproxy) $("daisy-proxy-url").value=window.MogwaiTargets.active().fileproxy; syncMetadata(true); });
 window.addEventListener("hashchange", receiveFromLocation);
 if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => { $("offline-status").textContent = "Share receiver ready · 0.4.196. Installed Mogwai can receive shared text and links."; }).catch(() => { $("offline-status").textContent = "Share setup failed. Reload this page online."; });

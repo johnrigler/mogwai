@@ -35,15 +35,17 @@ apply; this is not a binary file upload service.
 **Write to Daisy** writes the explicitly selected receipt as inert JSON under
 its UTC ISO-week in the private annual checkout, e.g.
 `daisy_2026/52/mogwai/inbox/share-<timestamp>-<id>.json`. Select your current
-annual directory through the browser file picker where supported, or use
-the existing standalone FileProxy `/v1/put` route on local loopback or an access-controlled private endpoint (never register private Daisy on a publicly readable service) with a registered
-`daisy2026` root and the write token. The root and week follow the
-receipt's UTC timestamp; the token stays in memory and is cleared after
-the attempt. Existing files are not overwritten. This writes local
-Daisy records, not to GitHub directly; sync your private checkout to
-make the files available to other agents. No credentials, external URL
-retrieval or automatic commit is involved. A failed write does not remove
-the original local receipt.
+annual directory through the browser file picker where supported, or use an
+authenticated FileProxy target advertising `capabilities.mogwaiShareInbox`.
+That write-only endpoint queues an immutable receipt for the existing rigler.org
+dispatcher; the UI distinguishes queued from a confirmed GitHub commit. The
+2026 private annual Daisy checkout is the supported server destination for this
+release; other years may still be saved locally. A loopback-only legacy
+`/v1/put` fallback writes a registered local Daisy root for manual sync. Never
+register private Daisy on a publicly readable service. The write token stays
+in memory and clears after the attempt; receipt data is not sent during health
+checks. Existing receipts are never overwritten and failed writes leave
+the original item in Mogwai.
 
 The launcher groups Chisel (using the saved Chisel address), Recorder, Image
 Factory and Lantern. The homepage link returns to the Mogwai launcher.

@@ -30,9 +30,7 @@
   }
   async function writeFileProxy(item, url, token, daisy = root.MogwaiRecastStorage) {
     const place = destination(item, daisy);
-    const proxy = await daisy.proxy({url,token,root:place.root,folder:place.folder});
-    await proxy.write(place.file, content(item));
-    return proxy.label + "/" + place.file;
+    return daisy.shareReceipt({url,token,receipt:item,place});
   }
   async function writeFolder(item, handle, daisy = root.MogwaiRecastStorage) {
     const place = destination(item, daisy);

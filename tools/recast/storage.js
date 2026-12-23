@@ -48,11 +48,11 @@
       throw error;
     } finally { clearTimeout(timer); }
   }
-  async function proxy({ url, root: name, folder = '', token }) {
+  async function proxy({ url, root: name, folder = '', token, verifiedHealth = null }) {
     const base = endpoint(url); path(folder, true);
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name)) throw new Error('Enter the registered FileProxy root name.');
     if (typeof token !== 'string' || !token) throw new Error('Enter the local FileProxy write token. It stays in memory.');
-    const health = await request(base, '/v1/health');
+    const health = verifiedHealth || await request(base, '/v1/health');
     if (health.service !== 'fileproxy' || health.version !== 1 || !Array.isArray(health.roots) || !health.roots.includes(name)) throw new Error('FileProxy root ' + name + ' is not registered. Register the existing Daisy directory from your shell first.');
     return { label: name + ':' + (folder || '.'), async write(relative, data) {
       const destination = [folder, path(relative)].filter(Boolean).join('/'), body = { root: name, path: destination, overwrite: false };
@@ -67,6 +67,24 @@
       await request(base, '/v1/put', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-FileProxy-Token': token }, body: encoded });
     } };
   }
+  async function shareReceipt({url,token,receipt,place}) {
+    const base=endpoint(url);
+    if (typeof token !== 'string' || !token) throw new Error('Enter the FileProxy write token. It stays in memory.');
+    const health=await request(base,'/v1/health');
+    if(health.service!=='fileproxy'||health.version!==1) throw new Error('Unexpected FileProxy health response.');
+    if(health.capabilities?.mogwaiShareInbox===true) {
+      const body=JSON.stringify(receipt);
+      if(new TextEncoder().encode(body).length>96*1024) throw new Error('Receipt exceeds the private queue size limit; choose a local folder.');
+      const result=await request(base,'/v1/mogwai-share',{method:'POST',headers:{'Content-Type':'application/json','X-FileProxy-Token':token},body});
+      const expected=place.folder+'/'+place.file;
+      if(result.status!=='queued'||result.receiptId!==receipt.id||result.archiveYear!==place.year||result.archivePath!==expected||typeof result.sha256!=='string'||! /^[0-9a-f]{64}$/.test(result.sha256)) throw new Error('Private queue receipt was not confirmed.');
+      return {state:'queued',target:place.directory+'/'+expected};
+    }
+    if(!['localhost','127.0.0.1','[::1]'].includes(new URL(base).hostname)) throw new Error('This target does not advertise the private Daisy inbox. Use a local Daisy folder instead.');
+    const local=await proxy({url,token,root:place.root,folder:place.folder,verifiedHealth:health});
+    await local.write(place.file,JSON.stringify(receipt,null,2)+'\n');
+    return {state:'local',target:local.label+'/'+place.file};
+  }
   let serial = 0;
   function snapshot(source, now = new Date()) {
     const base = String(source || 'video').split(/[\\/]/).at(-1).replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 80) || 'video';
@@ -78,5 +96,5 @@
     catch (error) { throw new Error('Save stopped after ' + saved + '/' + files.length + ' files in ' + target.label + '/' + folder + '. ' + error.message); }
     return target.label + '/' + folder;
   }
-  root.MogwaiRecastStorage = Object.freeze({ isoWeek, defaults, path, directory, proxy, snapshot, bundle });
+  root.MogwaiRecastStorage = Object.freeze({ isoWeek, defaults, path, directory, proxy, shareReceipt, snapshot, bundle });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

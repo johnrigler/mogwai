@@ -92,9 +92,9 @@
     <details id="daisy-write-panel">
       <summary>Write to Daisy</summary>
       <p id="daisy-destination" class="hint"></p>
-      <p class="hint">Write only the explicitly selected receipt to your private annual Daisy checkout. Use local loopback or an access-controlled private endpoint, never a generally readable public FileProxy root for private Daisy. A local write is not a GitHub commit. Sync the checkout to your private repository for other agents to read it.</p>
+      <p class="hint">Write the selected receipt to your private Daisy inbox. Rigler.org can queue it for private GitHub publication when its authenticated inbox is available. A queued receipt is not yet a confirmed GitHub commit. A local folder remains available for manual sync. Never register private Daisy as a public readable root.</p>
       <button id="daisy-folder-write" type="button">Write to Daisy folder</button>
-      <label for="daisy-proxy-url">Authenticated private FileProxy URL</label><input id="daisy-proxy-url" type="url" value="http://127.0.0.1:7799/" autocomplete="off" spellcheck="false">
+      <label for="daisy-proxy-url">FileProxy URL</label><input id="daisy-proxy-url" type="url" value="https://rigler.org/fileproxy/" autocomplete="off" spellcheck="false">
       <label for="daisy-proxy-token">FileProxy write token (not saved)</label><input id="daisy-proxy-token" type="password" autocomplete="off">
       <button id="daisy-proxy-write" type="button">Write to Daisy via FileProxy</button>
       <p id="daisy-write-status" class="hint" role="status" aria-live="polite"></p>
