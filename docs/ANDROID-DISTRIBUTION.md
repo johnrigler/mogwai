@@ -1,6 +1,6 @@
 # Mogwai Android distribution
 
-The [GitHub Pages app](https://johnrigler.github.io/mogwai/app/) stays the canonical install and update source for the web app. It is already installable in Chrome and declares a text and URL share target. The experimental native SSH APK is distributed directly through the [Mogwai app download](https://johnrigler.github.io/mogwai/app/android/Mogwai-SSH-Pilot.apk), staged from versioned GitHub prereleases by the normal Pages deployment. There is no confirmed store listing. The local Termux controller is optional and is not the store app or its update service.
+The [GitHub Pages app](https://johnrigler.github.io/mogwai/app/) stays the canonical install and update source for the web app. It is already installable in Chrome and declares a text and URL share target. The experimental native SSH APK is distributed directly through the [Mogwai app download](https://johnrigler.github.io/mogwai/app/android/Mogwai-SSH-Pilot.apk), staged from versioned, verified APK files in `native-ssh/downloads/` by the normal Pages deployment. There is no confirmed store listing. The local Termux controller is optional and is not the store app or its update service.
 
 ## First package: one Android pilot
 

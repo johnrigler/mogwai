@@ -45,20 +45,33 @@ jobs:
           printf '%s\n' '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=app/"><title>Mogwai</title><a href="app/">Install or open Mogwai</a>' > _pages/index.html
           touch _pages/.nojekyll
       - name: Include direct Android APK download
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: android
         shell: bash
         run: |
           set -euo pipefail
           version=$(sed -nE "s/^[[:space:]]*versionName '([0-9]+\.[0-9]+\.[0-9]+)'[[:space:]]*$/\1/p" native-ssh/app/build.gradle)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          dist="native-ssh/downloads/$version"
+          if ! test -f "$dist/Mogwai-SSH-Pilot.apk"; then
+            # A web build can race native CI. Continue serving the last verified APK.
+            dist=$(find native-ssh/downloads -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n1 || true)
+          fi
+          if [[ -z "$dist" ]]; then
+            echo "::notice::Waiting for the first verified Android APK; retaining existing Pages deployment."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           mkdir -p _pages/app/android
-          gh release download "native-ssh-v$version" --repo "$GITHUB_REPOSITORY" --dir _pages/app/android --pattern Mogwai-SSH-Pilot.apk --pattern SHA256SUMS --pattern SOURCE_REVISION
+          cp "$dist"/{Mogwai-SSH-Pilot.apk,SHA256SUMS,SOURCE_REVISION} _pages/app/android/
           (cd _pages/app/android && sha256sum -c SHA256SUMS)
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+        if: steps.android.outputs.ready == 'true'
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        if: steps.android.outputs.ready == 'true'
         with:
           include-hidden-files: true
           path: _pages
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        if: steps.android.outputs.ready == 'true'
         id: deployment
