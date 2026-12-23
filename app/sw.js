@@ -1,5 +1,5 @@
 "use strict";
-const CACHE = "mogwai-app-0.4.188";
+const CACHE = "mogwai-app-0.4.189";
 const SHELL = ["./", "index.html", "app.css", "core.js", "user-data.js", "targets.js", "home-launcher.js", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "tools/image-factory/", "tools/image-factory/index.html", "tools/media-notes/", "tools/media-notes/index.html", "tools/media-notes/media-notes.js", "tools/media-notes/peer-link.js", "tools/media-notes/pairing-core.js", "tools/media-notes/pairing.js", "tools/media-notes/pairing.css", "tools/media-notes/qrcode.min.js", "qr-scan.js", "qr-scan.css", "vendor/jsQR.js", "tools/media-notes/pair-debug.js"];
 const scope = self.registration.scope;
 const shellURLs = new Set(SHELL.map(path => new URL(path, scope).href));
