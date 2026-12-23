@@ -42,8 +42,10 @@ dispatcher; the UI distinguishes queued from a confirmed GitHub commit. The
 2026 private annual Daisy checkout is the supported server destination for this
 release; other years may still be saved locally. A loopback-only legacy
 `/v1/put` fallback writes a registered local Daisy root for manual sync. Never
-register private Daisy on a publicly readable service. The write token stays
-in memory and clears after the attempt; receipt data is not sent during health
+register private Daisy on a publicly readable service. The dedicated Mogwai share
+token is accepted only by the private inbox; an existing operator write token
+also works. Use a password manager if desired. The token stays in memory and
+clears after the attempt; receipt data is not sent during health
 checks. Existing receipts are never overwritten and failed writes leave
 the original item in Mogwai.
 

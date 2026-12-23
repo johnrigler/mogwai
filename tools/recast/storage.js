@@ -69,7 +69,7 @@
   }
   async function shareReceipt({url,token,receipt,place}) {
     const base=endpoint(url);
-    if (typeof token !== 'string' || !token) throw new Error('Enter the FileProxy write token. It stays in memory.');
+    if (typeof token !== 'string' || !token) throw new Error('Enter the Mogwai share token (or local operator write token). It stays in memory.');
     const health=await request(base,'/v1/health');
     if(health.service!=='fileproxy'||health.version!==1) throw new Error('Unexpected FileProxy health response.');
     if(health.capabilities?.mogwaiShareInbox===true) {
