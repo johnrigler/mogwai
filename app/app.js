@@ -308,6 +308,31 @@ if (typeof navigator.share !== "function") {
   $("system-share-test").disabled = true;
   $("system-share-status").textContent = "This browser cannot open system sharing from a page. Mogwai may still receive shares from other apps.";
 }
+// The existing updater also exposes the last verified native APK. It never
+// installs a package silently or assumes Android is present in this browser.
+const updateQuery = new URLSearchParams(location.search);
+if (updateQuery.has("update") || updateQuery.has("native-update")) {
+  $("install-help").open = true;
+  $("native-update-status").textContent = "Checking native Mogwai APK version…";
+  const checkNativeVersion = new AbortController();
+  const nativeVersionTimeout = setTimeout(() => checkNativeVersion.abort(), 5000);
+  fetch("https://johnrigler.github.io/mogwai/app/android/VERSION", {
+    cache: "no-store", credentials: "omit", signal: checkNativeVersion.signal
+  }).then(response => {
+    if (!response.ok) throw Error("APK version unavailable");
+    return response.text();
+  }).then(value => {
+    const version = value.trim();
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Invalid APK version");
+    $("native-update-status").textContent = "Published native APK: " + version + " · Download below if needed.";
+  }).catch(() => {
+    $("native-update-status").textContent = "Native APK version unavailable. The direct download is below.";
+  }).finally(() => clearTimeout(nativeVersionTimeout));
+  if (updateQuery.has("native-update")) {
+    $("install-help").scrollIntoView({block: "start"});
+  }
+}
+
 $("update-app").addEventListener("click", async () => {
   const recovery = $("hosted-update-recovery");
   recovery.hidden = true;

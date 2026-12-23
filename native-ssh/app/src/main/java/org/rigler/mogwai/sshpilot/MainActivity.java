@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -55,6 +57,8 @@ public final class MainActivity extends Activity {
         TextView title = text("Mogwai", 26);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         text("rigler.org · native SSH and mail", 15);
+        button("Mogwai home").setOnClickListener(v -> openMogwai(false));
+        button("Update app").setOnClickListener(v -> openMogwai(true));
         label("Unix username");
         user = edit(settings.getString("user", "john"), 1);
         user.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -166,6 +170,17 @@ public final class MainActivity extends Activity {
                   .append(field(row, "date")).append("\n\n");
         }
         return result.toString();
+    }
+
+    private void openMogwai(boolean update) {
+        final String url = update
+                ? "https://johnrigler.github.io/mogwai/app/?native-update=1"
+                : "https://johnrigler.github.io/mogwai/app/";
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (android.content.ActivityNotFoundException e) {
+            status.setText("Open " + url + " in your browser.");
+        }
     }
 
     private void onScreen(Runnable action) {

@@ -28,6 +28,8 @@ The native workflow also checks previously published APK certificates to
 block accidental changes. Without configured signing, CI tests and builds
 an unsigned APK but refuses to publish it.
 
+Use the existing **Update app** button in Mogwai to refresh the web app and show the current native APK download. Under **Mogwai tools → Email**, Open native inbox launches the Android app when supported; otherwise the download panel is offered. The native app's Home and Update app buttons return to the existing Mogwai web app. The inbox deep link only opens the screen; the user still chooses whether to refresh mail.
+
 Install the directly downloadable APK once [Mogwai](https://johnrigler.github.io/mogwai/app/)
 shows native [version 0.2.0](https://johnrigler.github.io/mogwai/app/android/VERSION).
 The [APK](https://johnrigler.github.io/mogwai/app/android/Mogwai-SSH-Pilot.apk),
