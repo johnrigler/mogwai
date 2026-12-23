@@ -22,6 +22,103 @@ function updateChiselHome() {
 const SYSTEM_TEST = {title: "Mogwai sharing test", text: "Mogwai system-share test: this is plain text, with no YouTube link."};
 let selected = null, installPrompt = null, receiptText = "";
 let consoleEnabled = false, consoleEntries = [];
+let activeInboxItem = null, activeInboxDraft = "", inboxSelection = "";
+let currentReceipt = null, storageProblem = "";
+function listInbox() {
+  try { return MogwaiInbox.read(localStorage); }
+  catch (error) { storageProblem = error.message; return []; }
+}
+function selectedInboxItem() { return listInbox().find(item=>item.id === inboxSelection) || null; }
+function renderInbox() {
+  const items=listInbox(), select=$("inbox-select");
+  $("inbox-count").textContent=String(items.length);
+  if (!items.some(item=>item.id===inboxSelection)) inboxSelection=items.at(-1)?.id || "";
+  select.replaceChildren();
+  for (const item of [...items].reverse()) {
+    const option=document.createElement("option");
+    option.value=item.id;
+    const title=item.fields?.title || item.fields?.text || item.fields?.url || "Received fields";
+    option.textContent=item.receivedAt.slice(0,16).replace("T"," ")+" UTC · "+String(title).replace(/\s+/g," ").slice(0,110);
+    select.appendChild(option);
+  }
+  select.value=inboxSelection;
+  const selected=items.find(item=>item.id===inboxSelection);
+  $("inbox-preview").textContent=selected ? MogwaiInbox.content(selected) : "";
+  $("inbox-open").disabled=$("inbox-remove").disabled=$("daisy-proxy-write").disabled=!selected;
+  $("daisy-folder-write").disabled=!selected || typeof window.showDirectoryPicker !== "function";
+  $("inbox-export").disabled=!items.length;
+  $("inbox-status").textContent=storageProblem ? "Inbox storage unavailable: "+storageProblem+" Current received fields remain visible; copy them before leaving." : "Kept on this browser. Select, export, or remove individual shares; nothing is published automatically.";
+  if (selected) {
+    const place=MogwaiInbox.destination(selected);
+    $("daisy-destination").textContent=place.directory+"/"+place.folder+"/"+place.file;
+  } else $("daisy-destination").textContent="Choose an inbox item first.";
+}
+function retainShare(fields) {
+  try {
+    const item=MogwaiInbox.save(localStorage,fields);
+    storageProblem="";
+    inboxSelection=item.id;activeInboxItem=item;
+    renderInbox();
+    return item;
+  } catch(error) {
+    storageProblem=error.message;
+    renderInbox();
+    return null;
+  }
+}
+function showInboxItem(item) {
+  inboxSelection=item.id;activeInboxItem=item;
+  const description=MogwaiShare.explicitChisel(item.fields,$("chisel-url").value) || MogwaiShare.describe(item.fields);
+  receipt(item.fields,description,"",false);
+  $("shared-url").value=description.content || "";
+  activeInboxDraft=$("shared-url").value;
+  currentReceipt=item.fields;
+  $("mogwai-main").prepend($("share-panel"));
+  preview(true);renderInbox();
+  status("Opened saved Mogwai item. Nothing was forwarded.");
+}
+$("inbox-select").addEventListener("change",()=>{inboxSelection=$("inbox-select").value;renderInbox();});
+$("inbox-open").addEventListener("click",()=>{const item=selectedInboxItem();if(item)showInboxItem(item);});
+$("inbox-remove").addEventListener("click",()=>{
+  const item=selectedInboxItem();if(!item)return;
+  try { MogwaiInbox.remove(localStorage,item.id);storageProblem="";if(activeInboxItem?.id===item.id)activeInboxItem=null;renderInbox();status("Selected inbox item removed from this browser."); }
+  catch(error){storageProblem=error.message;renderInbox();}
+});
+$("inbox-export").addEventListener("click",()=>{
+  const items=listInbox();if(!items.length)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(items,null,2)+"\n"],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download="mogwai-inbox.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),0);
+});
+$("save-mogwai").addEventListener("click",()=>{
+  const draft=$("shared-url").value;
+  if (activeInboxItem && draft===activeInboxDraft && listInbox().some(item=>item.id===activeInboxItem.id)) {inboxSelection=activeInboxItem.id;renderInbox();status("Already saved in Mogwai.");return;}
+  const fields=currentReceipt && draft===activeInboxDraft ? currentReceipt : {text:draft};
+  if(!draft.trim() && !currentReceipt){status("Paste a note or share something first.",true);return;}
+  const item=retainShare(fields);
+  if(item){activeInboxDraft=draft;currentReceipt=fields;status("Saved in Mogwai.");}
+  else status("Could not retain this item. Copy the received fields before leaving.",true);
+});
+async function writeDaisy(mode) {
+  const item=selectedInboxItem();if(!item)return;
+  const button=$("daisy-"+mode+"-write");
+  button.disabled=true;
+  $("daisy-write-status").textContent="Writing the selected receipt…";
+  try {
+    let target;
+    if(mode==="folder") {
+      const handle=await window.showDirectoryPicker({mode:"readwrite"});
+      target=await MogwaiInbox.writeFolder(item,handle);
+    } else {
+      const token=$("daisy-proxy-token").value;
+      target=await MogwaiInbox.writeFileProxy(item,$("daisy-proxy-url").value,token);
+    }
+    $("daisy-write-status").textContent="Saved to "+target+". Not committed to GitHub. Sync private Daisy to make it available to other agents.";
+  } catch(error) { $("daisy-write-status").textContent=(error.name==="AbortError"?"Canceled.":"Daisy write not confirmed: "+error.message)+ " Item remains in Mogwai."; }
+  finally { $("daisy-proxy-token").value="";renderInbox(); }
+}
+$("daisy-folder-write").addEventListener("click",()=>writeDaisy("folder"));
+$("daisy-proxy-write").addEventListener("click",()=>writeDaisy("proxy"));
+
 let media = null, metadataRequest = null, metadataSerial = 0;
 const userData = MogwaiUserData.create();
 let currentCheck = null, checkSerial = 0;
@@ -107,8 +204,8 @@ $("import-data").addEventListener("change", async event => {
 });
 
 function renderPortal() {
-  $("tx-preview").hidden = !selected;
-  $("portal-data").textContent = selected ? JSON.stringify(MogwaiShare.portalPreview(selected, media?.state === "ready" ? media.cards : []), null, 2) : "";
+  $("tx-preview").hidden = !selected || selected.kind === "chisel-link";
+  $("portal-data").textContent = selected && selected.kind !== "chisel-link" ? JSON.stringify(MogwaiShare.portalPreview(selected, media?.state === "ready" ? media.cards : []), null, 2) : "";
   $("youtube-preview").hidden = selected?.kind !== "youtube";
   $("metadata-details").hidden = selected?.kind !== "youtube";
   $("metadata-image").hidden = true;
@@ -240,15 +337,18 @@ function receipt(value, description, error = "", logReceipt = true) {
   $("received-data").textContent = receiptText;
   if (logReceipt) recordConsole(value, error);
 }
-function preview() {
+function preview(localOnly = false) {
   selected = null; $("open-chisel").disabled = true;
   try {
-    const description = MogwaiShare.describe({text: $("shared-url").value});
+    const draft=$("shared-url").value;
+    const description = MogwaiShare.explicitChisel({text:draft},$("chisel-url").value) ||
+      (currentReceipt && draft===activeInboxDraft ? MogwaiShare.explicitChisel(currentReceipt,$("chisel-url").value) : null) ||
+      MogwaiShare.describe({text:draft});
     if (!description.content) throw new Error("Share or paste text or an HTTP(S) link.");
-    const bytes = MogwaiShare.opReturnBytes(description.content);
-    MogwaiShare.chiselURL($("chisel-url").value, description.content);
+    const bytes = description.kind==="chisel-link" ? null : MogwaiShare.opReturnBytes(description.content);
+    if(bytes!==null) MogwaiShare.chiselURL($("chisel-url").value, description.content);
     selected = description;
-    $("detected").textContent = selected.label + " · " + bytes + " / " + MogwaiShare.MAX_OP_RETURN_BYTES + " bytes in OP_RETURN";
+    $("detected").textContent = selected.label + (bytes===null ? " · Open the existing Chisel record" : " · " + bytes + " / " + MogwaiShare.MAX_OP_RETURN_BYTES + " bytes if sent to Chisel");
     $("open-chisel").disabled = false;
     try {
       if (selected.kind === "youtube" || selected.kind === "link") sessionStorage.setItem(LAST, selected.content);
@@ -257,15 +357,18 @@ function preview() {
   } catch (error) {
     $("detected").textContent = $("shared-url").value.trim() ? error.message : "Text and web links are supported. YouTube links are shortened automatically.";
   }
-  syncMetadata();
+  if (localOnly && selected?.kind === "youtube") {
+    metadataRequest?.abort();metadataSerial++;checkSerial++;media=null;currentCheck=null;renderPortal();
+    $("metadata-status").textContent="Saved in Mogwai. Use Metadata details → Retry metadata lookup if you want a preview.";
+  } else syncMetadata();
 }
 function openChisel(event) {
   if (event) event.preventDefault();
   preview(); if (!selected || $("open-chisel").disabled) return;
   try {
     const ready = media?.state === "ready";
-    const record = MogwaiShare.sharedRecord(selected, ready ? media.metadata : {}, ready ? media.cards : []);
-    const target = MogwaiShare.chiselURL($("chisel-url").value, selected.content, record);
+    const record = selected.record || MogwaiShare.sharedRecord(selected, ready ? media.metadata : {}, ready ? media.cards : []);
+    const target = selected.href || MogwaiShare.chiselURL($("chisel-url").value, selected.content, record);
     try { localStorage.setItem(CHISEL, $("chisel-url").value); } catch {}
     status("Opening Chisel…");
     const launch = new URL(target);
@@ -287,6 +390,7 @@ $("copy-received").addEventListener("click", async () => {
   } catch { status("Select and copy the received fields directly below the heading.", true); }
 });
 $("clear-received").addEventListener("click", () => {
+  currentReceipt=null;activeInboxItem=null;activeInboxDraft="";
   receiptText = ""; $("received-data").textContent = ""; $("received-share").hidden = true;
   $("shared-url").value = "";
   try { sessionStorage.removeItem(LAST); } catch {}
@@ -401,10 +505,10 @@ try {
 function dispatchDefaultShare(description) {
   if (MogwaiShare.defaultAction(description) !== "chisel") return false;
   try {
-    const record = MogwaiShare.sharedRecord(description);
-    const target = MogwaiShare.chiselURL($("chisel-url").value, description.content, record);
-    // Clear the consumed draft, not the diagnostic receipt/console. History
-    // already contains a clean launcher URL, so Back does not dispatch again.
+    const record = description.record || MogwaiShare.sharedRecord(description);
+    const target = description.href || MogwaiShare.chiselURL($("chisel-url").value, description.content, record);
+    // Original fields are already retained in the local inbox. History is
+    // clean, so Back opens the launcher without redispatching this receipt.
     $("shared-url").value = "";
     try { sessionStorage.removeItem(LAST); } catch {}
     preview();
@@ -423,7 +527,7 @@ function receiveFromLocation() {
   const fragment = new URLSearchParams(location.hash.slice(1));
   const query = new URLSearchParams(location.search);
   const hasShare = fragment.has("share") || ["title", "text", "url"].some(key => query.has(key));
-  let incoming = null, received = null;
+  let incoming = null, received = null, saved = null;
   if (hasShare || fragment.has("share-error") || fragment.has("draft")) {
     $("mogwai-main").prepend($("share-panel"));
   }
@@ -435,26 +539,37 @@ function receiveFromLocation() {
     try {
       if (new TextEncoder().encode(raw).byteLength > 70000) throw new Error("Shared data exceeds the 70,000-byte receiver limit. Only a preview is shown.");
       incoming = JSON.parse(raw);
-      received = MogwaiShare.describe(incoming);
+      received = MogwaiShare.explicitChisel(incoming,$("chisel-url").value) || MogwaiShare.describe(incoming);
       receipt(incoming, received, "", !fragment.has("review"));
       $("shared-url").value = received.content;
-      status(received.reason || "", received.kind === "unknown");
+      currentReceipt=incoming;activeInboxDraft=received.content;
+      if (!fragment.has("review")) {
+        saved=retainShare(incoming);
+        status(saved ? "Saved in Mogwai. "+(received.reason||"") : "Inbox could not save this receipt. Original fields remain here; automatic forwarding was skipped.",!saved);
+      } else {
+        activeInboxItem=listInbox().findLast(item=>JSON.stringify(item.fields)===JSON.stringify(incoming))||null;
+        if(activeInboxItem)inboxSelection=activeInboxItem.id;
+      }
     } catch (error) {
-      receipt({unparsed: raw.slice(0, 2500), preview_truncated: raw.length > 2500}, null, error.message, !fragment.has("review"));
+      const fields={unparsed: raw.slice(0,2500),preview_truncated:raw.length>2500};
+      receipt(fields,null,error.message,!fragment.has("review"));
+      currentReceipt=fields;activeInboxDraft="";
+      if(!fragment.has("review"))retainShare(fields);
       status(error.message, true);
     }
   }
   if (fragment.has("share-error")) {
     $("shared-url").value = "";
     const error = fragment.get("share-error").slice(0, 2500);
-    receipt({receiver_error: error}, null, error);
+    receipt({receiver_error: error}, null, error); currentReceipt={receiver_error:error};activeInboxDraft="";retainShare(currentReceipt);
     status(error, true);
   }
   if (fragment.has("draft")) $("shared-url").value = fragment.get("draft");
   if (hasShare || fragment.has("share-error") || fragment.has("draft") || fragment.has("review")) history.replaceState(null, "", location.pathname);
-  if (hasShare && received && !fragment.has("review") && !fragment.has("draft") &&
+  if (hasShare && saved && received && !fragment.has("review") && !fragment.has("draft") &&
       !fragment.has("share-error") && dispatchDefaultShare(received)) return;
-  preview();
+  preview(hasShare && !fragment.has("review"));
+  renderInbox();
 }
 updateChiselHome();
 receiveFromLocation();

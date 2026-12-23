@@ -7,6 +7,8 @@ const base = path.join(__dirname, "../app");
 const core = readFileSync(path.join(base, "core.js"), "utf8");
 const app = readFileSync(path.join(base, "app.js"), "utf8");
 const userData = readFileSync(path.join(base, "user-data.js"), "utf8");
+const inbox = readFileSync(path.join(base,"inbox.js"),"utf8");
+const daisyStorage = readFileSync(path.join(base,"../tools/recast/storage.js"),"utf8");
 const {webcrypto} = require("node:crypto");
 const context = vm.createContext({URL, URLSearchParams, TextEncoder});
 vm.runInContext(core, context);
@@ -51,15 +53,15 @@ test("the Chisel handoff preserves the selected base and supplies only OP_RETURN
 function controller(share, options = {}) {
   const nodes = new Map();
   const ids = [...readFileSync(path.join(base, "index.html"), "utf8").matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
-  for (const name of ids) nodes.set(name, {value: "", textContent: "", disabled: false, hidden: false, listeners: {}, prepend(child) {this.firstChild = child;}, addEventListener(type, handler) {this.listeners[type] = handler;}});
+  for (const name of ids) nodes.set(name, {value: "", textContent: "", disabled: false, hidden: false, listeners: {}, children:[], replaceChildren(){this.children=[];},appendChild(child){this.children.push(child);}, prepend(child) {this.firstChild = child;}, addEventListener(type, handler) {this.listeners[type] = handler;}});
   const storage = new Map(options.storage || []), session = new Map(options.session || []), navigations = [], events = {}, history = [];
   const makeStorage = map => ({getItem(key) {if (options.noStorage) throw Error("blocked"); return map.get(key) || null;}, setItem(key, value) {if (options.noStorage) throw Error("blocked"); map.set(key, value);}, removeItem(key) {if (options.noStorage) throw Error("blocked"); map.delete(key);}});
   const location = {protocol: "https:", pathname: "/mogwai/app/", search: options.search || "", hash: options.hash ?? (share !== null && share !== undefined ? (options.review ? "#review=1&share=" : "#share=") + encodeURIComponent(JSON.stringify(share)) : ""), replace(target) {navigations.push(target);}, assign(target) {navigations.push(target);}};
   location.href = (options.origin || "https://example.test") + location.pathname + location.search + location.hash;
-  const ctx = vm.createContext({document: {cookie: options.cookie || "", getElementById(id) {assert.ok(nodes.has(id), id); return nodes.get(id);}}, crypto: webcrypto, URL, URLSearchParams, TextEncoder, AbortController, setTimeout, clearTimeout, fetch: options.fetch || (async () => {throw Error("Offline");}), location, navigator: options.navigator || {}, history: {replaceState(...args) {history.push(args); location.href = new URL(args[2], location.href).href; location.hash = new URL(location.href).hash; location.search = new URL(location.href).search;}},
+  const ctx = vm.createContext({document: {cookie: options.cookie || "", createElement(){return {value:"",textContent:""};}, getElementById(id) {assert.ok(nodes.has(id), id); return nodes.get(id);}}, crypto: webcrypto, URL, URLSearchParams, TextEncoder, AbortController, setTimeout, clearTimeout, fetch: options.fetch || (async () => {throw Error("Offline");}), location, navigator: options.navigator || {}, history: {replaceState(...args) {history.push(args); location.href = new URL(args[2], location.href).href; location.hash = new URL(location.href).hash; location.search = new URL(location.href).search;}},
     localStorage: makeStorage(storage), sessionStorage: makeStorage(session), addEventListener(type, handler) {events[type] = handler;}});
   ctx.window = ctx;
-  vm.runInContext(core + "\n" + userData + "\n" + app, ctx);
+  vm.runInContext(core + "\n" + userData + "\n" + daisyStorage + "\n" + inbox + "\n" + app, ctx);
   return {nodes, navigations, storage, session, history, events, location};
 }
 test("ordinary launch keeps Home first; incoming shares put the share panel first", () => {
@@ -68,18 +70,17 @@ test("ordinary launch keeps Home first; incoming shares put the share panel firs
   const incoming = controller({text: "plain fixture"}, {review: true});
   assert.equal(incoming.nodes.get("mogwai-main").firstChild, incoming.nodes.get("share-panel"));
 });
-test("a fresh YouTube share dispatches directly, before metadata, and Back cannot redispatch", () => {
-  const ui = controller({text: "Watch this " + short + "?si=tracking"}, {fetch: () => assert.fail("Automatic dispatch must not wait for metadata")});
-  assert.equal(ui.navigations.length, 1);
-  assert.deepEqual(ui.history[0], [null, "", "/mogwai/app/"]);
-  assert.equal(ui.nodes.get("shared-url").value, "");
-  assert.equal(ui.session.has("mogwai.shared-link.v1"), false);
+test("a fresh YouTube share stays in Mogwai before metadata, and never redispatches", () => {
+  const shared={text:"Watch this "+short+"?si=tracking"};
+  const ui=controller(shared,{fetch:()=>assert.fail("Automatic intake must not upload metadata")});
+  assert.equal(ui.navigations.length,0);
+  assert.deepEqual(ui.history[0],[null,"","/mogwai/app/"]);
+  assert.equal(ui.nodes.get("shared-url").value,short);
+  const entries=JSON.parse(ui.storage.get("mogwai.share-inbox.v1"));
+  assert.deepEqual(entries[0].fields,shared);
   ui.events.hashchange();
-  assert.equal(ui.navigations.length, 1);
-  assert.equal(controller(null, {session: [...ui.session]}).navigations.length, 0);
-  const url = new URL(ui.navigations[0]);
-  assert.equal(url.origin, "https://johnrigler.github.io"); assert.equal(url.pathname, "/chisel/"); assert.equal(url.searchParams.get("from"), "mogwai");
-  assert.equal(new URLSearchParams(url.hash.slice(1)).get("opreturn"), short);
+  assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1")).length,1);
+  assert.equal(controller(null,{storage:[...ui.storage]}).nodes.get("inbox-count").textContent,"1");
 });
 
 const metadataFixture = {
@@ -197,16 +198,14 @@ test("the visible data check preserves a changed baseline until the user accepts
   assert.equal(ui.nodes.get("saved-count").textContent, "0");
   assert.equal(ui.storage.has("mogwai.user-data.v1"), false);
 });
-test("the share console records a fresh YouTube receipt before automatic handoff", () => {
-  const shared = {text: "Watch " + short, custom: "<script>synthetic</script>"};
-  const ui = controller(shared, {storage: [["mogwai.share-console.v1", "1"]]});
-  assert.equal(ui.nodes.get("share-console").hidden, false);
-  assert.equal(ui.navigations.length, 1);
-  const entries = JSON.parse(ui.session.get("mogwai.share-console-log.v1"));
-  assert.deepEqual(entries[0].fields, shared);
-  assert.match(ui.nodes.get("console-data").textContent, /synthetic/);
-  assert.match(ui.nodes.get("status").textContent, /Opening Chisel/);
-  assert.equal(ui.navigations.length, 1);
+test("the share console records a fresh YouTube receipt alongside the persistent inbox", () => {
+  const shared={text:"Watch "+short,custom:"<script>synthetic</script>"};
+  const ui=controller(shared,{storage:[["mogwai.share-console.v1","1"]]});
+  assert.equal(ui.nodes.get("share-console").hidden,false);
+  assert.equal(ui.navigations.length,0);
+  assert.deepEqual(JSON.parse(ui.session.get("mogwai.share-console-log.v1"))[0].fields,shared);
+  assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields,shared);
+  assert.match(ui.nodes.get("status").textContent,/Saved in Mogwai/);
 });
 test("Tools enables the console, remembers the setting, and receives further shares in the same window", () => {
   const ui = controller({text: "First note"});
@@ -294,7 +293,7 @@ test("unrecognized fields remain visible and cannot send a stale previous link",
   assert.equal(ui.nodes.get("shared-url").value, "");
   assert.equal(ui.session.has("mogwai.shared-link.v1"), false);
   assert.deepEqual(JSON.parse(ui.nodes.get("received-data").textContent), shared);
-  assert.match(ui.nodes.get("status").textContent, /does not know/);
+  assert.match(ui.nodes.get("status").textContent, /Saved in Mogwai/);
   assert.deepEqual(ui.history[0], [null, "", "/mogwai/app/"]);
 });
 test("invalid and oversized share envelopes produce an explicit bounded preview", () => {
@@ -358,13 +357,13 @@ test("system share testing uses a plain-text payload and reports cancellation wi
   assert.equal(unavailable.nodes.get("system-share-test").disabled, true);
   assert.match(unavailable.nodes.get("system-share-status").textContent, /may still receive/);
 });
-test("a received record can be copied unchanged and cleared without persisting its raw fields", async () => {
+test("a received record can be copied unchanged and cleared while retaining its inbox copy", async () => {
   let copied;
   const shared = {text: "Synthetic diagnostic note", extra: "unhandled"};
   const ui = controller(shared, {navigator: {clipboard: {async writeText(value) {copied = value;}}}});
   await ui.nodes.get("copy-received").listeners.click();
   assert.deepEqual(JSON.parse(copied), shared);
-  assert.equal(ui.storage.size, 0);
+  assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields,shared);
   ui.nodes.get("clear-received").listeners.click();
   assert.equal(ui.nodes.get("received-share").hidden, true);
   assert.equal(ui.nodes.get("received-data").textContent, "");
@@ -475,8 +474,9 @@ test("the worker caches the installable shell and leaves unrelated pages untouch
   w.listeners.install({waitUntil(value) {installed = value;}}); await installed;
   for (const request of w.calls) {
     assert.equal(request.cache, "reload");
-    const name = new URL(request.url).pathname.slice(new URL(w.scope).pathname.length);
-    assert.ok(existsSync(path.join(base, name)), name);
+    const actual=new URL(request.url).pathname;
+    const name=actual.startsWith(new URL(w.scope).pathname)?actual.slice(new URL(w.scope).pathname.length):"../tools/recast/storage.js";
+    assert.ok(existsSync(path.join(base,name)),name);
   }
   let response;
   w.listeners.fetch({request: new Request(w.scope), respondWith(value) {response = value;}});
@@ -490,17 +490,63 @@ test("the worker caches the installable shell and leaves unrelated pages untouch
   }
 });
 
-test("default actions only route recognized fresh YouTube shares and respect the configured Chisel host", () => {
-  const custom = "https://gateway.example/ipfs/bafyfixture/index.html";
-  const ui = controller({url: short}, {storage: [["mogwai.chisel-url.v1", custom]]});
-  assert.equal(new URL(ui.navigations[0]).pathname, "/ipfs/bafyfixture/index.html");
-  assert.equal(C.defaultAction(C.describe({url: short})), "chisel");
-  assert.equal(C.defaultAction(C.describe({url:"https://youtube.com.attacker.test/watch?v="+id})), null);
-  assert.equal(C.defaultAction(C.describe({text:"hello"})), null);
-  assert.equal(controller({url:short}, {review:true}).navigations.length, 0);
-  assert.equal(controller(null, {session:[["mogwai.shared-link.v1", short]]}).navigations.length, 0);
-  const bad = controller({url:short}, {storage:[["mogwai.chisel-url.v1","javascript:alert(1)"]]});
+test("only explicit Chisel records auto-forward after original receipt is saved",()=>{
+  const record={schema:"chisel-shared-record-v1",opReturnText:"Hello"};
+  const shared={text:JSON.stringify(record)};
+  const custom="https://gateway.example/ipfs/bafyfixture/index.html";
+  const ui=controller(shared,{storage:[["mogwai.chisel-url.v1",custom]]});
+  assert.equal(ui.navigations.length,1);
+  assert.equal(new URL(ui.navigations[0]).pathname,"/ipfs/bafyfixture/index.html");
+  assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields,shared);
+  const portal="https://johnrigler.github.io/chisel/?mode=portal&coin=mvc&txid="+"f".repeat(64)+"&data=https://evil.test";
+  const link=controller({url:portal});
+  assert.equal(new URL(link.navigations[0]).searchParams.has("data"),false);
+  assert.equal(new URL(link.navigations[0]).searchParams.get("mode"),"portal");
+  const exact=new URL("https://johnrigler.github.io/chisel/?mode=portal&coin=mvc&txid="+"f".repeat(64)+"&block=203803&year=2026");
+  const raw="https://raw.githubusercontent.com/johnrigler/chisel_2026/main/mvc/203/203803/"+"f".repeat(64)+".tx";
+  exact.searchParams.set("data",raw);
+  assert.equal(new URL(controller({url:exact.href}).navigations[0]).searchParams.get("data"),raw);
+  assert.equal(new URLSearchParams(new URL(controller({text:"#chisel requested note"}).navigations[0]).hash.slice(1)).get("opreturn"),"requested note");
+
+  assert.equal(C.defaultAction(C.describe({url:short})),null);
+  assert.equal(C.explicitChisel({url:portal.replace("johnrigler.github.io","johnrigler.github.io.attacker.test")},custom),null);
+  assert.equal(controller(shared,{review:true}).navigations.length,0);
+  assert.equal(controller(shared,{noStorage:true}).navigations.length,0);
+  const bad=controller(shared,{storage:[["mogwai.chisel-url.v1","javascript:alert(1)"]]});
   assert.equal(bad.navigations.length,0);
-  assert.equal(bad.nodes.get("shared-url").value,short);
-  assert.match(bad.nodes.get("status").textContent,/Could not open Chisel automatically/);
+  assert.deepEqual(JSON.parse(bad.storage.get("mogwai.share-inbox.v1"))[0].fields,shared);
+});
+test("oversized OP_RETURN text and unsupported share fields still persist; deleting inbox record is explicit",()=>{
+  const shared={text:"x".repeat(1200),url:"unknown:example",additional_fields:[{name:"one",value:"private"}]};
+  const ui=controller(shared);
+  assert.equal(ui.navigations.length,0);
+  assert.equal(ui.nodes.get("open-chisel").disabled,true);
+  assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields,shared);
+  const again=controller(null,{storage:[...ui.storage]});
+  again.nodes.get("inbox-open").listeners.click();
+  assert.deepEqual(JSON.parse(again.nodes.get("received-data").textContent),shared);
+  again.nodes.get("inbox-remove").listeners.click();
+  assert.equal(JSON.parse(again.storage.get("mogwai.share-inbox.v1")).length,0);
+});
+test("Write to Daisy sends only explicitly selected receipt to authenticated registered annual root",async()=>{
+  const calls=[],shared={text:"private synthetic note",custom:"retain exact field"};
+  const ui=controller(shared,{fetch:async(url,opts)=>{
+    calls.push([url,opts]);
+    if(url.endsWith("/v1/health"))return {ok:true,json:async()=>({ok:true,service:"fileproxy",version:1,roots:["daisy"+new Date().getUTCFullYear()]})};
+    return {ok:true,json:async()=>({ok:true})};
+  }});
+  assert.equal(calls.length,0);
+  const token=ui.nodes.get("daisy-proxy-token");token.value="synthetic-write-token";
+  ui.nodes.get("daisy-proxy-url").value="http://127.0.0.1:7799/";
+  await ui.nodes.get("daisy-proxy-write").listeners.click();
+  assert.equal(calls.length,2);
+  assert.equal(calls[1][0],"http://127.0.0.1:7799/v1/put");
+  const body=JSON.parse(calls[1][1].body);
+  assert.match(body.path,/^\d{2}\/mogwai\/inbox\/share-.*\.json$/);
+  assert.equal(body.overwrite,false);
+  assert.deepEqual(JSON.parse(body.text).fields,shared);
+  assert.equal(calls[1][1].headers["X-FileProxy-Token"],"synthetic-write-token");
+  assert.equal(token.value,"");
+  assert.match(ui.nodes.get("daisy-write-status").textContent,/Not committed to GitHub/);
+  assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1")).length,1);
 });

@@ -11,16 +11,39 @@ neither receives credentials nor fetches the controller API.
 
 ## Home and targets
 
-Opening Mogwai normally shows the launcher. A fresh YouTube share is classified
-by the built-in default-action table and opens the configured Chisel Send
-screen immediately, without waiting for metadata or a second button.
-The handoff carries only the normalized video URL and its locally generated
-display card; it cannot sign or broadcast. Back returns to the clean Mogwai
-launcher rather than redispatching the consumed share. Normal launches,
-manual pastes, update-restored drafts, unrecognized shares and other links
-do not automatically navigate. The share console continues to log incoming
-fields when enabled. Future recognized types can register their own built-in
-default action; no external tool can silently add one.
+Opening Mogwai normally shows the launcher. Fresh system shares first enter
+the persistent **Mogwai inbox**, including original title, text, URL and
+additional fields. YouTube and ordinary web links stay in Mogwai, as do
+unrecognized and long text items. Only an explicit `chisel-shared-record-v1`
+record, a note explicitly prefixed with `#chisel `, or a transaction-specific link to the canonical/configured Chisel
+Portal automatically opens Chisel after the original receipt is stored.
+Portal links use recognized record coordinates and a verified-form matching canonical archive path, not arbitrary supplied data URLs. The handoff never signs or broadcasts. Back returns to
+a clean launcher without redispatching. Restored drafts and manual pastes
+do not automatically navigate. No external tool can register a default
+action. The optional share console remains a separate diagnostic log.
+
+The inbox is on the current browser origin under `mogwai.share-inbox.v1`,
+not in cookies or a remote account. Select a saved item to inspect its exact
+JSON, open it for review, export the inbox, or remove the selected item.
+**Save in Mogwai** retains manually pasted or edited text without invoking
+Chisel. Browser storage can be unavailable or full; no previous receipts are
+silently evicted, and automatic forwarding is skipped if storing a share
+fails. The current receipt remains available to copy. The existing receiver's
+70,000-byte transport limit and unexpected-file metadata-only behavior still
+apply; this is not a binary file upload service.
+
+**Write to Daisy** writes the explicitly selected receipt as inert JSON under
+its UTC ISO-week in the private annual checkout, e.g.
+`daisy_2026/52/mogwai/inbox/share-<timestamp>-<id>.json`. Select your current
+annual directory through the browser file picker where supported, or use
+the existing standalone FileProxy `/v1/put` route on local loopback or an access-controlled private endpoint (never register private Daisy on a publicly readable service) with a registered
+`daisy2026` root and the write token. The root and week follow the
+receipt's UTC timestamp; the token stays in memory and is cleared after
+the attempt. Existing files are not overwritten. This writes local
+Daisy records, not to GitHub directly; sync your private checkout to
+make the files available to other agents. No credentials, external URL
+retrieval or automatic commit is involved. A failed write does not remove
+the original local receipt.
 
 The launcher groups Chisel (using the saved Chisel address), Recorder, Image
 Factory and Lantern. The homepage link returns to the Mogwai launcher.
@@ -142,12 +165,12 @@ tool checks its ISO week, re-reads it before save, preserves its existing
 text/comments, and deduplicates entries. It never commits to GitHub,
 sends private data to FileProxy, signs or broadcasts. Embeds can be
 disabled by YouTube; an external link remains available, but timestamp
-buttons require the embedded player. The system-share default is unchanged.
+buttons require the embedded player. System-share defaults now retain ordinary media in Mogwai.
 
-For manual review or an unhandled share, the shared item appears with a large **Send to Chisel** button.
-Received fields, metadata checks, and the TX portal JSON remain available in
-collapsed details below the main action. Sending opens Chisel's prepared record;
-the transaction is still reviewed and sent there.
+For manual review, **Save in Mogwai** is the main action and **Send to Chisel**
+is a separate optional action. Received fields, metadata checks, and TX portal
+JSON remain available below. Sending opens Chisel's prepared record; the
+transaction is still reviewed and sent there.
 
 Mogwai now limits outgoing OP_RETURN text to 80 UTF-8 bytes. Oversized content
 stays visible for editing and cannot open Chisel. Metadata stays separate
@@ -157,8 +180,9 @@ defaults are migrated; custom Chisel hosts are retained.
 
 ## Metadata and TX Portal preview
 
-Fresh YouTube shares bypass this manual review path. For manually pasted or
-restored YouTube drafts, the URL fills OP_RETURN when **Send to Chisel** is selected. The handoff also carries the reviewed
+Fresh YouTube shares remain local and do not automatically request metadata.
+Use **Retry metadata lookup** in Metadata details for a preview. For manually
+pasted or restored YouTube drafts, the URL fills OP_RETURN when **Send to Chisel** is selected. The handoff also carries the reviewed
 Portal summary, media cards and retrieved metadata to Chisel 2.8.14's expanded
 record preview above **SEND**. Before that handoff, the app calls
 `https://rigler.org/fileproxy/youtube-metadata?url=...` with only the normalized

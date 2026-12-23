@@ -20,6 +20,7 @@ jobs:
       - name: Check browser JavaScript
         run: |
           node --check app/core.js
+          node --check app/inbox.js
           node --check app/user-data.js
           node --check app/tool-registry.js
           node --check app/home-launcher.js
@@ -27,6 +28,6 @@ jobs:
           node --check app/sw.js
           node --check app/tools/media-notes/media-notes.js
       - name: Test shares, URL handoff, and offline receiver
-        run: node --test tests/mogwai-share.test.cjs tests/mogwai-user-data.test.cjs tests/mogwai-tool-registry.test.cjs tests/mogwai-home-launcher.test.cjs tests/mogwai-media-notes.test.cjs
+        run: node --test tests/mogwai-share.test.cjs tests/mogwai-user-data.test.cjs tests/mogwai-tool-registry.test.cjs tests/mogwai-home-launcher.test.cjs tests/mogwai-media-notes.test.cjs tests/mogwai-image-factory.test.cjs
       - name: Test local Termux controller (mock SSH)
         run: python3 -m unittest discover -s tests -p test_termux_controller.py

@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Mogwai",
   "short_name": "Mogwai",
-  "description": "Receive shared text and web links, inspect what arrived, and prepare Chisel.",
+  "description": "Keep shared text and links in Mogwai, with optional Daisy storage and Chisel handoff.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

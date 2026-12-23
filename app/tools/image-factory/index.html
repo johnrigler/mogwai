@@ -1,6 +1,127 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Image Factory | Dark Star Z</title><style>
-*{box-sizing:border-box} :root{color-scheme:dark;--bg:#101217;--panel:#1a1e27;--edge:#343b48;--ink:#edf0f6;--muted:#a6afbf;--accent:#86c9f0}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}main{max-width:1060px;margin:auto;padding:16px}h1{font-size:23px;margin:0}h2{font-size:15px;margin:0 0 12px}p{color:var(--muted);margin:5px 0 12px;font-size:13px}header{margin-bottom:14px}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,350px);gap:14px;align-items:start}.panel{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:14px;margin-bottom:12px}.preview{position:sticky;top:8px;z-index:2}canvas{display:block;width:100%;height:auto;background:black;border-radius:4px}.meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:9px 0}.actions{display:flex;gap:8px;flex-wrap:wrap}button,input,select{font:inherit;color:inherit}select{background:#101217;border:1px solid var(--edge);border-radius:6px;padding:8px;min-height:44px;width:100%}button{background:#252d3a;border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:9px 13px;cursor:pointer}button.primary{background:var(--accent);color:#111820;font-weight:700}button:disabled{opacity:.5} .control{margin:0 0 12px}.control label{display:flex;justify-content:space-between;gap:8px;font-size:13px}.control output{color:var(--accent);font-variant-numeric:tabular-nums}input[type=range]{width:100%;height:38px;accent-color:var(--accent);margin:0;touch-action:pan-y}input[type=number]{width:100%;background:#101217;border:1px solid var(--edge);border-radius:6px;padding:8px;min-height:44px}.dims{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dims label{font-size:12px;color:var(--muted)}details summary{cursor:pointer;padding:5px 0 12px}#status{min-height:1.2em} @media(max-width:720px){main{padding:10px}.layout{display:block}.preview{top:0;box-shadow:0 8px 14px #101217bb}.panel{padding:12px}header{margin-bottom:8px}}
-</style></head><body><main><header><a href="../../" style="color:#86c9f0">← Mogwai</a><h1>Image Factory</h1><p>Dark Star Z · procedural line art · v0.2.0</p></header><div class="layout"><section class="panel preview"><canvas id="preview" aria-label="Generated rectangular line artwork"></canvas><div class="meta"><span id="dimensions"></span><span id="physical"></span></div><div class="actions"><button id="save" class="primary">Save PNG</button><button id="play">Play loop</button><button id="random">Randomize</button><button id="reset">Reset</button></div><p id="status" role="status" aria-live="polite"></p></section><div><section class="panel"><h2>Perspective</h2><div id="view"></div><p>Depth changes the relative height of the left and right edges. Tilt and vertical shift move the projected lines. These are 2D perspective effects, not a 3D camera.</p></section><section class="panel"><h2>GIF animation</h2><label for="motion">Animate parameter</label><select id="motion"><option value="depth">Perspective depth</option><option value="tilt">View tilt</option><option value="zoom">Vertical zoom</option><option value="shift">Vertical position</option><option value="orbit">Depth + tilt (orbit effect)</option></select><div class="control"><label for="amplitude">Motion amplitude <output id="ampOut">35</output></label><input id="amplitude" type="range" min="0" max="90" value="35"></div><div class="control"><label for="seconds">Loop duration <output id="secOut">3 s</output></label><input id="seconds" type="range" min="1" max="6" value="3" step="0.5"></div><div class="dims"><label>GIF width (px)<input id="gifWidth" type="number" min="160" max="1200" value="720"></label><label>Frames per second<select id="fps"><option>8</option><option selected>12</option><option>15</option><option>20</option></select></label></div><p>Loops smoothly around the current slider values. The GIF keeps the print canvas aspect ratio, but uses a smaller, independent resolution and 256 colors.</p><div class="actions"><button id="gif" class="primary">Save animated GIF</button></div><p id="gifStatus" role="status" aria-live="polite"></p></section><section class="panel"><h2>Line geometry</h2><div id="geometry"></div></section><section class="panel"><h2>Color</h2><div id="color"></div></section><section class="panel"><h2>Print dimensions</h2><div class="dims"><label>Width (pixels)<input id="width" type="number" min="100" max="6000" step="1" value="2700" inputmode="numeric"></label><label>Height (pixels)<input id="height" type="number" min="100" max="6000" step="1" value="1100" inputmode="numeric"></label></div><div class="actions" style="margin-top:10px"><button id="mug">Mug rectangle</button><button id="square">Square</button></div><p>Physical size shown at 300 PPI. Confirm your printer's template. PNG exports at the exact selected pixel dimensions.</p><div class="actions"><button id="preset">Save settings</button><button id="load">Load settings</button><input id="file" type="file" accept="application/json,.json" hidden></div></section></div></div></main><script>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Image Factory | Dark Star Z</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#101217;--panel:#1a1e27;--edge:#343b48;--ink:#edf0f6;--muted:#a6afbf;--accent:#86c9f0}
+body{margin:0;background:#000;color:var(--ink);font:15px system-ui,sans-serif;overflow:hidden}
+[hidden]{display:none!important}
+main{position:fixed;inset:0;overflow:hidden;padding-bottom:max(env(safe-area-inset-bottom),8px)}
+.stage{position:absolute;inset:0;display:grid;place-items:center;background:#000;overflow:hidden}
+canvas{display:block;background:#000;max-width:100%;max-height:100%}
+.toolbar{position:absolute;top:max(env(safe-area-inset-top),8px);left:max(env(safe-area-inset-left),8px);right:max(env(safe-area-inset-right),8px);display:flex;align-items:center;gap:8px;z-index:10000;pointer-events:none}
+.toolbar>*{pointer-events:auto}
+.home,.toolbar-title,.toolbar button{background:#141922ed;border:1px solid var(--edge);border-radius:9px}
+.home{color:var(--accent);text-decoration:none;display:flex;align-items:center;min-height:44px;padding:8px 10px;font-weight:700}
+.toolbar-title{padding:5px 10px;min-width:0;line-height:1.25}
+.toolbar-title h1{font-size:15px;margin:0;white-space:nowrap}
+.toolbar-title small{color:var(--muted);font-size:11px;white-space:nowrap}
+.toolbar .windows{margin-left:auto;white-space:nowrap}
+.window-menu{position:absolute;z-index:10001;right:max(env(safe-area-inset-right),8px);width:min(300px,calc(100% - 16px));overflow:auto;max-height:calc(100% - 68px);padding:10px;background:#1a1e27ed;border:1px solid var(--edge);border-radius:10px;box-shadow:0 8px 30px #0009}
+.window-menu h2{margin:0 0 8px;font-size:13px;color:var(--muted)}
+.window-choices{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.window-menu .layout-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--edge)}
+.window-menu button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent);background:#243648}
+.panel{position:absolute;display:flex;flex-direction:column;width:min(318px,calc(100% - 16px));max-height:min(560px,calc(100% - 74px));overflow:hidden;background:var(--panel);border:1px solid var(--edge);border-radius:12px;box-shadow:0 8px 32px #0009;color:var(--ink)}
+.panel[data-collapsed="true"]{max-height:none}
+.window-head{display:flex;align-items:center;gap:4px;padding:4px;border-bottom:1px solid var(--edge);background:#242b37;user-select:none}
+.window-head h2{flex:1;min-width:0;margin:0;font-size:14px}
+.window-head .window-drag{width:100%;text-align:left;border:0;background:transparent;color:var(--ink);cursor:grab;touch-action:none;padding-left:8px;font-weight:700}
+.window-head .window-drag:active{cursor:grabbing}
+.window-head .window-drag::before{content:"⠿";margin-right:6px;color:var(--muted);font-size:16px}
+.window-head .window-icon{min-width:44px;padding:5px;line-height:1;font-size:19px}
+.panel[data-collapsed="true"] .window-head{border-bottom:0}
+.panel-body{overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:12px;min-height:0}
+p{color:var(--muted);margin:5px 0 12px;font-size:13px}
+.meta{display:flex;gap:5px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:0 0 10px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit}
+select{background:#101217;border:1px solid var(--edge);border-radius:6px;padding:8px;min-height:44px;width:100%}
+button{background:#252d3a;border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:9px 11px;cursor:pointer}
+button.primary{background:var(--accent);color:#111820;font-weight:700}
+button:disabled{opacity:.5}
+button:focus-visible,.home:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.control{margin:0 0 8px}
+.control label{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.control output{color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:36px;accent-color:var(--accent);margin:0;touch-action:pan-y}
+input[type=number]{width:100%;background:#101217;border:1px solid var(--edge);border-radius:6px;padding:8px;min-height:44px}
+.dims{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dims label{font-size:12px;color:var(--muted)}
+#status{min-height:1.2em;margin-bottom:0}
+#gifStatus{margin-bottom:0}
+@media(max-width:460px){.toolbar{gap:5px}.toolbar-title{padding:5px 7px}.toolbar-title small{display:none}.toolbar-title h1{font-size:14px}.home{padding:8px}.toolbar .windows{padding:8px}.panel{width:min(310px,calc(100% - 16px))}}
+@media(max-width:320px){.toolbar-title h1{font-size:12px}.home,.toolbar .windows{font-size:13px;padding:8px 6px}}
+@media(max-height:480px){.toolbar-title small{display:none}.panel-body{padding:10px}}
+</style></head><body>
+<main id="factory">
+  <section id="stage" class="stage" aria-label="Full-screen artwork preview"><canvas id="preview" aria-label="Generated rectangular line artwork"></canvas></section>
+  <header id="toolbar" class="toolbar">
+    <a class="home" href="../../" aria-label="Back to Mogwai">← Mogwai</a>
+    <div class="toolbar-title"><h1>Image Factory</h1><small>Dark Star Z · procedural line art</small></div>
+    <button id="windows" class="windows" aria-controls="windowMenu" aria-expanded="false">Windows</button>
+  </header>
+  <aside id="windowMenu" class="window-menu" aria-label="Image Factory windows" hidden>
+    <h2>Open or close a window</h2>
+    <div class="window-choices">
+      <button type="button" data-window="actions" aria-controls="actions" aria-pressed="false">Actions</button>
+      <button type="button" data-window="perspective" aria-controls="perspective" aria-pressed="false">Perspective</button>
+      <button type="button" data-window="animation" aria-controls="animation" aria-pressed="false">Animation</button>
+      <button type="button" data-window="geometry-window" aria-controls="geometry-window" aria-pressed="false">Geometry</button>
+      <button type="button" data-window="color-window" aria-controls="color-window" aria-pressed="false">Color</button>
+      <button type="button" data-window="print" aria-controls="print" aria-pressed="false">Print size</button>
+    </div>
+    <div class="layout-actions"><button id="hideWindows" type="button">Hide all</button><button id="resetWindows" type="button">Reset positions</button></div>
+    <p>Drag a title bar to move a window. Use − to collapse and × to dismiss. Reopen it here.</p>
+  </aside>
+  <section id="actions" class="panel" aria-labelledby="actions-title" hidden>
+    <header class="window-head">
+      <h2 id="actions-title"><button type="button" class="window-drag" title="Drag or use arrow keys to move" aria-label="Move Actions and export window with drag or arrow keys">Actions and export</button></h2>
+      <button type="button" class="window-icon window-collapse" aria-label="Collapse Actions and export" aria-controls="actions-body" aria-expanded="true">−</button>
+      <button type="button" class="window-icon window-close" aria-label="Close Actions and export">×</button>
+    </header>
+    <div class="panel-body" id="actions-body"><div class="meta"><span id="dimensions"></span><span id="physical"></span></div><div class="actions"><button id="save" class="primary">Save PNG</button><button id="play">Play loop</button><button id="random">Randomize</button><button id="reset">Reset</button></div><p id="status" role="status" aria-live="polite"></p></div>
+  </section>
+  <section id="perspective" class="panel" aria-labelledby="perspective-title" hidden>
+    <header class="window-head">
+      <h2 id="perspective-title"><button type="button" class="window-drag" title="Drag or use arrow keys to move" aria-label="Move Perspective window with drag or arrow keys">Perspective</button></h2>
+      <button type="button" class="window-icon window-collapse" aria-label="Collapse Perspective" aria-controls="perspective-body" aria-expanded="true">−</button>
+      <button type="button" class="window-icon window-close" aria-label="Close Perspective">×</button>
+    </header>
+    <div class="panel-body" id="perspective-body"><div id="view"></div><p>Depth changes the relative height of the left and right edges. Tilt and vertical shift move the projected lines. These are 2D perspective effects, not a 3D camera.</p></div>
+  </section>
+  <section id="animation" class="panel" aria-labelledby="animation-title" hidden>
+    <header class="window-head">
+      <h2 id="animation-title"><button type="button" class="window-drag" title="Drag or use arrow keys to move" aria-label="Move GIF animation window with drag or arrow keys">GIF animation</button></h2>
+      <button type="button" class="window-icon window-collapse" aria-label="Collapse GIF animation" aria-controls="animation-body" aria-expanded="true">−</button>
+      <button type="button" class="window-icon window-close" aria-label="Close GIF animation">×</button>
+    </header>
+    <div class="panel-body" id="animation-body"><label for="motion">Animate parameter</label><select id="motion"><option value="depth">Perspective depth</option><option value="tilt">View tilt</option><option value="zoom">Vertical zoom</option><option value="shift">Vertical position</option><option value="orbit">Depth + tilt (orbit effect)</option></select><div class="control"><label for="amplitude">Motion amplitude <output id="ampOut">35</output></label><input id="amplitude" type="range" min="0" max="90" value="35"></div><div class="control"><label for="seconds">Loop duration <output id="secOut">3 s</output></label><input id="seconds" type="range" min="1" max="6" value="3" step="0.5"></div><div class="dims"><label>GIF width (px)<input id="gifWidth" type="number" min="160" max="1200" value="720"></label><label>Frames per second<select id="fps"><option>8</option><option selected>12</option><option>15</option><option>20</option></select></label></div><p>Loops smoothly around the current slider values. The GIF keeps the print canvas aspect ratio, but uses a smaller, independent resolution and 256 colors.</p><div class="actions"><button id="gif" class="primary">Save animated GIF</button></div><p id="gifStatus" role="status" aria-live="polite"></p></div>
+  </section>
+  <section id="geometry-window" class="panel" aria-labelledby="geometry-window-title" hidden>
+    <header class="window-head">
+      <h2 id="geometry-window-title"><button type="button" class="window-drag" title="Drag or use arrow keys to move" aria-label="Move Line geometry window with drag or arrow keys">Line geometry</button></h2>
+      <button type="button" class="window-icon window-collapse" aria-label="Collapse Line geometry" aria-controls="geometry-window-body" aria-expanded="true">−</button>
+      <button type="button" class="window-icon window-close" aria-label="Close Line geometry">×</button>
+    </header>
+    <div class="panel-body" id="geometry-window-body"><div id="geometry"></div></div>
+  </section>
+  <section id="color-window" class="panel" aria-labelledby="color-window-title" hidden>
+    <header class="window-head">
+      <h2 id="color-window-title"><button type="button" class="window-drag" title="Drag or use arrow keys to move" aria-label="Move Color window with drag or arrow keys">Color</button></h2>
+      <button type="button" class="window-icon window-collapse" aria-label="Collapse Color" aria-controls="color-window-body" aria-expanded="true">−</button>
+      <button type="button" class="window-icon window-close" aria-label="Close Color">×</button>
+    </header>
+    <div class="panel-body" id="color-window-body"><div id="color"></div></div>
+  </section>
+  <section id="print" class="panel" aria-labelledby="print-title" hidden>
+    <header class="window-head">
+      <h2 id="print-title"><button type="button" class="window-drag" title="Drag or use arrow keys to move" aria-label="Move Print dimensions window with drag or arrow keys">Print dimensions</button></h2>
+      <button type="button" class="window-icon window-collapse" aria-label="Collapse Print dimensions" aria-controls="print-body" aria-expanded="true">−</button>
+      <button type="button" class="window-icon window-close" aria-label="Close Print dimensions">×</button>
+    </header>
+    <div class="panel-body" id="print-body"><div class="dims"><label>Width (pixels)<input id="width" type="number" min="100" max="6000" step="1" value="2700" inputmode="numeric"></label><label>Height (pixels)<input id="height" type="number" min="100" max="6000" step="1" value="1100" inputmode="numeric"></label></div><div class="actions" style="margin-top:10px"><button id="mug">Mug rectangle</button><button id="square">Square</button></div><p>Physical size shown at 300 PPI. Confirm your printer's template. PNG exports at the exact selected pixel dimensions.</p><div class="actions"><button id="preset">Save settings</button><button id="load">Load settings</button><input id="file" type="file" accept="application/json,.json" hidden></div></div>
+  </section>
+</main><script>
 'use strict';
 // Dark Star Z: original recurrence from Chisel tools/m64Artifact/examples/darkstar-core.js.
 // Canvas projection is new: logical coordinates stay fixed when output size changes.
@@ -13,7 +134,7 @@ function mod(n,m){return((n%m)+m)%m}
 function size(){const w=Number($('width').value),h=Number($('height').value);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>6000||h>6000||w*h>16000000)throw Error('Use 100–6000 pixels per side and at most 16 million pixels.');return [w,h]}
 function draw(c,w,h,p=baseParams()){c.width=w;c.height=h;const ctx=c.getContext('2d',{alpha:false});ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.lineWidth=p.weight*h/900;ctx.lineCap='butt';let yl=p.yLeft,yr=p.yRight,dyl=p.dyLeft,dyr=p.dyRight,rr=p.r,gg=p.g,bb=p.b,drr=p.dr,dgg=p.dg,dbb=p.db;const depth=p.depth/100,zoom=p.zoom/100,tilt=p.tilt/100,shift=p.shift/100;function project(y,edge){return h*(0.5+(mod(y,900)/900-0.5)*(1+edge*depth)*zoom+edge*tilt/2+shift/2)}for(let i=0;i<p.lines;i++){ctx.strokeStyle=`rgb(${mod(rr,256)},${mod(gg,256)},${mod(bb,256)})`;ctx.beginPath();ctx.moveTo(0,project(yl,-1));ctx.lineTo(w,project(yr,1));ctx.stroke();yl+=dyl;yr+=dyr;rr=mod(rr+drr,256);gg=mod(gg+dgg,256);bb=mod(bb+dbb,256);if(p.slopeEvery>0&&(i+1)%p.slopeEvery===0){dyl+=p.ddyLeft;dyr+=p.ddyRight}if(p.colorEvery>0&&(i+1)%p.colorEvery===0){drr+=p.ddr;dgg+=p.ddg;dbb+=p.ddb}}}
 function baseParams(){return p}
-function schedule(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;try{const [w,h]=size(),scale=Math.min(1,900/w,650/h);draw($('preview'),Math.round(w*scale),Math.round(h*scale),playing?motionParams(p,(performance.now()-started)/1000/Number($('seconds').value)):p);$('dimensions').textContent=`${w} × ${h} px`; $('physical').textContent=`${(w/300).toFixed(2)} × ${(h/300).toFixed(2)} in @ 300 PPI`;$('status').textContent='';$('save').disabled=false}catch(e){$('status').textContent=e.message;$('save').disabled=true}})}
+function schedule(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;try{const [w,h]=size(),stage=$('stage'),fit=Math.min(stage.clientWidth/w,stage.clientHeight/h),dpr=Math.min(2,window.devicePixelRatio||1),scale=Math.min(1,fit*dpr,1920/w,1600/h);const preview=$('preview');preview.style.width=Math.max(1,w*fit)+'px';preview.style.height=Math.max(1,h*fit)+'px';draw(preview,Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),playing?motionParams(p,(performance.now()-started)/1000/Number($('seconds').value)):p);$('dimensions').textContent=`${w} × ${h} px`; $('physical').textContent=`${(w/300).toFixed(2)} × ${(h/300).toFixed(2)} in @ 300 PPI`;$('status').textContent='';$('save').disabled=false}catch(e){$('status').textContent=e.message;$('save').disabled=true}})}
 function dims(w,h){$('width').value=w;$('height').value=h;schedule()}
 function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),15000)}
 $('save').onclick=async()=>{const b=$('save');b.disabled=true;try{const [w,h]=size(),c=document.createElement('canvas');draw(c,w,h,playing?motionParams(p,(performance.now()-started)/1000/Number($('seconds').value)):p);let blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error('PNG export failed');download(blob,`dark-star-${w}x${h}.png`);$('status').textContent='PNG exported at full resolution.'}catch(e){$('status').textContent=e.message}finally{b.disabled=false}};
@@ -41,5 +162,103 @@ function gifEncoder(w,h,delay){const parts=[];function put(...x){parts.push(Uint
  return {frame(rgba,frameDelay=delay){put(0x21,0xf9,4,4);word(frameDelay);put(0,0,0x2c);word(0);word(0);word(w);word(h);put(0,8);const ix=new Uint8Array(w*h);for(let i=0,j=0;i<ix.length;i++,j+=4){ix[i]=(rgba[j]&224)|((rgba[j+1]&224)>>3)|(rgba[j+2]>>6)}const data=gifLzw(ix);for(let i=0;i<data.length;i+=255){const block=data.subarray(i,i+255);put(block.length);parts.push(block)}put(0)},finish(){put(0x3b);return new Blob(parts,{type:'image/gif'})}};
 }
 $('gif').onclick=async()=>{if(exporting)return;exporting=true;const b=$('gif'),st=$('gifStatus');b.disabled=true;try{const [pw,ph]=size(),w=Number($('gifWidth').value),h=Math.max(1,Math.round(w*ph/pw)),fps=Number($('fps').value),secs=Number($('seconds').value),frames=Math.round(fps*secs);if(!Number.isInteger(w)||w<160||w>1200||h>1200||w*h*frames>40000000)throw Error('GIF too large. Reduce width, duration or frame rate (40 million total pixels max; 1200 px per side).');const base={...p},mode=$('motion').value,amp=Number($('amplitude').value),c=document.createElement('canvas'),enc=gifEncoder(w,h,Math.round(100/fps));for(let i=0;i<frames;i++){st.textContent=`Encoding frame ${i+1} / ${frames}…`;await new Promise(resolve=>setTimeout(resolve,0));draw(c,w,h,motionParams(base,i/frames,mode,amp));const rgba=c.getContext('2d').getImageData(0,0,w,h).data;enc.frame(rgba,Math.round((i+1)*100/fps)-Math.round(i*100/fps))}const blob=enc.finish();download(blob,`dark-star-loop-${w}x${h}.gif`);st.textContent=`Exported ${frames} frames · ${w} × ${h} · ${(blob.size/1048576).toFixed(2)} MB · infinite loop.`}catch(e){st.textContent=e.message}finally{exporting=false;b.disabled=false}};
+
+// Modeless control windows: one artwork stage, independently movable tools.
+const factory=$('factory'),toolbar=$('toolbar'),windowMenu=$('windowMenu');
+const windows=[...factory.querySelectorAll('.panel')],launchers=[...windowMenu.querySelectorAll('[data-window]')],positions=new Map();
+let windowZ=1,drag=null;
+function bounds(){
+ const root=factory.getBoundingClientRect(),bar=toolbar.getBoundingClientRect(),top=Math.max(8,bar.bottom-root.top+6),
+       left=Math.max(8,bar.left-root.left),right=Math.min(root.width-8,bar.left+bar.width-root.left),
+       bottomInset=Math.max(8,parseFloat(window.getComputedStyle?.(factory)?.paddingBottom)||8);
+ return {width:root.width,height:root.height,top,left,right,bottom:Math.max(top,root.height-bottomInset)};
+}
+function fitWindow(panel){
+ const b=bounds(),mobile=b.width<600&&b.height>b.width;
+ const limit=Math.max(68,Math.min(b.bottom-b.top,mobile?b.height*.55:560));
+ panel.style.maxWidth=Math.max(180,b.right-b.left)+'px';
+ panel.style.maxHeight=panel.dataset.collapsed==='true'?'none':limit+'px';
+}
+function moveWindow(panel,x,y){
+ if(panel.hidden)return;
+ fitWindow(panel);
+ const b=bounds(),w=panel.offsetWidth,h=panel.offsetHeight,
+       minX=b.left,maxX=Math.max(minX,b.right-w),maxY=Math.max(b.top,b.bottom-h);
+ const point={x:Math.max(minX,Math.min(maxX,x)),y:Math.max(b.top,Math.min(maxY,y))};
+ panel.style.left=point.x+'px';panel.style.top=point.y+'px';positions.set(panel,point);
+}
+function placeWindow(panel,reset=false){
+ if(panel.hidden)return;
+ fitWindow(panel);
+ const b=bounds(),index=windows.indexOf(panel),mobile=b.width<600;
+ const point=reset?null:positions.get(panel);
+ if(point)return moveWindow(panel,point.x,point.y);
+ const offset=(index%3)*15,x=index===0?b.left:Math.max(b.left,b.right-panel.offsetWidth-offset);
+ const y=mobile||index===0?b.bottom-panel.offsetHeight-offset:b.top+offset;
+ moveWindow(panel,x,y);
+}
+function raiseWindow(panel){panel.style.zIndex=String(++windowZ);if(windowZ>9000){const order=[...windows].sort((a,b)=>Number(a.style.zIndex)-Number(b.style.zIndex));windowZ=1;for(const w of order)w.style.zIndex=String(++windowZ)}}
+function markLaunch(panel,open){const button=launchers.find(b=>b.dataset.window===panel.id);if(button)button.setAttribute('aria-pressed',String(open))}
+function openWindow(panel){
+ panel.hidden=false;markLaunch(panel,true);placeWindow(panel);raiseWindow(panel);
+ panel.querySelector('.window-drag').focus({preventScroll:true});
+}
+function closeWindow(panel,focus=true){
+ if(drag?.panel===panel)endDrag(drag.pointerId);
+ panel.hidden=true;markLaunch(panel,false);
+ if(focus){const launcher=launchers.find(b=>b.dataset.window===panel.id);(windowMenu.hidden?$('windows'):launcher)?.focus({preventScroll:true})}
+}
+function toggleMenu(open){
+ windowMenu.hidden=!open;$('windows').setAttribute('aria-expanded',String(open));
+ if(open){const b=bounds();windowMenu.style.top=b.top+'px';windowMenu.style.maxHeight=Math.max(44,b.bottom-b.top)+'px'}
+}
+$('windows').onclick=()=>toggleMenu(windowMenu.hidden);
+for(const launcher of launchers)launcher.onclick=()=>{
+ const panel=$(launcher.dataset.window);
+ if(panel.hidden){toggleMenu(false);openWindow(panel)}else closeWindow(panel);
+};
+$('hideWindows').onclick=()=>{windows.forEach(w=>closeWindow(w,false));toggleMenu(false);$('windows').focus()};
+$('resetWindows').onclick=()=>{positions.clear();windows.forEach(w=>placeWindow(w,true));toggleMenu(false);$('windows').focus()};
+document.addEventListener('pointerdown',e=>{if(!windowMenu.hidden&&!windowMenu.contains(e.target)&&!$('windows').contains(e.target))toggleMenu(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!windowMenu.hidden){toggleMenu(false);$('windows').focus()}});
+function endDrag(pointerId){
+ if(!drag||drag.pointerId!==pointerId)return;
+ const handle=drag.handle;drag=null;
+ if(handle.hasPointerCapture(pointerId))handle.releasePointerCapture(pointerId);
+}
+for(const panel of windows){
+ const handle=panel.querySelector('.window-drag'),collapse=panel.querySelector('.window-collapse'),body=panel.querySelector('.panel-body');
+ panel.addEventListener('pointerdown',()=>raiseWindow(panel));
+ panel.addEventListener('focusin',()=>raiseWindow(panel));
+ panel.querySelector('.window-close').onclick=()=>closeWindow(panel);
+ collapse.onclick=()=>{
+   const collapsed=panel.dataset.collapsed==='true';
+   panel.dataset.collapsed=String(!collapsed);body.hidden=!collapsed;
+   collapse.setAttribute('aria-expanded',String(collapsed));
+   collapse.setAttribute('aria-label',(collapsed?'Collapse ':'Expand ')+handle.textContent);
+   collapse.textContent=collapsed?'−':'+';
+   placeWindow(panel);
+ };
+ handle.addEventListener('pointerdown',e=>{
+   if(!e.isPrimary||e.button!==0||drag)return;
+   const point=positions.get(panel)||{x:panel.offsetLeft,y:panel.offsetTop};
+   drag={panel,handle,pointerId:e.pointerId,dx:e.clientX-point.x,dy:e.clientY-point.y};
+   handle.setPointerCapture(e.pointerId);
+ });
+ handle.addEventListener('pointermove',e=>{
+   if(drag?.handle!==handle||drag.pointerId!==e.pointerId)return;
+   moveWindow(panel,e.clientX-drag.dx,e.clientY-drag.dy);
+ });
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(event,e=>endDrag(e.pointerId));
+ handle.addEventListener('keydown',e=>{
+   const delta={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]}[e.key];if(!delta)return;
+   e.preventDefault();const point=positions.get(panel)||{x:panel.offsetLeft,y:panel.offsetTop};
+   moveWindow(panel,point.x+delta[0],point.y+delta[1]);
+ });
+}
+function resizeFactory(){for(const panel of windows)placeWindow(panel);if(!windowMenu.hidden)toggleMenu(true);schedule()}
+window.addEventListener('resize',resizeFactory);
+window.visualViewport?.addEventListener('resize',resizeFactory);
+
 schedule();
 </script></body></html>

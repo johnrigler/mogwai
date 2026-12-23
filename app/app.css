@@ -29,3 +29,5 @@ main{padding-top:24px}.send-panel h1{font-size:26px;line-height:1.2;letter-spaci
 .lantern-game-thumb[data-game="zork3"] b { background:linear-gradient(145deg,#33495b,#182023); color:#b4def3; }
 .lantern-game-thumb.unavailable { opacity:.5; }
 .lantern-game-thumb small { font:11px/1.2 system-ui,sans-serif; overflow-wrap:anywhere; }
+
+#inbox-select{width:100%;min-width:0;background:#10181f;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:10px;font:14px system-ui}#daisy-write-panel{margin-top:16px}#daisy-write-panel button{margin-top:8px}
