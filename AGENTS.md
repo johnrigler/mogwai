@@ -122,3 +122,13 @@ extensions, loaded only when needed. Loading a driver never grants spending
 or publication authorization. FileProxy is independent storage and transport;
 Daisy is private/internal unless explicitly reviewed for public release.
 These driver changes are a development direction, not implemented behavior.
+
+## Owner-controlled root tool
+
+Follow [Mogwai: owner-controlled root tool](docs/ROOT-TOOL.md) for native
+capability boundaries, dynamic vanilla JavaScript plugins, content-addressed
+artifact provenance, agent communication, and the single Mogwai update path.
+The native shell supplies device interfaces; plugins request scoped access.
+Do not interpret "root tool" as unrestricted OS privileges or expose a
+privileged interface to arbitrary remote scripts. This is a roadmap, not
+an assertion that the capability broker or plugin catalog is implemented.
