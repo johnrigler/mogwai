@@ -16,10 +16,9 @@ not to run it afterward. Do not disable device security to install it.
 
 The GitHub Actions workflow **Mogwai native SSH pilot** builds a debug APK,
 runs unit tests and uploads the signed-for-debug artifact, checksum and
-source revision. Download from the matching successful workflow run, not
-an unrelated build. This is a disposable debug package with its own test
+source revision. Download the individual [APK from Mogwai](https://johnrigler.github.io/mogwai/app/android/Mogwai-SSH-Pilot.apk) or from its versioned GitHub prerelease. The Pages deployment copies the verified release assets, not a ZIP. The 0.1.0 release promotes the exact APK from the successful run 51268140428; the installed pilot can keep its existing enrollment. Release assets are not overwritten: bump native versionCode and versionName for changes to the native app. This is a disposable debug package with its own test
 application ID and ephemeral build signing key, not production distribution.
-It may require uninstalling before a future debug build. No release signing
+A subsequent debug build may have a different signing certificate. Keep the working installation until a persistent test or release signing identity is established; uninstalling erases the pilot key and requires new server enrollment. No release signing
 key, store registration or permanent Mogwai application ID is established.
 
 For a local Android SDK 35 installation with JDK 17 and Gradle 8.9:
