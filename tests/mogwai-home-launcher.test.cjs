@@ -27,3 +27,17 @@ test("launcher omits its own home aliases, not independent Mogwai tools or other
   const document={createElement:()=>({content:{querySelector:()=>({querySelectorAll:()=>candidates})}})};
   assert.deepEqual(links("", "https://johnrigler.github.io/", document, here).map(row=>row.name), ["Recorder","Chisel"]);
 });
+
+test("Orthoverse is a permanent Home tile with local public identity and a clean external launch URL", () => {
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app/index.html"), "utf8");
+  const home = html.match(/<section class="panel launcher" aria-labelledby="home-heading">([\s\S]*?)<\/section>/)[1];
+  // The custom home loader replaces only #home-projects; the game tile is independent of it.
+  assert.match(home, /<div class="tool-grid" id="home-projects"><\/div>[\s\S]*id="orthoverse-tile"/);
+  const tile = home.match(/<div id="orthoverse-tile"[^>]*>[\s\S]*?<\/div>/)[0];
+  assert.match(tile, /data-chisel-client-identity/);
+  assert.match(tile, /data-identity-display/);
+  const link = tile.match(/<a href="([^"]+)" target="_blank" rel="noopener noreferrer"[^>]*>/)[1];
+  assert.equal(link, "https://orthoverse.land/play/");
+  assert.match(tile, /own wallet authorization/);
+  assert.doesNotMatch(tile, /<iframe\b|<script\b|\bonclick=/i);
+});

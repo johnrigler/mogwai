@@ -62,6 +62,23 @@ Mogwai checks the selected profile's Lantern `/health` and FileProxy
 appears only after a valid Lantern response. A reachable API does not prove
 that game files or Frotz are installed.
 
+The Home launcher also includes **Orthoverse**, a link to the official
+<https://orthoverse.land/play/> game in a new top-level browser tab. The
+tile shows Mogwai's current verified public Chisel identity, using the same
+origin-bound session as the Identity panel. Nothing about that identity is
+sent in the launch URL: Orthoverse has its own origin, its own account/wallet
+approval, and its own Ethereum land checks. Open in a browser that supports
+your wallet (for example MetaMask), select the corresponding account if you
+want to use the same identity, and authorize only the game's own request.
+Account/password and guest play are also separate options offered by the
+game. Opening the tile does not connect a wallet, sign or spend.
+On 24 December 2026 the official play endpoint returned HTTP 200 with
+`X-Frame-Options: DENY`, so this launcher uses top-level navigation rather
+than framing it. Embedded wallet support and third-party single sign-on are
+not implemented. The game's 2022 public [architecture description](https://kf106.medium.com/decentralized-identity-and-access-management-with-ethereum-4dffbc752283)
+described signed login challenges; this launcher does not assume that API
+is unchanged.
+
 Mogwai targets stores up to 30 named profiles locally, each with independent
 optional FileProxy and Lantern base URLs. The default is Rigler.org. To add
 localhost, enter a different profile name, e.g. Local Termux, and use
