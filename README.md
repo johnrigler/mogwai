@@ -1,5 +1,7 @@
 # Mogwai
 
+**[Content Guard](https://johnrigler.github.io/chisel/content-guard.html)** is Chisel’s shared ledger-safety policy. Mogwai delegates ledger retrieval to Chisel, which uses the Google Safe Browsing hash-prefix lookup model with local exact-hash verification. This is Chisel’s own policy, not a Google-operated list; general-purpose Mogwai shares remain separate.
+
 [Mogwai Dispatch](docs/DISPATCH.md) is the planned reusable execution layer for multi-repository solutions. Chisel is the first working prototype; the generic Mogwai runtime is not yet deployed.
 
 [BSV history scanner](docs/BSV-HISTORY-SCANNER.md) runs as a bounded Python
