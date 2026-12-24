@@ -384,7 +384,7 @@ function preview(localOnly = false) {
     const draft=$("shared-url").value;
     const description = MogwaiShare.explicitChisel({text:draft},$("chisel-url").value) ||
       (currentReceipt && draft===activeInboxDraft ? MogwaiShare.explicitChisel(currentReceipt,$("chisel-url").value) : null) ||
-      MogwaiShare.describe({text:draft});
+      (currentReceipt && draft===activeInboxDraft ? MogwaiShare.describe(currentReceipt) : MogwaiShare.describe({text:draft}));
     if (!description.content) throw new Error("Share or paste text or an HTTP(S) link.");
     const bytes = description.kind==="chisel-link" ? null : MogwaiShare.opReturnBytes(description.content);
     if(bytes!==null) MogwaiShare.chiselURL($("chisel-url").value, description.content);
@@ -565,10 +565,10 @@ function dispatchDefaultShare(description) {
   }
 }
 function receiveFromLocation() {
-  const fragment = new URLSearchParams(location.hash.slice(1));
-  const query = new URLSearchParams(location.search);
-  const hasShare = fragment.has("share") || ["title", "text", "url"].some(key => query.has(key));
-  let incoming = null, received = null, saved = null;
+  const payload = MogwaiShare.locationShare(location.search, location.hash);
+  const fragment = new URLSearchParams(payload?.hashConsumed ? "" : location.hash.slice(1));
+  const hasShare = payload !== null;
+  let incoming = null, received = null, saved = null, completeReceipt = true;
   if (hasShare || fragment.has("share-error") || fragment.has("draft")) {
     $("mogwai-main").prepend($("share-panel"));
   }
@@ -576,7 +576,7 @@ function receiveFromLocation() {
     // A new receipt must not inherit a previous link from this browser session.
     $("shared-url").value = "";
     try { sessionStorage.removeItem(LAST); } catch {}
-    const raw = fragment.has("share") ? fragment.get("share") : JSON.stringify(Object.fromEntries(["title", "text", "url"].filter(key => query.has(key)).map(key => [key, query.get(key)])));
+    const raw = payload.raw;
     try {
       if (new TextEncoder().encode(raw).byteLength > 70000) throw new Error("Shared data exceeds the 70,000-byte receiver limit. Only a preview is shown.");
       incoming = JSON.parse(raw);
@@ -592,11 +592,13 @@ function receiveFromLocation() {
         if(activeInboxItem)inboxSelection=activeInboxItem.id;
       }
     } catch (error) {
-      const fields={unparsed: raw.slice(0,2500),preview_truncated:raw.length>2500};
+      const bounded = new TextEncoder().encode(raw).byteLength <= 70000;
+      completeReceipt = bounded;
+      const fields={unparsed: bounded ? raw : raw.slice(0,2500),preview_truncated:!bounded};
       receipt(fields,null,error.message,!fragment.has("review"));
       currentReceipt=fields;activeInboxDraft="";
-      if(!fragment.has("review"))retainShare(fields);
-      status(error.message, true);
+      if(!fragment.has("review")) saved=retainShare(fields);
+      status(error.message + (bounded ? "" : " The original remains in the address bar; copy it before leaving."), true);
     }
   }
   if (fragment.has("share-error")) {
@@ -606,7 +608,10 @@ function receiveFromLocation() {
     status(error, true);
   }
   if (fragment.has("draft")) $("shared-url").value = fragment.get("draft");
-  if (hasShare || fragment.has("share-error") || fragment.has("draft") || fragment.has("review")) history.replaceState(null, "", location.pathname);
+  // Do not scrub an unsaved incoming URL on a full/blocked inbox: retain
+  // the original location as a recovery copy. Normal successful shares are
+  // scrubbed to avoid duplicate intake on refresh or Back.
+  if ((!hasShare || (saved && completeReceipt) || fragment.has("review")) && (hasShare || fragment.has("share-error") || fragment.has("draft") || fragment.has("review"))) history.replaceState(null, "", location.pathname);
   if (hasShare && saved && received && !fragment.has("review") && !fragment.has("draft") &&
       !fragment.has("share-error") && dispatchDefaultShare(received)) return;
   preview(hasShare && !fragment.has("review"));

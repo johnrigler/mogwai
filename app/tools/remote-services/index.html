@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Mogwai · Remote Services</title>
+<link rel="stylesheet" href="../../app.css">
+<script defer src="../../../tools/recast/storage.js"></script>
+<script defer src="../../inbox.js"></script>
+<script defer src="remote-services.js"></script>
+</head>
+<body>
+<header><div class="brand"><img src="../../icon.svg" width="36" height="36" alt=""><span>Mogwai</span></div><a href="../../">← Mogwai Home</a></header>
+<main>
+<section class="panel">
+<h1>Remote Services</h1>
+<label for="mode">Connection mode</label>
+<select id="mode"><option value="remote">Remote · browser only</option><option value="local">Local · Termux</option></select>
+<p class="hint">Choose one mode. Remote never calls the local controller or opens a raw SSH connection from your browser.</p>
+</section>
+<section id="remote-panel" class="panel">
+<h2>Rigler.org remote bridge</h2>
+<p class="hint">HTTPS to the existing authenticated FileProxy service. Run a fixed hostname diagnostic through the server-side SSH bridge when configured, or queue a saved share for your private Daisy inbox. No native app, Termux, localhost, SSH password, or SSH key upload is needed. The result identifies whether SSH was used or only a fixed HTTPS host diagnostic. This bridge does not expose an interactive SSH shell or email mailbox.</p>
+<label for="token">Dedicated Mogwai share token</label><input id="token" type="password" autocomplete="off">
+<label class="remember-toggle"><input id="remember" type="checkbox"> Remember the dedicated token on this trusted device after a successful private queue write</label>
+<button id="forget" type="button">Forget saved token</button><p id="credential-status" class="hint" role="status"></p>
+<div class="actions"><button id="hostname" type="button">Run hostname</button></div>
+<pre id="hostname-result" aria-live="polite"></pre>
+<h2>Remote inbox submission</h2>
+<p class="hint">Share from Bada or another app into Mogwai, then select the saved original fields here. Nothing is submitted until you tap Queue selected share.</p>
+<div class="actions"><a href="../../#inbox-panel">Open Mogwai inbox</a><button id="reload" type="button">Refresh shares</button></div>
+<label for="receipt">Saved share</label><select id="receipt"></select>
+<pre id="receipt-preview"></pre>
+<button id="queue" type="button" disabled>Queue selected share</button>
+<p id="queue-result" class="hint" role="status"></p>
+</section>
+<section id="local-panel" class="panel" hidden>
+<h2>Local Termux controller</h2>
+<p class="hint">The existing local SSH setup remains unchanged. These links require the local controller to be running. Remote mode does not use them.</p>
+<div class="actions"><a href="http://127.0.0.1:1132/" rel="noreferrer">Open local controller</a><a href="http://127.0.0.1:1132/ssh" rel="noreferrer">Local SSH hostname test</a><a href="http://127.0.0.1:1132/rigler-inbox" rel="noreferrer">Local mail inbox</a></div>
+</section>
+</main>
+<footer>Remote service: <a href="https://rigler.org/fileproxy/" rel="noreferrer">rigler.org FileProxy</a></footer>
+</body>
+</html>

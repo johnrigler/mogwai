@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="qr-scan.css?v=0.4.209">
 </head>
 <body>
-<header><div class="brand"><img src="icon.svg?mark=mo-gwai-v1" width="36" height="36" alt=""><span>Mogwai<small>Share receiver · 0.4.209</small></span></div><div class="header-actions"><button type="button" data-mogwai-qr>Scan code</button><a href="./">Mogwai homepage</a><button id="install" type="button">Install Mogwai</button><button id="update-app" type="button">Update app</button><details id="tools"><summary>☰ Tools</summary><div class="tools-menu"><label class="console-toggle"><input id="console-enabled" type="checkbox"> Share console</label><p class="hint">Dump incoming share fields and keep the last 20 receipts.</p></div></details></div></header>
+<header><div class="brand"><img src="icon.svg?mark=mo-gwai-v1" width="36" height="36" alt=""><span>Mogwai<small>Share receiver · 0.4.209</small></span></div><div class="header-actions"><button type="button" data-mogwai-qr>Scan code</button><a href="./">Mogwai homepage</a><button id="install" type="button">Install Mogwai</button><button id="update-app" type="button">Update app</button><details id="tools"><summary>☰ Tools</summary><div class="tools-menu"><a href="./tools/remote-services/">Remote Services</a><label class="console-toggle"><input id="console-enabled" type="checkbox"> Share console</label><p class="hint">Dump incoming share fields and keep the last 20 receipts.</p></div></details></div></header>
 <main id="mogwai-main">
   <section class="panel" data-chisel-client-identity aria-label="Shared Chisel identity">
     <h2>Identity</h2><p data-identity-display role="status">Checking shared identity…</p>
@@ -63,6 +63,7 @@
       <a id="chisel-home" class="tool-tile" data-banner-theme="ledger" href="https://johnrigler.github.io/chisel/"><strong>Chisel</strong><small>Ledger portal</small></a>
       <div class="tool-tile" data-banner-theme="archive"><strong>Daisy 2026</strong><small>Private archive · read-only local browser</small><a href="http://127.0.0.1:39692/" rel="noreferrer">Browse local archive</a><a href="https://github.com/johnrigler/daisy_2026" rel="noreferrer">Open private GitHub repository</a></div>
       <a class="tool-tile" data-banner-theme="archive" href="http://127.0.0.1:39693/" rel="noreferrer"><strong>GitHub</strong><small>Local repository administration</small></a>
+      <a class="tool-tile" data-banner-theme="network" href="./tools/remote-services/"><strong>Remote Services</strong><small>Remote browser bridge or independent local SSH mode</small></a>
       <a class="tool-tile" data-banner-theme="network" href="http://127.0.0.1:1132/" rel="noreferrer"><strong>Termux / rigler.org</strong><small>Local login and remote service control</small></a>
       <a class="tool-tile" data-banner-theme="network" href="https://johnrigler.github.io/mogwai/app/android/Mogwai-SSH-Pilot.apk" download><strong>Native Mogwai APK</strong><small>Direct Android download</small></a>
       <a class="tool-tile" data-banner-theme="network" href="http://127.0.0.1:1132/ssh" rel="noreferrer"><strong>SSH</strong><small>Test a local identity on rigler.org</small></a>

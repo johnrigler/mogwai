@@ -29,10 +29,48 @@
     if (time && Number.isSafeInteger(Number(time)) && Number(time) > 0) short.searchParams.set("t", time);
     return {url: short.href, youtube: true};
   }
+  // Bada's configured URL forwarding uses an encoded share_url query or
+  // fragment; Android's regular share receiver sends a JSON #share envelope.
+  // Preserve unknown/duplicate fields instead of silently discarding them.
+  function locationShare(search, hash) {
+    const query = new URLSearchParams(search), fragment = new URLSearchParams(hash.slice(1));
+    const send = query.get("mode") === "send" || fragment.get("mode") === "send";
+    const names = ["title", "text", "url", "share_url"];
+    // Some manually configured send links contain a literal (not encoded)
+    // nested URL. In this unambiguous leading position its query and fragment
+    // belong to that URL, not to Mogwai controls. Bada itself encodes the URL.
+    const literal = /^\?(?:mode=send&)?share_url=(https?:\/\/[\s\S]+)$/i.exec(search) ||
+      (send && /^\?mode=send&(https?:\/\/[\s\S]+)$/i.exec(search));
+    if (literal) return {raw: JSON.stringify({share_url: literal[1] + hash}), hashConsumed: true};
+    const literalHash = /^#(?:mode=send&)?share_url=(https?:\/\/[\s\S]+)$/i.exec(hash) ||
+      (send && /^#(https?:\/\/[\s\S]+)$/i.exec(hash));
+    if (literalHash) return {raw: JSON.stringify({share_url: literalHash[1]}), hashConsumed: true};
+    if (fragment.has("share")) return {raw: fragment.get("share")};
+    const entries = [...query, ...fragment];
+    if (!entries.some(([name]) => names.includes(name)) &&
+        !(send && entries.some(([name]) => !["mode", "review", "draft", "share-error"].includes(name)))) return null;
+    const fields = {}, extra = [];
+    for (const [params, isFragment] of [[query, false], [fragment, true]]) {
+      for (const [name, value] of params) {
+        if ((name === "mode" && value === "send") || (isFragment && ["review", "draft", "share-error"].includes(name))) continue;
+        if (names.includes(name) && !Object.hasOwn(fields, name)) fields[name] = value;
+        else extra.push({name, value});
+      }
+    }
+    if (extra.length) fields.additional_fields = extra;
+    // Invalid percent/UTF-8 escapes are normalized by URLSearchParams.
+    // Keep the original encoded location privately whenever decoding was lossy.
+    try { decodeURIComponent(search); } catch { fields.raw_query = search; }
+    try { decodeURIComponent(hash); } catch { fields.raw_fragment = hash; }
+    return {raw: JSON.stringify(fields)};
+  }
   function fromShare(share) {
     const candidates = [];
-    for (const key of ["url", "text", "title"]) {
+    for (const key of ["url", "share_url", "text", "title"]) {
       if (typeof share[key] !== "string") continue;
+      if (["url", "share_url"].includes(key) && /^https?:\/\/[^\s<>"\x27`]+$/i.test(share[key].trim())) {
+        try { candidates.push(link(share[key].trim())); continue; } catch {}
+      }
       for (const match of share[key].matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
         try { candidates.push(link(match[0].replace(/[.,;!?)\]}]+$/, ""))); } catch {}
       }
@@ -48,7 +86,7 @@
       const chosen = fromShare(share);
       return {kind: chosen.youtube ? "youtube" : "link", content: chosen.url, label: chosen.youtube ? "YouTube video" : "Web link", reason: ""};
     } catch {}
-    if (typeof share.url === "string" && share.url.trim()) return unknown("The shared URL is not a supported HTTP or HTTPS link. The original fields are shown below.");
+    if (["url", "share_url"].some(key => typeof share[key] === "string" && share[key].trim())) return unknown("The shared URL is not a supported HTTP or HTTPS link. The original fields are shown below.");
     for (const key of ["text", "title"]) {
       if (typeof share[key] === "string" && share[key].trim()) return {kind: "text", content: share[key], label: "Plain text", reason: ""};
     }
@@ -71,7 +109,7 @@
         try { opReturnBytes(directed[1]); return {kind:"chisel-record",content:directed[1],label:"Explicit #chisel note"}; } catch {}
       }
     }
-    for (const value of [share.url,share.text,share.title]) {
+    for (const value of [share.url,share.share_url,share.text,share.title]) {
       if (typeof value !== "string") continue;
       // Do not extract a Chisel link from unrelated prose or automatically open
       // arbitrary URLs with wallet actions, credentials or supplied raw-data URLs.
@@ -156,5 +194,5 @@
     if (typeof metadata.title === "string" && metadata.title) summary.title = metadata.title;
     return {schema: "chisel-shared-record-v1", opReturnText: description.content, summary, metadata};
   }
-  root.MogwaiShare = Object.freeze({fromShare, describe, explicitChisel, defaultAction, link, chiselURL, portalPreview, integrityData, sharedRecord, opReturnBytes, MAX_OP_RETURN_BYTES});
+  root.MogwaiShare = Object.freeze({locationShare, fromShare, describe, explicitChisel, defaultAction, link, chiselURL, portalPreview, integrityData, sharedRecord, opReturnBytes, MAX_OP_RETURN_BYTES});
 })(typeof window === "object" ? window : globalThis);

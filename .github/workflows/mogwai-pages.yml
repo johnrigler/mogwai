@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
       - name: Stage only reviewed public app assets
         run: |
-          mkdir -p _pages/app/tools/image-factory _pages/app/tools/media-notes _pages/app/recorder _pages/app/vendor
+          mkdir -p _pages/app/tools/remote-services _pages/app/tools/image-factory _pages/app/tools/media-notes _pages/app/recorder _pages/app/vendor
           cp app/index.html app/app.css app/app.js app/core.js app/targets.js \
              app/user-data.js app/inbox.js app/tool-registry.js app/home-launcher.js app/sw.js \
              app/manifest.webmanifest app/icon.svg app/icon-192.png \
@@ -38,13 +38,14 @@ jobs:
           mkdir -p _pages/tools/recast
           cp tools/recast/storage.js _pages/tools/recast/
           cp app/vendor/jsQR.js app/vendor/jsQR.LICENSE.txt _pages/app/vendor/
+          cp app/tools/remote-services/index.html app/tools/remote-services/remote-services.js _pages/app/tools/remote-services/
           cp app/tools/image-factory/index.html _pages/app/tools/image-factory/
           cp app/tools/media-notes/index.html app/tools/media-notes/media-notes.js \
              app/tools/media-notes/peer-link.js app/tools/media-notes/pairing-core.js \
              app/tools/media-notes/pairing.js app/tools/media-notes/pairing.css app/tools/media-notes/pair-debug.js \
              app/tools/media-notes/qrcode.min.js app/tools/media-notes/QRCODE-LICENSE.txt _pages/app/tools/media-notes/
           cp app/recorder/index.html _pages/app/recorder/
-          printf '%s\n' '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=app/"><title>Mogwai</title><a href="app/">Install or open Mogwai</a>' > _pages/index.html
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mogwai</title><script>location.replace("app/"+location.search+location.hash)</script><a href="app/">Install or open Mogwai</a>' > _pages/index.html
           touch _pages/.nojekyll
       - name: Include direct Android APK download
         id: android

@@ -675,3 +675,96 @@ test("Mogwai does not shadow the Chisel global",()=>{
   assert.doesNotMatch(app,/\b(?:const|let|var)\s+CHISEL\b/);
   assert.match(app,/const CHISEL_URL_KEY = "mogwai.chisel-url.v1"/);
 });
+
+
+test("Bada's encoded share_url retains GitHub query, fragment and full original value", () => {
+  const url = "https://github.com/example/repo/issues?q=a+b&state=open#discussion";
+  for (const options of [
+    {search: "?mode=send&share_url=" + encodeURIComponent(url)},
+    {search: "?mode=send", hash: "#share_url=" + encodeURIComponent(url)}
+  ]) {
+    const ui = controller(null, {...options, fetch: () => assert.fail("No upload during intake")});
+    assert.equal(ui.nodes.get("shared-url").value, url);
+    assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields, {share_url: url});
+    assert.equal(ui.navigations.length, 0);
+    assert.deepEqual(ui.history[0], [null, "", "/mogwai/app/"]);
+    ui.events.hashchange();
+    assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1")).length, 1);
+  }
+});
+test("Bada YouTube links become a compact draft but original share_url is saved", () => {
+  const url = "https://www.youtube.com/watch?v=" + id + "&t=1m30s&si=fixture";
+  const ui = controller(null, {search: "?mode=send&share_url=" + encodeURIComponent(url), fetch: () => assert.fail("No upload during intake")});
+  assert.equal(ui.nodes.get("shared-url").value, short + "?t=90");
+  assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields, {share_url: url});
+  assert.equal(ui.navigations.length, 0);
+});
+test("literal nested URL receives its query and fragment, including a literal plus", () => {
+  const url = "https://example.test/path?q=a+b&x=2#review=1";
+  const ui = controller(null, {search: "?mode=send&share_url=" + url.split("#")[0], hash: "#review=1"});
+  assert.equal(ui.nodes.get("shared-url").value, url);
+  assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields, {share_url: url});
+  assert.equal(ui.navigations.length, 0);
+  const raw = controller(null, {search: "?mode=send&" + url.split("#")[0], hash: "#review=1"});
+  assert.deepEqual(JSON.parse(raw.storage.get("mogwai.share-inbox.v1"))[0].fields, {share_url: url});
+});
+test("unknown, duplicate and malformed incoming data survives without automatic forwarding", () => {
+  const search = "?mode=send&alien=%FF&alien=second&custom=%3Cscript%3E";
+  const ui = controller(null, {search, session: [["mogwai.shared-link.v1", short]], fetch: () => assert.fail("Unexpected upload")});
+  const fields = JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields;
+  assert.deepEqual(fields.additional_fields, [{name:"alien",value:"�"}, {name:"alien",value:"second"}, {name:"custom",value:"<script>"}]);
+  assert.equal(fields.raw_query, search);
+  assert.equal(ui.nodes.get("shared-url").value, "");
+  assert.equal(ui.nodes.get("open-chisel").disabled, true);
+  assert.equal(ui.navigations.length, 0);
+  const malformed = "{broken " + "x".repeat(3500);
+  const malformedUI = controller(null,{hash:"#share=" + encodeURIComponent(malformed)});
+  assert.deepEqual(JSON.parse(malformedUI.storage.get("mogwai.share-inbox.v1"))[0].fields, {unparsed: malformed, preview_truncated: false});
+  const unsafe = controller(null,{search:"?mode=send&share_url=" + encodeURIComponent("javascript:alert(1)")});
+  assert.equal(unsafe.navigations.length,0);
+  assert.equal(unsafe.nodes.get("open-chisel").disabled,true);
+  assert.equal(JSON.parse(unsafe.storage.get("mogwai.share-inbox.v1"))[0].fields.share_url,"javascript:alert(1)");
+  const blocked = controller(null,{search:"?mode=send&share_url=" + encodeURIComponent("https://example.test/"), noStorage:true});
+  assert.equal(blocked.history.length,0);
+  assert.equal(blocked.navigations.length,0);
+});
+test("deployed root redirect preserves Bada query and fragment to the fixed app path", () => {
+  const workflow = readFileSync(path.join(__dirname,"../.github/workflows/mogwai-pages.yml"), "utf8");
+  const script = /<script>([^<]+)<\/script><a href="app\/">/.exec(workflow)[1];
+  const incoming = new URL("https://johnrigler.github.io/mogwai/?mode=send&share_url=" + encodeURIComponent("https://github.com/example/repo?x=1&y=2#readme") + "#custom=fixture");
+  let redirected;
+  vm.runInNewContext(script, {location:{search:incoming.search,hash:incoming.hash,replace(value){redirected=new URL(value,incoming.href);}}});
+  assert.equal(redirected.origin,incoming.origin);
+  assert.equal(redirected.pathname,"/mogwai/app/");
+  assert.equal(redirected.search,incoming.search);
+  assert.equal(redirected.hash,incoming.hash);
+});
+test("Bada receipt can be explicitly submitted remotely without local Termux", async () => {
+  const calls=[], url="https://github.com/example/repo?x=1#readme";
+  const ui=controller(null,{search:"?mode=send&share_url="+encodeURIComponent(url),fetch:queuedProxy(calls)});
+  assert.equal(calls.length,0);
+  ui.nodes.get("daisy-proxy-token").value=credentialFixture;
+  ui.nodes.get("daisy-proxy-url").value=endpoint;
+  await ui.nodes.get("daisy-proxy-write").listeners.click();
+  assert.equal(calls.length,2);
+  assert.equal(calls[1][0],endpoint+"v1/mogwai-share");
+  assert.deepEqual(JSON.parse(calls[1][1].body).fields,{share_url:url});
+  assert.match(ui.nodes.get("daisy-write-status").textContent,/Queued.*Not yet confirmed on GitHub/);
+});
+
+
+test("oversized malformed share keeps its complete incoming URL for recovery", () => {
+  const raw="{broken " + "x".repeat(71000);
+  const ui=controller(null,{hash:"#share="+encodeURIComponent(raw)});
+  assert.equal(ui.history.length,0);
+  assert.equal(ui.navigations.length,0);
+  assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields.preview_truncated,true);
+});
+
+
+test("manual review preserves terminal punctuation in explicit Bada URL", () => {
+  const url="https://example.test/path;";
+  const ui=controller(null,{search:"?mode=send&share_url="+encodeURIComponent(url)});
+  assert.equal(ui.nodes.get("shared-url").value,url);
+  assert.equal(JSON.parse(ui.nodes.get("portal-data").textContent).ledger.opReturnText,url);
+});
