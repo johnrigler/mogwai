@@ -56,3 +56,48 @@ test("debug snapshot is bounded, safe, and deployments contain the QR and diagno
  for(const entry of ["qr-scan.js","qr-scan.css","vendor/jsQR.js","tools/media-notes/pair-debug.js"]){assert.ok(sw.includes(entry));assert.ok(pages.includes("app/"+entry));}
  assert.match(read("app/tools/media-notes/pairing.js"),/function autoJoin\(id\)\{[\s\S]*?pair\(id\)/);
 });
+
+const S=require("../app/qr-scan.js");
+test("camera crop tracks the exact centered 80% guide for portrait and landscape sources",()=>{
+ assert.deepEqual(S.cropRect(1920,1080,400,300),{x:384,y:108,width:1152,height:864});
+ assert.deepEqual(S.cropRect(1080,1920,300,400),{x:108,y:384,width:864,height:1152});
+ assert.equal(S.cropRect(0,100,100,100),null);
+});
+test("native detector handles common product barcodes and keeps QR fallback",async()=>{
+ let picked, results=[{format:"ean_13",rawValue:"0012345678905"}],fallbackCalls=0;
+ class Detector{static async getSupportedFormats(){return ["ean_13","code_128","qr_code","unknown"];}constructor(options){picked=options.formats;}async detect(){return results;}}
+ const load=async()=>{fallbackCalls++;return ()=>({format:"qr_code",value:"fallback"});};
+ const d=await S.createDecoder(Detector,load);
+ assert.deepEqual(picked,["qr_code","code_128","ean_13"]);
+ assert.deepEqual(await d.decode({}),{format:"ean_13",value:"0012345678905"});
+ results=[{format:"qr_code",rawValue:"one"},{format:"ean_13",rawValue:"two"}];
+ assert.equal(await d.decode({}),null);assert.equal(fallbackCalls,0);
+ const offline=await S.createDecoder(null,load);
+ assert.deepEqual(offline.formats,["qr_code"]);assert.deepEqual(await offline.decode({}),{format:"qr_code",value:"fallback"});
+});
+test("scan receipt preserves type and leading zeros; only QR invites auto-navigate",()=>{
+ const bar={format:"ean_13",value:"0012345678905"};
+ assert.deepEqual(S.receiptFor(bar,official),{text:"0012345678905",scan_format:"ean_13"});
+ const u=new URL(S.receiptURL(bar,official));
+ assert.equal(u.origin,new URL(official).origin);
+ assert.deepEqual(JSON.parse(new URLSearchParams(u.hash.slice(1)).get("share")),S.receiptFor(bar,official));
+ assert.equal(S.actionFor({format:"code_128",value:id},official).kind,"text");
+ assert.equal(S.actionFor({format:"qr_code",value:id},official).kind,"pair");
+ assert.equal(S.receiptFor({format:"qr_code",value:"f".repeat(16)},official),null);
+ assert.equal(S.receiptFor({format:"qr_code",value:"f".repeat(64)},official),null);
+ assert.equal(S.receiptFor({format:"qr_code",value:"https://example.com/#wif=private"},official),null);
+ assert.equal(S.normalizeDetection({format:"unknown",rawValue:"x"}),null);
+ assert.equal(S.normalizeDetection({format:"qr_code",rawValue:"x".repeat(8193)}),null);
+});
+test("full-address QR beside a Chisel glyph offers an explicit chain viewer, not a payment",()=>{
+ const btc="1111111111111111111114oLvT2",evm="0x"+"ab".repeat(20);
+ for(const [value,page,label] of [[btc,"bitcoin.html","View Bitcoin address"],[evm,"polygon.html","View Polygon address"]]){
+   const d={format:"qr_code",value},target=S.chiselAddressLink(d);
+   assert.equal(target.label,label);
+   assert.equal(new URL(target.url).pathname,"/chisel/"+page);
+   assert.equal(new URLSearchParams(new URL(target.url).hash.slice(1)).get("address"),value);
+   assert.equal(S.actionFor(d,official).kind,"text");
+ }
+ assert.equal(S.chiselAddressLink({format:"qr_code",value:"鷹"}),null);
+ assert.equal(S.chiselAddressLink({format:"code_128",value:btc}),null);
+});

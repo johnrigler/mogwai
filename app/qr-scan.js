@@ -18,21 +18,84 @@
     // Never auto-launch insecure HTTP, credential URLs or custom URL schemes.
     return {kind:u.protocol==="https:"?"web":"confirm",url:u.href};
   }
-  if(typeof module!=="undefined"&&module.exports){module.exports={route};return;}
-  const appBase=new URL("./",document.currentScript.src), canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
-  let decoderPromise;
-  async function decoder(){
-    if(root.BarcodeDetector){
+  // The same centered rectangle is used by the visible guide and actual decoding.
+  const FRAME_INSET=.10;
+  const FORMATS=Object.freeze(["qr_code","aztec","data_matrix","pdf417","code_128","code_39","code_93","codabar","ean_13","ean_8","itf","upc_a","upc_e"]);
+  function cropRect(w,h,viewW,viewH){
+    if(![w,h,viewW,viewH].every(n=>Number.isFinite(n)&&n>0))return null;
+    const scale=Math.max(viewW/w,viewH/h);
+    const fw=viewW*(1-2*FRAME_INSET)/scale,fh=viewH*(1-2*FRAME_INSET)/scale;
+    return {x:(w-fw)/2,y:(h-fh)/2,width:fw,height:fh};
+  }
+  function normalizeDetection(result){
+    if(!result||typeof result.rawValue!=="string"||!result.rawValue.trim()||result.rawValue.length>8192||!FORMATS.includes(result.format))return null;
+    return {format:result.format,value:result.rawValue};
+  }
+  function possibleKey(value){
+    const v=String(value||"").trim();
+    // Chisel's key-fragment stickers, WIFs and raw private key inputs must not
+    // enter the general-purpose inbox or a navigation URL.
+    return /^(?:0x)?(?:[0-9a-f]{16}|[0-9a-f]{64})$/i.test(v) ||
+      /^[1-9A-HJ-NP-Za-km-z]{51,52}$/.test(v) ||
+      /(?:^|[?#&{"',\s])(?:privateKeyHex|privateKey|wif|fragment|seedPhrase|mnemonic)\s*["']?\s*[:=]/i.test(v);
+  }
+  function actionFor(detection,appBase){
+    if(!detection)return {kind:"blocked"};
+    if(detection.format==="qr_code"&&possibleKey(detection.value))return {kind:"key"};
+    // A linear barcode may contain arbitrary text, including a pairing-like
+    // identifier. Only QR codes opt into the existing automatic QR actions.
+    return detection.format==="qr_code"?route(detection.value,appBase):{kind:"text",text:detection.value};
+  }
+  // Public-address QR companions for Chisel's glyph/color badges contain the
+  // full address. The user chooses a named chain rather than guessing identity.
+  function chiselAddressLink(detection){
+    if(!detection||detection.format!=="qr_code"||possibleKey(detection.value))return null;
+    const value=detection.value.trim();
+    let page,label;
+    if(/^0x[0-9a-f]{40}$/i.test(value)){page="polygon.html";label="View Polygon address";}
+    else if(/^[13][1-9A-HJ-NP-Za-km-z]{25,39}$/.test(value)||(/^bc1[02-9ac-hj-np-z]{11,90}$/i.test(value)&&(value===value.toLowerCase()||value===value.toUpperCase()))){page="bitcoin.html";label="View Bitcoin address";}
+    else return null;
+    const url=new URL(page,"https://johnrigler.github.io/chisel/");
+    url.hash=new URLSearchParams({address:value}).toString();
+    return {label,url:url.href};
+  }
+  function receiptFor(detection,appBase){
+    const action=actionFor(detection,appBase);
+    if(["blocked","key","pair"].includes(action.kind))return null;
+    return {text:detection.value,scan_format:detection.format};
+  }
+  function receiptURL(detection,appBase){
+    const receipt=receiptFor(detection,appBase);
+    if(!receipt)return null;
+    const url=new URL(appBase);url.hash=new URLSearchParams({share:JSON.stringify(receipt)}).toString();return url.href;
+  }
+  async function createDecoder(Detector,loadFallback){
+    if(Detector){
       try{
-        const formats=await root.BarcodeDetector.getSupportedFormats();
-        if(formats.includes("qr_code")){
-          const detector=new root.BarcodeDetector({formats:["qr_code"]});
-          return async source=>{try{return (await detector.detect(source))[0]?.rawValue||"";}catch{return (await fallback())(source);}};
+        const available=await Detector.getSupportedFormats();
+        const formats=FORMATS.filter(f=>available.includes(f));
+        if(formats.length){
+          const detector=new Detector({formats});
+          const nativeQR=formats.includes("qr_code");
+          return {formats:[...new Set([...formats,"qr_code"])],decode:async source=>{
+            try{
+              const hits=(await detector.detect(source)).map(normalizeDetection).filter(Boolean);
+              // The camera uses the guide's crop. Do not guess between codes.
+              if(hits.length>1)return null;
+              if(hits.length===1)return hits[0];
+              if(nativeQR)return null;
+            }catch{}
+            return (await loadFallback())(source);
+          }};
         }
       }catch{}
     }
-    return fallback();
+    return {formats:["qr_code"],decode:await loadFallback()};
   }
+  if(typeof module!=="undefined"&&module.exports){module.exports={route,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,receiptURL,chiselAddressLink,createDecoder};return;}
+  const appBase=new URL("./",document.currentScript.src), canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
+  let decoderPromise;
+  function decoder(){return createDecoder(root.BarcodeDetector,fallback);}
   function fallback(){
     if(!decoderPromise)decoderPromise=new Promise((resolve,reject)=>{
       const s=document.createElement("script"),timer=setTimeout(()=>{s.remove();reject(Error("QR decoder load timed out."));},12000);
@@ -40,23 +103,29 @@
       s.onerror=()=>{clearTimeout(timer);s.remove();reject(Error("QR decoder unavailable."));};
       s.onload=()=>{clearTimeout(timer);if(typeof root.jsQR!=="function"){reject(Error("QR decoder unavailable."));return;}
         resolve(source=>{
-          const w=source.videoWidth||source.naturalWidth||source.width,h=source.videoHeight||source.naturalHeight||source.height;
-          if(!w||!h)return "";
-          const scale=Math.min(1,1280/Math.max(w,h));canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
-          ctx.drawImage(source,0,0,canvas.width,canvas.height);
-          const data=ctx.getImageData(0,0,canvas.width,canvas.height);
-          return root.jsQR(data.data,data.width,data.height,{inversionAttempts:"attemptBoth"})?.data||"";
+          const data=ctx.getImageData(0,0,source.width,source.height);
+          return normalizeDetection({rawValue:root.jsQR(data.data,data.width,data.height,{inversionAttempts:"attemptBoth"})?.data,format:"qr_code"});
         });
       };document.head.append(s);
     }).catch(e=>{decoderPromise=null;throw e;});
     return decoderPromise;
   }
+  function sample(source,view){
+    const w=source.videoWidth||source.naturalWidth||source.width,h=source.videoHeight||source.naturalHeight||source.height;
+    if(!w||!h)return null;
+    const rect=view?cropRect(w,h,view.clientWidth,view.clientHeight):{x:0,y:0,width:w,height:h};
+    if(!rect)return null;
+    const scale=Math.min(1,1280/Math.max(rect.width,rect.height));
+    canvas.width=Math.max(1,Math.round(rect.width*scale));canvas.height=Math.max(1,Math.round(rect.height*scale));
+    ctx.drawImage(source,rect.x,rect.y,rect.width,rect.height,0,0,canvas.width,canvas.height);
+    return canvas;
+  }
   let active=null;
   function open(){
     if(active)return;
     const d=document.createElement("dialog");d.className="mogwai-qr-dialog";
-    d.innerHTML='<div class="mogwai-qr-heading"><h2>Scan QR code</h2><button type="button" data-close>Close</button></div><video playsinline muted autoplay aria-label="QR camera preview"></video><p role="status">Starting camera…</p><label>Scan an image <input type="file" accept="image/*"></label><div data-result hidden><textarea readonly rows="3" aria-label="Scanned text"></textarea><button type="button" data-copy>Copy text</button><button type="button" data-open hidden>Open link</button><button type="button" data-rescan>Scan again</button></div>';
-    const video=d.querySelector("video"),note=d.querySelector("[role=status]"),result=d.querySelector("[data-result]"),field=d.querySelector("textarea"),openButton=d.querySelector("[data-open]");
+    d.innerHTML='<div class="mogwai-qr-heading"><h2>Scan a code</h2><button type="button" data-close>Close</button></div><div class="mogwai-qr-preview"><video playsinline muted autoplay aria-label="Code camera preview"></video><div class="mogwai-qr-frame" aria-hidden="true"></div></div><p class="mogwai-qr-formats" data-formats></p><p role="status">Starting camera…</p><label>Scan an image <input type="file" accept="image/*"></label><div data-result hidden><textarea readonly rows="3" aria-label="Scanned text"></textarea><button type="button" data-copy>Copy text</button><button type="button" data-save>Save in Mogwai</button><button type="button" data-open hidden>Open link</button><a data-address hidden>View Chisel address</a><a data-key hidden href="https://johnrigler.github.io/chisel/qrScan.html">Open Chisel key scanner</a></div><button type="button" data-rescan>Scan again</button>';
+    const video=d.querySelector("video"),note=d.querySelector("[role=status]"),result=d.querySelector("[data-result]"),field=d.querySelector("textarea"),openButton=d.querySelector("[data-open]"), saveButton=d.querySelector("[data-save]"),copyButton=d.querySelector("[data-copy]"),keyLink=d.querySelector("[data-key]"),addressLink=d.querySelector("[data-address]"),formatsNote=d.querySelector("[data-formats]"),view=d.querySelector(".mogwai-qr-preview");
     let stream=null,closed=false,frame=0,found=false,epoch=0,handle=null;
     const stopCamera=()=>{epoch++;clearTimeout(frame);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;};
     const close=()=>{if(closed)return;closed=true;stopCamera();active=null;d.remove();root.removeEventListener("pagehide",close);document.removeEventListener("visibilitychange",visibility);};
@@ -66,46 +135,56 @@
       if(r.kind==="pair"&&root.MogwaiMediaPairFromQR){root.MogwaiMediaPairFromQR(r.id);return;}
       root.location.assign(r.url);
     }
-    function accept(value){
-      if(closed||found||!value)return false;
-      found=true;stopCamera();const r=route(value,appBase);
+    function capabilities(){
+      const barcodes=handle.formats.filter(f=>f!=="qr_code");
+      formatsNote.textContent=barcodes.length?"QR + "+barcodes.map(f=>f.toUpperCase().replaceAll("_"," ")).join(", "):"QR only on this browser. Other barcodes need a supported camera decoder.";
+    }
+    function accept(detection){
+      if(closed||found||!detection)return false;
+      found=true;stopCamera();const r=actionFor(detection,appBase);
       if(r.kind==="pair"||r.kind==="web"){navigate(r);return true;}
-      result.hidden=false;field.value=String(value).slice(0,8192);
-      note.textContent=r.kind==="confirm"?"HTTP link: review before opening.":r.kind==="blocked"?"Unsupported or unsafe QR link.":"Text QR code";
+      result.hidden=false;field.value=r.kind==="key"?"":detection.value;
+      const format=detection.format.toUpperCase().replaceAll("_"," ");
+      note.textContent=r.kind==="key"?"Possible key or key fragment. Rescan in Chisel’s dedicated key scanner; not saved.":r.kind==="confirm"?"HTTP link: review before opening.":r.kind==="blocked"?"Unsupported or unsafe QR link.":format+" detected. Save it as a private Mogwai note or copy the text.";
+      keyLink.hidden=r.kind!=="key";copyButton.hidden=r.kind==="key";
+      const address=chiselAddressLink(detection);addressLink.hidden=!address;
+      if(address){addressLink.href=address.url;addressLink.textContent=address.label;}else addressLink.removeAttribute("href");
+      const target=receiptURL(detection,appBase);saveButton.hidden=!target;
+      saveButton.onclick=()=>{if(target){close();root.location.assign(target);}};
       openButton.hidden=r.kind!=="confirm";openButton.onclick=()=>navigate(r);
       return true;
     }
     async function scan(ticket){
       if(closed||found||ticket!==epoch)return;
-      try{if(video.readyState>=2){const value=await handle(video);if(ticket!==epoch||closed)return;if(accept(value))return;}}
+      try{if(video.readyState>=2){const shot=sample(video,view);const value=shot?await handle.decode(shot):null;if(ticket!==epoch||closed)return;if(accept(value))return;}}
       catch{if(ticket===epoch&&!closed){note.textContent="Camera decoding failed. Try an image.";stopCamera();}return;}
       if(ticket===epoch&&!closed)frame=setTimeout(()=>scan(ticket),160);
     }
     async function start(){
-      stopCamera();found=false;result.hidden=true;const ticket=epoch;
-      note.textContent="Starting QR reader…";
+      stopCamera();found=false;result.hidden=true;field.value="";const ticket=epoch;
+      note.textContent="Starting code reader…";
       try{
-        handle=await decoder();if(closed||ticket!==epoch)return;
+        handle=await decoder();if(closed||ticket!==epoch)return;capabilities();
         if(!navigator.mediaDevices?.getUserMedia)throw Error("Camera unavailable");
         const camera=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1280}}});
         if(closed||ticket!==epoch){camera.getTracks().forEach(t=>t.stop());return;}
         stream=camera;video.srcObject=stream;await video.play();
         if(closed||ticket!==epoch)return;
-        note.textContent="Point the camera at a QR code. Valid links open automatically.";scan(ticket);
-      }catch{if(!closed&&ticket===epoch){stopCamera();note.textContent="Camera or QR decoder unavailable. Allow camera access, or scan an image.";}}
+        note.textContent="Place one code inside the box. QR links open automatically.";scan(ticket);
+      }catch{if(!closed&&ticket===epoch){stopCamera();note.textContent="Camera or code decoder unavailable. Allow camera access, or scan an image.";}}
     }
     d.querySelector("[data-close]").onclick=close;d.addEventListener("cancel",e=>{e.preventDefault();close();});
     d.querySelector("[data-rescan]").onclick=start;
     d.querySelector("[data-copy]").onclick=async()=>{try{await navigator.clipboard.writeText(field.value);note.textContent="Copied.";}catch{field.select();note.textContent="Select and copy the text."; }};
     d.querySelector("input").onchange=async e=>{
-      const file=e.target.files?.[0];if(!file)return;stopCamera();found=false;result.hidden=true;const ticket=epoch;
-      let imageURL;try{handle=await decoder();imageURL=URL.createObjectURL(file);const img=new Image();img.src=imageURL;await img.decode();
-        if(!closed&&ticket===epoch){const value=await handle(img);if(!closed&&ticket===epoch&&!accept(value))note.textContent="No QR code found. Try a sharper image.";}
+      const file=e.target.files?.[0];if(!file)return;stopCamera();found=false;result.hidden=true;field.value="";const ticket=epoch;
+      let imageURL;try{handle=await decoder();if(closed||ticket!==epoch)return;capabilities();imageURL=URL.createObjectURL(file);const img=new Image();img.src=imageURL;await img.decode();
+        if(!closed&&ticket===epoch){const shot=sample(img,null);const value=shot?await handle.decode(shot):null;if(!closed&&ticket===epoch&&!accept(value))note.textContent="No supported code found. Try a sharper image with just one code.";}
       }catch{if(!closed&&ticket===epoch)note.textContent="Could not decode this image.";}
       finally{if(imageURL)URL.revokeObjectURL(imageURL);e.target.value="";}
     };
     document.body.append(d);active=d;d.showModal();root.addEventListener("pagehide",close);document.addEventListener("visibilitychange",visibility);start();
   }
-  root.MogwaiQR={route,open};
+  root.MogwaiQR={route,open,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,chiselAddressLink};
   document.querySelectorAll("[data-mogwai-qr]").forEach(b=>b.addEventListener("click",open));
 })(typeof window!=="undefined"?window:globalThis);
