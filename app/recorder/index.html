@@ -9,7 +9,16 @@
 *{box-sizing:border-box}body{margin:0;background:#0e1319;color:#e6edf3}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;border-bottom:1px solid #33404d}
 main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:14px}a{color:#a6caff}button,a.download{font:inherit;border:1px solid #607287;border-radius:8px;padding:10px 14px;background:#253447;color:white;cursor:pointer}
 button:disabled{opacity:.45;cursor:not-allowed}button.primary{background:#245a37;border-color:#428953}button.stop{background:#68252e;border-color:#b94b56}
-.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}label{display:flex;gap:8px;align-items:center}#status{color:#a8bccd;min-height:24px}.camera-check{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.camera-check video{width:140px;max-width:35vw;aspect-ratio:4/3;object-fit:cover;transform:scaleX(-1);background:#000;border:1px solid #33404d;border-radius:8px}.camera-check p{margin:0;flex:1;min-width:200px}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}label{display:flex;gap:8px;align-items:center}#status{color:#a8bccd;min-height:24px}.camera-check{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.camera-check p{margin:0;flex:1;min-width:200px}
+.self-view[hidden],.self-view [hidden]{display:none!important}
+.self-view{position:fixed;z-index:100;right:14px;bottom:16px;width:clamp(180px,25vw,300px);max-width:calc(100vw - 16px);background:#18232f;border:1px solid #75899c;border-radius:12px;box-shadow:0 5px 25px #000a;overflow:hidden}
+.self-view-title{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;touch-action:none;cursor:grab;user-select:none;font-size:12px}
+.self-view-title:active{cursor:grabbing}.self-view video{display:block;width:100%;max-height:42vh;aspect-ratio:4/3;object-fit:contain;transform:scaleX(-1);background:#000}
+.self-view-actions{display:flex;flex-wrap:wrap;gap:5px;padding:6px}.self-view-actions button,.self-view-title button{font-size:12px;min-height:40px;padding:5px 8px}
+.self-view[data-docked="true"]{left:auto!important;right:6px!important;bottom:8px!important;top:auto!important;width:auto;max-width:90vw}
+.self-view[data-docked="true"] video,.self-view[data-docked="true"] .self-view-actions{display:none}
+.self-view[data-docked="true"] .self-view-title{cursor:default}
+@media(max-height:430px){.self-view video{max-height:30vh}.self-view{width:clamp(166px,26vw,235px)}}
 canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:contain;border:1px solid #33404d;border-radius:10px}
 .note{color:#a8bccd;line-height:1.5}#download[hidden],#unsupported[hidden]{display:none}#unsupported{border:1px solid #607287;border-radius:8px;padding:12px;background:#19232d}
 </style>
@@ -22,16 +31,44 @@ canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:cont
 <div class="controls"><button class="primary" id="start">● START RECORDING</button><button class="stop" id="stop" disabled>■ STOP</button><a class="download" id="download" hidden download="mogwai_recording.webm">DOWNLOAD SCREEN VIDEO</a><a class="download" id="camera-download" hidden download="mogwai_camera.webm">DOWNLOAD FACE VIDEO</a></div>
 <div id="status" role="status" aria-live="polite">Ready. Screen sharing requires a secure context and browser permission.</div>
 <div id="unsupported" class="note" hidden><strong>Browser screen recording is not supported here.</strong> On Android, check Quick Settings for <strong>Screen recorder</strong>. If your phone does not include it, use a trusted Android screen-recording app. Stop recording to save the video locally, then <a href="../../tools/recast/">open Mogwai Recast</a> and select the saved video under Source. This page cannot trigger or capture Android's system screen recorder. For direct tab or screen recording here, use a supported desktop browser (such as Chrome on Chromebook).</div>
-<div class="camera-check"><video id="face-preview" autoplay muted playsinline aria-label="Face camera preview"></video><p id="camera-state" class="note">Face camera not started. When enabled, it is saved as a second video file.</p></div>
-<p class="note">The recording uses the browser-provided screen video stream directly to avoid background-tab canvas freezes. The selected tab is not previewed here.</p>
-<p class="note">The captured browser tab or screen can include sensitive content. Avoid displaying private keys, recovery phrases, or passwords during recording. The screen WebM records the shared screen directly. If enabled, the face camera is recorded as a separate WebM, not a picture-in-picture inset. Android may pause the camera in background; inspect both files. Check the downloaded WebM before relying on long recordings. Browser support for system audio varies.</p>
+<div class="camera-check"><p id="camera-state" class="note">Face camera not started. When enabled, it is saved as a second video file.</p><button id="show-self-view" hidden type="button">Show self-view</button></div>
+<aside id="self-view" class="self-view" aria-label="Floating camera self-view" hidden>
+ <div id="self-view-handle" class="self-view-title"><strong>Self-view · drag</strong><button id="dock-self-view" type="button" aria-expanded="true">Dock</button></div>
+ <video id="face-preview" autoplay muted playsinline aria-label="Face camera preview"></video>
+ <div class="self-view-actions"><button id="pip-self-view" hidden type="button">Float across tabs</button><button id="reset-self-view" type="button">Reset position</button></div>
+</aside>
+<p id="preview-state" class="note" role="status" aria-live="polite">When your face camera is active, drag its frame by the title bar or dock it on the right. Native picture-in-picture can follow other tabs in supported browsers; otherwise the frame stays on this page.</p>
+<p class="note">The recording uses the browser-provided screen video stream directly to avoid background-tab canvas freezes. The selected tab is not previewed here. Your optional face self-view is a movable window inside Mogwai; use Float across tabs if the browser supports native picture-in-picture.</p>
+<p class="note">The captured browser tab or screen can include sensitive content. Avoid displaying private keys, recovery phrases, or passwords during recording. The screen WebM records the shared screen directly. If enabled, the face camera is recorded as a separate WebM, not a composited picture-in-picture inset. If the selected screen itself includes the visible preview, it can appear in the screen recording as ordinary screen content. Android may pause the camera in background; inspect both files. Check the downloaded WebM before relying on long recordings. Browser support for system audio varies.</p>
 </main>
 <script>
 (()=>{
 "use strict";
 const $=id=>document.getElementById(id);
-const faceVideo=document.createElement("video");
-faceVideo.muted=true;faceVideo.playsInline=true;
+const preview=$("face-preview"),view=$("self-view"),handle=$("self-view-handle"),dock=$("dock-self-view"),pip=$("pip-self-view");
+let dragging=null,docked=false;
+function previewState(message){$("preview-state").textContent=message;}
+function canPiP(){return document.pictureInPictureEnabled===true&&typeof preview.requestPictureInPicture==="function";}
+function clearPosition(){view.style.left="";view.style.top="";view.style.right="";view.style.bottom="";}
+function setDocked(next){docked=next;view.dataset.docked=String(next);dock.textContent=next?"Expand":"Dock";dock.setAttribute("aria-expanded",String(!next));if(next)clearPosition();}
+function resetPosition(){dragging=null;setDocked(false);clearPosition();}
+function constrain(x,y){const rect=view.getBoundingClientRect();return [Math.min(Math.max(6,x),Math.max(6,window.innerWidth-rect.width-6)),Math.min(Math.max(6,y),Math.max(6,window.innerHeight-rect.height-6))];}
+function place(x,y){const [left,top]=constrain(x,y);view.style.left=left+"px";view.style.top=top+"px";view.style.right="auto";view.style.bottom="auto";}
+handle.addEventListener("pointerdown",e=>{if(docked||e.target.closest("button")||e.button!==0)return;const rect=view.getBoundingClientRect();dragging={id:e.pointerId,x:e.clientX-rect.left,y:e.clientY-rect.top,startX:e.clientX,startY:e.clientY};handle.setPointerCapture(e.pointerId);});
+handle.addEventListener("pointermove",e=>{if(!dragging||dragging.id!==e.pointerId)return;place(e.clientX-dragging.x,e.clientY-dragging.y);});
+handle.addEventListener("pointerup",e=>{if(!dragging||dragging.id!==e.pointerId)return;const moved=Math.hypot(e.clientX-dragging.startX,e.clientY-dragging.startY)>8;dragging=null;if(moved&&e.clientX>=window.innerWidth-24)setDocked(true);});
+handle.addEventListener("pointercancel",()=>{dragging=null;});
+handle.addEventListener("lostpointercapture",()=>{dragging=null;});
+window.addEventListener("resize",()=>{if(!view.hidden&&!docked&&view.style.left){const rect=view.getBoundingClientRect();place(rect.left,rect.top);}});
+dock.addEventListener("click",()=>{setDocked(!docked);});
+$("reset-self-view").addEventListener("click",resetPosition);
+$("show-self-view").addEventListener("click",()=>{view.hidden=false;setDocked(false);clearPosition();});
+function updatePiP(){pip.hidden=!canPiP();pip.textContent=document.pictureInPictureElement===preview?"Return to page":"Float across tabs";}
+pip.addEventListener("click",async()=>{try{if(document.pictureInPictureElement===preview){await document.exitPictureInPicture();}else{if(!canPiP())return;await preview.requestPictureInPicture();}}catch(e){previewState("Floating across tabs unavailable: "+e.message+". The in-page self-view is still available.");}finally{updatePiP();}});
+preview.addEventListener("enterpictureinpicture",()=>{updatePiP();previewState("Browser picture-in-picture active. Move its native window as your browser permits.");});
+preview.addEventListener("leavepictureinpicture",()=>{updatePiP();if(!view.hidden)previewState("Self-view is back in Mogwai. Drag its title bar or dock it on the right.");});
+function showPreview(stream){preview.srcObject=stream;resetPosition();view.hidden=false;$("show-self-view").hidden=false;updatePiP();previewState(canPiP()?"Self-view active. Drag its title bar, dock it, or choose Float across tabs before switching tabs.":"Self-view active in Mogwai. This browser does not expose native picture-in-picture.");preview.play().catch(e=>{if(preview.srcObject===stream)previewState("The face recorder can continue, but the self-view did not play: "+e.message);});}
+function clearPreview(){if(document.pictureInPictureElement===preview&&typeof document.exitPictureInPicture==="function")document.exitPictureInPicture().catch(()=>{});preview.srcObject=null;view.hidden=true;$("show-self-view").hidden=true;resetPosition();previewState("Self-view stopped. The preview will return if you enable the face camera on your next recording.");}
 let display=null,microphone=null,camera=null,recorder=null,cameraRecorder=null,mix=null,context=null,destination=null,chunks=[],cameraChunks=[],downloadUrl=null,cameraDownloadUrl=null,recordingName="",cameraRecordingName="";
 function cameraState(message){$("camera-state").textContent=message;}
 function timestampName(date=new Date()){const n=v=>String(v).padStart(2,"0");return `mogwai_${date.getFullYear()}-${n(date.getMonth()+1)}-${n(date.getDate())}_${n(date.getHours())}-${n(date.getMinutes())}-${n(date.getSeconds())}.webm`;}
@@ -39,7 +76,7 @@ const status=s=>$("status").textContent=s;
 function stopTracks(stream){if(stream)stream.getTracks().forEach(t=>t.stop())}
 function reset(){
  stopTracks(display);stopTracks(microphone);stopTracks(camera);stopTracks(mix);
- display=microphone=camera=mix=null;faceVideo.srcObject=null;$("face-preview").srcObject=null;cameraState("Face camera stopped. Download the face video separately if recorded.");
+ display=microphone=camera=mix=null;clearPreview();cameraState("Face camera stopped. Download the face video separately if recorded.");
  if(context){context.close().catch(()=>{});context=null;}destination=null;
  $("start").disabled=false;$("stop").disabled=true;
 }
@@ -55,7 +92,7 @@ async function start(){
  recordingName=timestampName();$("download").download=recordingName;
  cameraRecordingName=recordingName.replace(/\.webm$/, "_face.webm");$("camera-download").download=cameraRecordingName;
  if($("mic").checked){try{microphone=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true},video:false})}catch(e){status("Microphone unavailable; continuing without it.");}}
- if($("face").checked){try{camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});faceVideo.srcObject=camera;$("face-preview").srcObject=camera;await Promise.all([faceVideo.play(),$("face-preview").play()]);cameraState("Face camera active. It will be saved separately as "+cameraRecordingName+".");}catch(e){stopTracks(camera);camera=null;$("face-preview").srcObject=null;cameraState("Face camera unavailable: "+e.message);}}else cameraState("Face camera disabled for this recording.");
+ if($("face").checked){try{camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});showPreview(camera);cameraState("Face camera active. It will be saved separately as "+cameraRecordingName+".");}catch(e){stopTracks(camera);camera=null;clearPreview();cameraState("Face camera unavailable: "+e.message);}}else cameraState("Face camera disabled for this recording.");
  const track=display.getVideoTracks()[0];track.addEventListener("ended",stop,{once:true});
  let tracks=[...display.getVideoTracks()];
  if(display.getAudioTracks().length||microphone?.getAudioTracks().length){

@@ -487,3 +487,7 @@ Networks that prevent a direct connection may require a separately configured
 relay. The player remains usable independently when signaling is unavailable.
 The QR library is the existing vendored MIT qrcodejs copy. No dialogue is
 persisted or sent to Daisy; only explicit media notes enter the local draft.
+
+### Recorder self-view
+
+The Recorder's optional face camera displays a mirrored floating self-view in the Recorder page. Drag its title bar with a finger or mouse; dragging to the right edge docks it in a compact tab. Use **Dock / Expand**, **Reset position**, or **Show self-view** to restore it. Where the browser exposes native video picture-in-picture, choose **Float across tabs** before switching tabs; permission and background camera support depend on the device/browser. Mogwai never requests an extra face stream for the preview. The screen recording remains the browser's selected screen/tab stream and the optional face recording remains a separate downloaded WebM. The preview is not composited into the screen file (though a screen capture of the view can naturally include what is visible). No preview or recording is uploaded automatically.
