@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const CHISEL = "mogwai.chisel-url.v1";
+const CHISEL_URL_KEY = "mogwai.chisel-url.v1";
 const LAST = "mogwai.shared-link.v1";
 const CONSOLE = "mogwai.share-console.v1";
 const CONSOLE_LOG = "mogwai.share-console-log.v1";
@@ -410,7 +410,7 @@ function openChisel(event) {
     const ready = media?.state === "ready";
     const record = selected.record || MogwaiShare.sharedRecord(selected, ready ? media.metadata : {}, ready ? media.cards : []);
     const target = selected.href || MogwaiShare.chiselURL($("chisel-url").value, selected.content, record);
-    try { localStorage.setItem(CHISEL, $("chisel-url").value); } catch {}
+    try { localStorage.setItem(CHISEL_URL_KEY, $("chisel-url").value); } catch {}
     status("Opening Chisel…");
     const launch = new URL(target);
     launch.searchParams.set("from", "mogwai");
@@ -421,7 +421,7 @@ $("share-form").addEventListener("submit", openChisel);
 $("shared-url").addEventListener("input", () => { status(); preview(); });
 $("chisel-url").addEventListener("input", () => { updateChiselHome(); preview(); });
 $("chisel-url").addEventListener("change", () => {
-  try { MogwaiShare.chiselURL($("chisel-url").value, "test"); localStorage.setItem(CHISEL, $("chisel-url").value); } catch {}
+  try { MogwaiShare.chiselURL($("chisel-url").value, "test"); localStorage.setItem(CHISEL_URL_KEY, $("chisel-url").value); } catch {}
 });
 $("copy-received").addEventListener("click", async () => {
   try {
@@ -537,7 +537,7 @@ window.addEventListener("appinstalled", () => { installPrompt = null; $("install
 
 $("chisel-url").value = DEFAULT_CHISEL;
 try {
-  const savedChisel = localStorage.getItem(CHISEL);
+  const savedChisel = localStorage.getItem(CHISEL_URL_KEY);
   $("chisel-url").value = !savedChisel || ["https://johnrigler.github.io/chisel/", "https://johnrigler.github.io/chisel/?v=2.8.10", "https://johnrigler.github.io/chisel/?v=2.8.11", "https://johnrigler.github.io/chisel/?v=2.8.12", "https://johnrigler.github.io/chisel/?v=2.8.13"].includes(savedChisel) ? DEFAULT_CHISEL : savedChisel;
   $("shared-url").value = sessionStorage.getItem(LAST) || "";
 } catch {}

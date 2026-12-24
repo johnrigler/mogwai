@@ -668,3 +668,10 @@ test('Mogwai uses the shared Chisel identity client and fixed local signer entry
  assert.match(html,/data-identity-clear hidden>Sign out/);
  assert.doesNotMatch(html,/id="(?:seed|wif|privateKey)"|name="(?:seed|wif|privateKey)"/i);
 });
+
+// The shared Chisel library uses the global CHISEL constructor. A lexical
+// storage-key name would shadow it and break the verifier when loaded later.
+test("Mogwai does not shadow the Chisel global",()=>{
+  assert.doesNotMatch(app,/\b(?:const|let|var)\s+CHISEL\b/);
+  assert.match(app,/const CHISEL_URL_KEY = "mogwai.chisel-url.v1"/);
+});
