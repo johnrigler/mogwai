@@ -47,6 +47,9 @@ canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:cont
 const $=id=>document.getElementById(id);
 const preview=$("face-preview"),view=$("self-view"),handle=$("self-view-handle"),dock=$("dock-self-view"),pip=$("pip-self-view");
 let dragging=null,docked=false;
+function mutePreview(){preview.defaultMuted=true;preview.muted=true;preview.volume=0;}
+mutePreview();
+preview.addEventListener("volumechange",()=>{if(!preview.muted||preview.volume!==0)mutePreview();});
 function previewState(message){$("preview-state").textContent=message;}
 function canPiP(){return document.pictureInPictureEnabled===true&&typeof preview.requestPictureInPicture==="function";}
 function clearPosition(){view.style.left="";view.style.top="";view.style.right="";view.style.bottom="";}
@@ -67,17 +70,23 @@ function updatePiP(){pip.hidden=!canPiP();pip.textContent=document.pictureInPict
 pip.addEventListener("click",async()=>{try{if(document.pictureInPictureElement===preview){await document.exitPictureInPicture();}else{if(!canPiP())return;await preview.requestPictureInPicture();}}catch(e){previewState("Floating across tabs unavailable: "+e.message+". The in-page self-view is still available.");}finally{updatePiP();}});
 preview.addEventListener("enterpictureinpicture",()=>{updatePiP();previewState("Browser picture-in-picture active. Move its native window as your browser permits.");});
 preview.addEventListener("leavepictureinpicture",()=>{updatePiP();if(!view.hidden)previewState("Self-view is back in Mogwai. Drag its title bar or dock it on the right.");});
-function showPreview(stream){preview.srcObject=stream;resetPosition();view.hidden=false;$("show-self-view").hidden=false;updatePiP();previewState(canPiP()?"Self-view active. Drag its title bar, dock it, or choose Float across tabs before switching tabs.":"Self-view active in Mogwai. This browser does not expose native picture-in-picture.");preview.play().catch(e=>{if(preview.srcObject===stream)previewState("The face recorder can continue, but the self-view did not play: "+e.message);});}
-function clearPreview(){if(document.pictureInPictureElement===preview&&typeof document.exitPictureInPicture==="function")document.exitPictureInPicture().catch(()=>{});preview.srcObject=null;view.hidden=true;$("show-self-view").hidden=true;resetPosition();previewState("Self-view stopped. The preview will return if you enable the face camera on your next recording.");}
-let display=null,microphone=null,camera=null,recorder=null,cameraRecorder=null,mix=null,context=null,destination=null,chunks=[],cameraChunks=[],downloadUrl=null,cameraDownloadUrl=null,recordingName="",cameraRecordingName="";
+function showPreview(stream){mutePreview();preview.srcObject=stream;resetPosition();view.hidden=false;$("show-self-view").hidden=false;updatePiP();previewState(canPiP()?"Self-view active. Drag its title bar, dock it, or choose Float across tabs before switching tabs.":"Self-view active in Mogwai. This browser does not expose native picture-in-picture.");preview.play().catch(e=>{if(preview.srcObject===stream)previewState("The face recorder can continue, but the self-view did not play: "+e.message);});}
+function clearPreview(){mutePreview();preview.pause();if(preview.srcObject&&document.pictureInPictureElement===preview&&typeof document.exitPictureInPicture==="function")document.exitPictureInPicture().catch(()=>{});preview.srcObject=null;view.hidden=true;$("show-self-view").hidden=true;resetPosition();previewState("Self-view stopped. The preview will return if you enable the face camera on your next recording.");}
+let display=null,microphone=null,camera=null,recorder=null,cameraRecorder=null,mix=null,context=null,destination=null,chunks=[],cameraChunks=[],downloadUrl=null,cameraDownloadUrl=null,recordingName="",cameraRecordingName="",finalizing=false;
 function cameraState(message){$("camera-state").textContent=message;}
 function timestampName(date=new Date()){const n=v=>String(v).padStart(2,"0");return `mogwai_${date.getFullYear()}-${n(date.getMonth()+1)}-${n(date.getDate())}_${n(date.getHours())}-${n(date.getMinutes())}-${n(date.getSeconds())}.webm`;}
 const status=s=>$("status").textContent=s;
 function stopTracks(stream){if(stream)stream.getTracks().forEach(t=>t.stop())}
+function releaseMedia(){
+ // Stop every unique captured or generated track; there is never a connection to speakers.
+ const streams=[display,microphone,camera,mix,destination?.stream];
+ const tracks=new Set(streams.flatMap(stream=>stream?stream.getTracks():[]));tracks.forEach(track=>track.stop());
+ display=microphone=camera=mix=null;clearPreview();
+ const audio=context;context=null;destination=null;if(audio)audio.close().catch(()=>{});
+}
 function reset(){
- stopTracks(display);stopTracks(microphone);stopTracks(camera);stopTracks(mix);
- display=microphone=camera=mix=null;clearPreview();cameraState("Face camera stopped. Download the face video separately if recorded.");
- if(context){context.close().catch(()=>{});context=null;}destination=null;
+ releaseMedia();finalizing=false;
+ if($("camera-download").hidden)cameraState("Face camera stopped. Download the face video separately if recorded.");
  $("start").disabled=false;$("stop").disabled=true;
 }
 function collectAudio(stream){if(stream&&stream.getAudioTracks().length)context.createMediaStreamSource(stream).connect(destination)}
@@ -118,11 +127,16 @@ async function start(){
  }catch(e){reset();status("Could not start recording: "+e.message);}
 }
 function stop(){
+ if(finalizing)return;
+ if(!recorder||recorder.state==="inactive"){reset();return;}
+ finalizing=true;
  if(cameraRecorder&&cameraRecorder.state!=="inactive")cameraRecorder.stop();
- if(recorder&&recorder.state!=="inactive"){recorder.stop();$("stop").disabled=true;status("Finalizing recording… Return to Mogwai to download.");
-  // Browsers may reject bringing an inactive tab to the foreground.
-  try{window.focus()}catch(_e){}
- }else reset()
+ recorder.stop();$("stop").disabled=true;status("Finalizing recording… Return to Mogwai to download.");
+ // stop() has queued each recorder's last chunk and stop event; turn off inputs and
+ // audio graph now, rather than leaving the camera/mic live until blob finalization.
+ releaseMedia();
+ // Browsers may reject bringing an inactive tab to the foreground.
+ try{window.focus()}catch(_e){}
 }
 if(typeof navigator.mediaDevices?.getDisplayMedia!=="function"||typeof window.MediaRecorder!=="function"){
  $("start").disabled=true;$("mic").disabled=true;$("face").disabled=true;
@@ -130,7 +144,7 @@ if(typeof navigator.mediaDevices?.getDisplayMedia!=="function"||typeof window.Me
  status("Screen recording is unavailable in this browser. On Android, use a device screen recorder, then open the saved video in Recast.");
 }
 $("start").addEventListener("click",start);$("stop").addEventListener("click",stop);
-window.addEventListener("beforeunload",()=>{if(cameraRecorder&&cameraRecorder.state!=="inactive")cameraRecorder.stop();if(recorder&&recorder.state!=="inactive")recorder.stop();reset();if(downloadUrl)URL.revokeObjectURL(downloadUrl)});
+window.addEventListener("beforeunload",()=>{if(cameraRecorder&&cameraRecorder.state!=="inactive")cameraRecorder.stop();if(recorder&&recorder.state!=="inactive")recorder.stop();reset();if(downloadUrl)URL.revokeObjectURL(downloadUrl);if(cameraDownloadUrl)URL.revokeObjectURL(cameraDownloadUrl)});
 })();
 </script>
 </body></html>
