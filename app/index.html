@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png?mark=mo-gwai-v1">
 <link rel="stylesheet" href="app.css?v=0.4.202">
 <script async src="https://johnrigler.github.io/chisel/chisel.share-driver.js?rev=20261117-youtube-v2847" referrerpolicy="no-referrer"></script>
+<script defer src="../../chisel/js/chisel.identity-session.js?rev=20261224-client-identity-v21125"></script>
 <script defer src="core.js?v=0.4.202"></script>
 <script defer src="user-data.js?v=0.4.202"></script>
 <script defer src="targets.js?v=0.4.202"></script>
@@ -25,6 +26,11 @@
 <body>
 <header><div class="brand"><img src="icon.svg?mark=mo-gwai-v1" width="36" height="36" alt=""><span>Mogwai<small>Share receiver · 0.4.202</small></span></div><div class="header-actions"><button type="button" data-mogwai-qr>Scan code</button><a href="./">Mogwai homepage</a><button id="install" type="button">Install Mogwai</button><button id="update-app" type="button">Update app</button><details id="tools"><summary>☰ Tools</summary><div class="tools-menu"><label class="console-toggle"><input id="console-enabled" type="checkbox"> Share console</label><p class="hint">Dump incoming share fields and keep the last 20 receipts.</p></div></details></div></header>
 <main id="mogwai-main">
+  <section class="panel" data-chisel-client-identity aria-label="Shared Chisel identity">
+    <h2>Identity</h2><p data-identity-display role="status">Checking shared identity…</p>
+    <div class="actions"><a href="https://johnrigler.github.io/chisel/identity.html?mogwaiSession=1">Sign in / switch identity</a><button type="button" data-identity-clear hidden>Sign out</button></div>
+    <p class="hint">Choose a currency and key in Chisel. Your verified public identity follows you into Chisel and Lantern on this browser. Signing and spending still require your own key.</p>
+  </section>
   <section class="panel launcher" aria-labelledby="home-heading">
     <h2 id="home-heading">Home</h2>
     <p><a id="launcher-source" href="https://johnrigler.github.io/" rel="noreferrer">johnrigler.github.io</a></p>

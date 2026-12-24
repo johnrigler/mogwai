@@ -659,3 +659,12 @@ test("remembered token fails closed if server stops advertising private inbox",a
   assert.equal(calls[0][1].headers,undefined);
   assert.match(ui.nodes.get("daisy-write-status").textContent,/does not advertise the private Daisy inbox/);
 });
+
+test('Mogwai uses the shared Chisel identity client and fixed local signer entry point',()=>{
+ const html=readFileSync(path.join(__dirname,'../app/index.html'),'utf8');
+ assert.match(html,/src="\.\.\/\.\.\/chisel\/js\/chisel\.identity-session\.js\?rev=/);
+ assert.match(html,/data-chisel-client-identity aria-label="Shared Chisel identity"/);
+ assert.match(html,/href="https:\/\/johnrigler\.github\.io\/chisel\/identity\.html\?mogwaiSession=1"/);
+ assert.match(html,/data-identity-clear hidden>Sign out/);
+ assert.doesNotMatch(html,/id="(?:seed|wif|privateKey)"|name="(?:seed|wif|privateKey)"/i);
+});
