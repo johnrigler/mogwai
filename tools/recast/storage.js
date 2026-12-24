@@ -67,9 +67,9 @@
       await request(base, '/v1/put', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-FileProxy-Token': token }, body: encoded });
     } };
   }
-  async function shareReceipt({url,token,receipt,place}) {
+  async function shareReceipt({url,token,receipt,place,privateQueueOnly=false}) {
     const base=endpoint(url);
-    if (typeof token !== 'string' || !token) throw new Error('Enter the Mogwai share token (or local operator write token). It stays in memory.');
+    if (typeof token !== 'string' || !token) throw new Error('Enter the Mogwai share token (or local operator write token).');
     const health=await request(base,'/v1/health');
     if(health.service!=='fileproxy'||health.version!==1) throw new Error('Unexpected FileProxy health response.');
     if(health.capabilities?.mogwaiShareInbox===true) {
@@ -80,7 +80,7 @@
       if(result.status!=='queued'||result.receiptId!==receipt.id||result.archiveYear!==place.year||result.archivePath!==expected||typeof result.sha256!=='string'||! /^[0-9a-f]{64}$/.test(result.sha256)) throw new Error('Private queue receipt was not confirmed.');
       return {state:'queued',target:place.directory+'/'+expected};
     }
-    if(!['localhost','127.0.0.1','[::1]'].includes(new URL(base).hostname)) throw new Error('This target does not advertise the private Daisy inbox. Use a local Daisy folder instead.');
+    if(privateQueueOnly || !['localhost','127.0.0.1','[::1]'].includes(new URL(base).hostname)) throw new Error('This target does not advertise the private Daisy inbox. Use a local Daisy folder instead.');
     const local=await proxy({url,token,root:place.root,folder:place.folder,verifiedHealth:health});
     await local.write(place.file,JSON.stringify(receipt,null,2)+'\n');
     return {state:'local',target:local.label+'/'+place.file};
@@ -96,5 +96,5 @@
     catch (error) { throw new Error('Save stopped after ' + saved + '/' + files.length + ' files in ' + target.label + '/' + folder + '. ' + error.message); }
     return target.label + '/' + folder;
   }
-  root.MogwaiRecastStorage = Object.freeze({ isoWeek, defaults, path, directory, proxy, shareReceipt, snapshot, bundle });
+  root.MogwaiRecastStorage = Object.freeze({ isoWeek, defaults, path, directory, endpoint, proxy, shareReceipt, snapshot, bundle });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

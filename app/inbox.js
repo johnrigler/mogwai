@@ -1,6 +1,7 @@
 (function (root) {
   "use strict";
   const KEY = "mogwai.share-inbox.v1";
+  const CREDENTIAL = "mogwai.share-token.v1";
   function read(storage) {
     const raw = storage.getItem(KEY);
     if (raw === null) return [];
@@ -28,9 +29,42 @@
     const now = dateForWeek(item), config = daisy.defaults(now);
     return {...config, now, file:"mogwai/inbox/share-" + item.receivedAt.replace(/[-:.]/g,"") + "-" + item.id + ".json"};
   }
-  async function writeFileProxy(item, url, token, daisy = root.MogwaiRecastStorage) {
+  // This is browser-origin storage, not a password vault. It is separate
+  // from inbox records/exports, opt-in, and only usable for the exact HTTPS
+  // service base and its advertised private share queue.
+  function credentialEndpoint(url, daisy = root.MogwaiRecastStorage) {
+    try {
+      const base=daisy.endpoint(url);
+      return new URL(base).protocol==="https:" ? base : "";
+    } catch { return ""; }
+  }
+  function validRememberedToken(token) {
+    return typeof token==="string" && /^[!-~]{16,256}$/.test(token);
+  }
+  function rememberedToken(storage,url) {
+    const base=credentialEndpoint(url);
+    if(!base)return "";
+    try {
+      const saved=JSON.parse(storage.getItem(CREDENTIAL));
+      return saved?.base===base && validRememberedToken(saved.token) ? saved.token : "";
+    } catch { return ""; }
+  }
+  function hasRememberedToken(storage) {
+    try { return storage.getItem(CREDENTIAL)!==null; } catch { return false; }
+  }
+  function rememberToken(storage,url,token) {
+    const base=credentialEndpoint(url);
+    if(!base || !validRememberedToken(token)) throw Error("Only a dedicated HTTPS share token can be remembered.");
+    storage.setItem(CREDENTIAL,JSON.stringify({base,token}));
+    if(rememberedToken(storage,url)!==token) throw Error("Browser did not retain the token.");
+  }
+  function forgetToken(storage) {
+    storage.removeItem(CREDENTIAL);
+    if(storage.getItem(CREDENTIAL)!==null)throw Error("Browser did not remove the saved token.");
+  }
+  async function writeFileProxy(item, url, token, daisy = root.MogwaiRecastStorage, privateQueueOnly=false) {
     const place = destination(item, daisy);
-    return daisy.shareReceipt({url,token,receipt:item,place});
+    return daisy.shareReceipt({url,token,receipt:item,place,privateQueueOnly});
   }
   async function writeFolder(item, handle, daisy = root.MogwaiRecastStorage) {
     const place = destination(item, daisy);
@@ -39,5 +73,5 @@
     await folder.write(place.file,content(item));
     return folder.label + "/" + place.file;
   }
-  root.MogwaiInbox = Object.freeze({KEY,read,save,remove,content,destination,writeFileProxy,writeFolder});
+  root.MogwaiInbox = Object.freeze({KEY,read,save,remove,content,destination,writeFileProxy,writeFolder,credentialEndpoint,rememberedToken,hasRememberedToken,rememberToken,forgetToken});
 })(typeof window === "object" ? window : globalThis);

@@ -23,7 +23,7 @@ const SYSTEM_TEST = {title: "Mogwai sharing test", text: "Mogwai system-share te
 let selected = null, installPrompt = null, receiptText = "";
 let consoleEnabled = false, consoleEntries = [];
 let activeInboxItem = null, activeInboxDraft = "", inboxSelection = "";
-let currentReceipt = null, storageProblem = "";
+let currentReceipt = null, storageProblem = "", daisyWriteInFlight = false;
 function listInbox() {
   try { return MogwaiInbox.read(localStorage); }
   catch (error) { storageProblem = error.message; return []; }
@@ -44,8 +44,9 @@ function renderInbox() {
   select.value=inboxSelection;
   const selected=items.find(item=>item.id===inboxSelection);
   $("inbox-preview").textContent=selected ? MogwaiInbox.content(selected) : "";
-  $("inbox-open").disabled=$("inbox-remove").disabled=$("daisy-proxy-write").disabled=!selected;
-  $("daisy-folder-write").disabled=!selected || typeof window.showDirectoryPicker !== "function";
+  $("inbox-open").disabled=$("inbox-remove").disabled=!selected;
+  $("daisy-proxy-write").disabled=!selected || daisyWriteInFlight;
+  $("daisy-folder-write").disabled=!selected || daisyWriteInFlight || typeof window.showDirectoryPicker !== "function";
   $("inbox-export").disabled=!items.length;
   $("inbox-status").textContent=storageProblem ? "Inbox storage unavailable: "+storageProblem+" Current received fields remain visible; copy them before leaving." : "Kept on this browser. Select, export, or remove individual shares; nothing is published automatically.";
   if (selected) {
@@ -98,23 +99,63 @@ $("save-mogwai").addEventListener("click",()=>{
   if(item){activeInboxDraft=draft;currentReceipt=fields;status("Saved in Mogwai.");}
   else status("Could not retain this item. Copy the received fields before leaving.",true);
 });
+function syncDaisyTokenUI({reset=false}={}) {
+  const url=$("daisy-proxy-url").value, saved=MogwaiInbox.rememberedToken(localStorage,url);
+  const remember=$("daisy-remember-token"), input=$("daisy-proxy-token");
+  remember.disabled=!MogwaiInbox.credentialEndpoint(url);
+  if(reset || remember.disabled)remember.checked=!!saved;
+  input.placeholder=saved && remember.checked ? "Remembered for this FileProxy" : "";
+  $("daisy-forget-token").disabled=!MogwaiInbox.hasRememberedToken(localStorage);
+  $("daisy-token-status").textContent=saved && remember.checked ? "Token remembered on this device. No need to re-enter it." :
+    remember.disabled ? "Remembering requires an HTTPS FileProxy." : remember.checked ? "The token will be remembered after a confirmed private queue write." : "Token not remembered for this server.";
+}
+function forgetDaisyToken() {
+  $("daisy-remember-token").checked=false;
+  $("daisy-proxy-token").value="";
+  try {MogwaiInbox.forgetToken(localStorage);syncDaisyTokenUI();}
+  catch { $("daisy-token-status").textContent="Could not erase the saved token. Clear browser site data to remove it."; }
+}
+$("daisy-remember-token").addEventListener("change",()=>{
+  if(!$("daisy-remember-token").checked && MogwaiInbox.hasRememberedToken(localStorage))forgetDaisyToken();
+  else syncDaisyTokenUI();
+});
+$("daisy-forget-token").addEventListener("click",forgetDaisyToken);
+function daisyTargetChanged() {
+  $("daisy-proxy-token").value="";
+  syncDaisyTokenUI({reset:true});
+}
+$("daisy-proxy-url").addEventListener("input",daisyTargetChanged);
+$("daisy-proxy-url").addEventListener("change",daisyTargetChanged);
 async function writeDaisy(mode) {
-  const item=selectedInboxItem();if(!item)return;
-  const button=$("daisy-"+mode+"-write");
-  button.disabled=true;
+  const item=selectedInboxItem();if(!item || daisyWriteInFlight)return;
+  daisyWriteInFlight=true;renderInbox();
   $("daisy-write-status").textContent="Writing the selected receipt…";
+  let retentionWarning="";
   try {
     let result;
     if(mode==="folder") {
       const handle=await window.showDirectoryPicker({mode:"readwrite"});
       result={state:"local",target:await MogwaiInbox.writeFolder(item,handle)};
     } else {
-      const token=$("daisy-proxy-token").value;
-      result=await MogwaiInbox.writeFileProxy(item,$("daisy-proxy-url").value,token);
+      const url=$("daisy-proxy-url").value, base=MogwaiInbox.credentialEndpoint(url);
+      const remember=$("daisy-remember-token").checked===true && !!base;
+      const entered=$("daisy-proxy-token").value;
+      const token=entered || (remember ? MogwaiInbox.rememberedToken(localStorage,url) : "");
+      result=await MogwaiInbox.writeFileProxy(item,url,token,undefined,remember);
+      // Persist only after the exact private queue accepts the receipt, and
+      // only if the user has not changed server or unticked remember meanwhile.
+      if(result.state==="queued" && remember && entered && $("daisy-remember-token").checked &&
+          MogwaiInbox.credentialEndpoint($("daisy-proxy-url").value)===base) {
+        try {MogwaiInbox.rememberToken(localStorage,url,entered);}
+        catch {retentionWarning="Queued successfully, but the browser could not remember this token.";}
+      }
     }
     $("daisy-write-status").textContent=result.state==="queued" ? "Queued for private Daisy: "+result.target+". Not yet confirmed on GitHub. The original remains in Mogwai." : "Saved to "+result.target+". Not committed to GitHub. Sync private Daisy to make it available to other agents.";
   } catch(error) { $("daisy-write-status").textContent=(error.name==="AbortError"?"Canceled.":"Daisy write not confirmed: "+error.message)+ " Item remains in Mogwai."; }
-  finally { $("daisy-proxy-token").value="";renderInbox(); }
+  finally {
+    $("daisy-proxy-token").value="";daisyWriteInFlight=false;renderInbox();syncDaisyTokenUI();
+    if(retentionWarning)$("daisy-token-status").textContent=retentionWarning;
+  }
 }
 $("daisy-folder-write").addEventListener("click",()=>writeDaisy("folder"));
 $("daisy-proxy-write").addEventListener("click",()=>writeDaisy("proxy"));
@@ -572,9 +613,10 @@ function receiveFromLocation() {
   renderInbox();
 }
 if (window.MogwaiTargets?.active()?.fileproxy) $("daisy-proxy-url").value=window.MogwaiTargets.active().fileproxy;
+syncDaisyTokenUI({reset:true});
 updateChiselHome();
 receiveFromLocation();
-window.addEventListener("mogwai-target-change", () => { if(window.MogwaiTargets?.active()?.fileproxy) $("daisy-proxy-url").value=window.MogwaiTargets.active().fileproxy; syncMetadata(true); });
+window.addEventListener("mogwai-target-change", () => { if(window.MogwaiTargets?.active()?.fileproxy) {$("daisy-proxy-url").value=window.MogwaiTargets.active().fileproxy; daisyTargetChanged();} syncMetadata(true); });
 window.addEventListener("hashchange", receiveFromLocation);
 if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => { $("offline-status").textContent = "Share receiver ready · 0.4.201. Installed Mogwai can receive shared text and links."; }).catch(() => { $("offline-status").textContent = "Share setup failed. Reload this page online."; });

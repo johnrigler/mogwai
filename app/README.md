@@ -44,9 +44,15 @@ release; other years may still be saved locally. A loopback-only legacy
 `/v1/put` fallback writes a registered local Daisy root for manual sync. Never
 register private Daisy on a publicly readable service. The dedicated Mogwai share
 token is accepted only by the private inbox; an existing operator write token
-also works. Use a password manager if desired. The token stays in memory and
-clears after the attempt; receipt data is not sent during health
-checks. Existing receipts are never overwritten and failed writes leave
+also works for a one-time write. Use a password manager if desired. The token
+input clears after each attempt. On a trusted device, the user may explicitly
+remember the dedicated share token after a confirmed private queue write.
+Mogwai stores it separately from inbox receipts in browser-origin storage, not
+a password vault; other pages on the same origin can read it. It is reused only
+for the exact HTTPS FileProxy base and advertised private inbox, never for a
+legacy local write or a changed server. Forgetting or unchecking removes the
+saved token, and the token is not included in receipt data, inbox exports or
+health checks. Existing receipts are never overwritten and failed writes leave
 the original item in Mogwai.
 
 The launcher groups Chisel (using the saved Chisel address), Recorder, Image

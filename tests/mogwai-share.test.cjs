@@ -583,3 +583,79 @@ test("remote legacy FileProxy root is not used for a private receipt",async()=>{
  assert.match(ui.nodes.get("daisy-write-status").textContent,/does not advertise the private Daisy inbox/);
  assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1")).length,1);
 });
+
+const savedTokenKey="mogwai.share-token.v1";
+const endpoint="https://rigler.org/fileproxy/";
+const credentialFixture="synthetic-share-token-for-tests";
+function queuedProxy(calls, {fail=false, capability=true}={}) {
+  return async (url,opts={}) => {
+    calls.push([url,opts]);
+    if(url.endsWith("/v1/health"))return {ok:true,json:async()=>({ok:true,service:"fileproxy",version:1,roots:[],capabilities:{mogwaiShareInbox:capability}})};
+    if(fail)return {ok:false,status:403,json:async()=>({ok:false,error:"Denied"})};
+    const item=JSON.parse(opts.body),t=new Date(item.receivedAt),stamp=item.receivedAt.replace(/[-:.]/g,"");
+    const day=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate()));
+    day.setUTCDate(day.getUTCDate()+4-(day.getUTCDay()||7));
+    const year=day.getUTCFullYear(),week=String(Math.ceil(((day-Date.UTC(year,0,1))/86400000+1)/7)).padStart(2,"0");
+    return {ok:true,json:async()=>({ok:true,status:"queued",receiptId:item.id,archiveYear:year,archivePath:week+"/mogwai/inbox/share-"+stamp+"-"+item.id+".json",sha256:"b".repeat(64)})};
+  };
+}
+function setDaisyURL(ui,url=endpoint) {
+  const field=ui.nodes.get("daisy-proxy-url");field.value=url;field.listeners.change();
+}
+test("remember is opt-in, stores only after a private queue receipt and reuses without filling password",async()=>{
+  const calls=[],ui=controller({text:"synthetic private link"},{fetch:queuedProxy(calls)});
+  setDaisyURL(ui);
+  const checkbox=ui.nodes.get("daisy-remember-token"),field=ui.nodes.get("daisy-proxy-token");
+  assert.equal(checkbox.checked,false);
+  checkbox.checked=true;checkbox.listeners.change();field.value=credentialFixture;
+  assert.equal(ui.storage.has(savedTokenKey),false);
+  await ui.nodes.get("daisy-proxy-write").listeners.click();
+  assert.equal(JSON.parse(ui.storage.get(savedTokenKey)).token,credentialFixture);
+  assert.equal(field.value,"");
+  assert.equal(JSON.stringify(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))).includes(credentialFixture),false);
+  assert.match(ui.nodes.get("daisy-token-status").textContent,/Token remembered/);
+  const freshCalls=[],fresh=controller(null,{storage:[...ui.storage],fetch:queuedProxy(freshCalls)});
+  setDaisyURL(fresh,"https://rigler.org/fileproxy");
+  assert.equal(fresh.nodes.get("daisy-proxy-token").value,"");
+  assert.equal(fresh.nodes.get("daisy-remember-token").checked,true);
+  await fresh.nodes.get("daisy-proxy-write").listeners.click();
+  assert.equal(freshCalls.length,2);
+  assert.equal(freshCalls[1][1].headers["X-FileProxy-Token"],credentialFixture);
+  assert.equal(freshCalls[1][0],"https://rigler.org/fileproxy/v1/mogwai-share");
+  fresh.nodes.get("daisy-forget-token").listeners.click();
+  assert.equal(fresh.storage.has(savedTokenKey),false);
+  assert.equal(fresh.nodes.get("daisy-remember-token").checked,false);
+  assert.equal(fresh.nodes.get("daisy-proxy-token").value,"");
+});
+test("a remembered credential never follows a changed host or endpoint path",async()=>{
+  const calls=[],ui=controller({text:"synthetic"},{storage:[[savedTokenKey,JSON.stringify({base:"https://rigler.org/fileproxy",token:credentialFixture})]],fetch:queuedProxy(calls)});
+  for(const url of ["https://rigler.org/different/","https://another.test/fileproxy/","http://127.0.0.1:7799/"]){
+    setDaisyURL(ui,url);
+    assert.equal(ui.nodes.get("daisy-remember-token").checked,false);
+    assert.equal(ui.nodes.get("daisy-proxy-token").value,"");
+    await ui.nodes.get("daisy-proxy-write").listeners.click();
+    assert.equal(calls.length,0);
+  }
+  setDaisyURL(ui);
+  assert.equal(ui.nodes.get("daisy-remember-token").checked,true);
+  ui.nodes.get("daisy-remember-token").checked=false;ui.nodes.get("daisy-remember-token").listeners.change();
+  assert.equal(ui.storage.has(savedTokenKey),false);
+});
+test("failed or non-opted-in writes never remember credentials",async()=>{
+  for(const [remember,fail] of [[true,true],[false,false]]){
+    const calls=[],ui=controller({text:"synthetic"},{fetch:queuedProxy(calls,{fail})});
+    setDaisyURL(ui);ui.nodes.get("daisy-remember-token").checked=remember;
+    ui.nodes.get("daisy-proxy-token").value=credentialFixture;
+    await ui.nodes.get("daisy-proxy-write").listeners.click();
+    assert.equal(ui.storage.has(savedTokenKey),false);
+    assert.equal(ui.nodes.get("daisy-proxy-token").value,"");
+  }
+});
+test("remembered token fails closed if server stops advertising private inbox",async()=>{
+  const calls=[],ui=controller({text:"synthetic"},{storage:[[savedTokenKey,JSON.stringify({base:"https://rigler.org/fileproxy",token:credentialFixture})]],fetch:queuedProxy(calls,{capability:false})});
+  setDaisyURL(ui);
+  await ui.nodes.get("daisy-proxy-write").listeners.click();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][1].headers,undefined);
+  assert.match(ui.nodes.get("daisy-write-status").textContent,/does not advertise the private Daisy inbox/);
+});
