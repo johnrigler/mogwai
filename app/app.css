@@ -31,3 +31,55 @@ main{padding-top:24px}.send-panel h1{font-size:26px;line-height:1.2;letter-spaci
 .lantern-game-thumb small { font:11px/1.2 system-ui,sans-serif; overflow-wrap:anywhere; }
 
 #inbox-select{width:100%;min-width:0;background:#10181f;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:10px;font:14px system-ui}#daisy-write-panel{margin-top:16px}#daisy-write-panel button{margin-top:8px}
+
+/* Each launcher choice is a complete, visual banner, with original CSS-only
+   artwork. No external logo, tracking request, or remote asset is needed. */
+.launcher .tool-grid{grid-auto-rows:1fr}
+.launcher .tool-grid.single-choice{grid-template-columns:minmax(0,1fr)}
+.launcher .tool-tile{
+  --banner-base:#28415b;--banner-accent:#557e9c;--banner-shape:#80a8c6;
+  position:relative;isolation:isolate;overflow:hidden;min-width:0;min-height:132px;
+  justify-content:center;padding:17px 18px;
+  border:1px solid var(--banner-accent);color:#f6f9fc;
+  background:linear-gradient(114deg,#0d1723 1%,#102034 46%,transparent 135%),
+    linear-gradient(145deg,var(--banner-base),var(--banner-accent));
+}
+.launcher .tool-tile::before,.launcher .tool-tile::after{
+  content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;
+}
+.launcher .tool-tile::before{
+  background:repeating-linear-gradient(135deg,transparent 0 22px,var(--banner-shape) 23px 24px,transparent 25px 44px);
+  opacity:.11;
+}
+.launcher .tool-tile::after{
+  background:var(--banner-shape);opacity:.22;
+  clip-path:polygon(100% 0,100% 100%,44% 100%,59% 79%,69% 79%,69% 61%,81% 61%,81% 38%,91% 38%,91% 17%);
+}
+.launcher .tool-tile[data-banner-theme="ledger"]{--banner-base:#473219;--banner-accent:#99743d;--banner-shape:#e8b866}
+.launcher .tool-tile[data-banner-theme="archive"]{--banner-base:#24483b;--banner-accent:#4b886f;--banner-shape:#81c49e}
+.launcher .tool-tile[data-banner-theme="network"]{--banner-base:#21465b;--banner-accent:#457c94;--banner-shape:#76bbd8}
+.launcher .tool-tile[data-banner-theme="media"]{--banner-base:#543148;--banner-accent:#a76482;--banner-shape:#e9a7bf}
+.launcher .tool-tile[data-banner-theme="studio"]{--banner-base:#3b2859;--banner-accent:#8069aa;--banner-shape:#cab2ed}
+.launcher .tool-tile[data-banner-theme="world"]{--banner-base:#44355a;--banner-accent:#9977ac;--banner-shape:#d5b5e4}
+.launcher .tool-tile[data-banner-theme="security"]{--banner-base:#26485a;--banner-accent:#5893a3;--banner-shape:#a2ecdf}
+.launcher .tool-tile[data-banner-theme="voxel"]{
+  --banner-base:#263c69;--banner-accent:#7b8d46;--banner-shape:#c1d071;
+  background:linear-gradient(105deg,#101b30 8%,#172c45 44%,#34546bba 77%,transparent 150%),
+    linear-gradient(180deg,#769cb2 0 57%,#647c47 57% 71%,#34492d 71% 100%);
+  min-height:174px;
+}
+.launcher .tool-tile[data-banner-theme="voxel"]::before{
+  inset:12% 0 0 28%;opacity:.26;background:#c9cfa0;
+  clip-path:polygon(0 72%,0 62%,14% 62%,14% 52%,24% 52%,24% 37%,35% 37%,35% 62%,45% 62%,45% 43%,54% 43%,54% 28%,67% 28%,67% 43%,76% 43%,76% 11%,86% 11%,86% 35%,100% 35%,100% 100%,0 100%);
+}
+.launcher .tool-tile[data-banner-theme="voxel"]::after{
+  inset:43% 0 0 42%;background:#233a27;opacity:.6;
+  clip-path:polygon(0 100%,0 82%,14% 82%,14% 70%,29% 70%,29% 47%,44% 47%,44% 58%,58% 58%,58% 32%,70% 32%,70% 13%,85% 13%,85% 0,100% 0,100% 100%);
+}
+.launcher .tool-tile strong{font-size:clamp(18px,3vw,23px);font-weight:750;line-height:1.15;letter-spacing:-.02em;text-shadow:0 1px 6px #101827}
+.launcher .tool-tile small{font-size:13px;color:#edf4f9;line-height:1.42;margin-top:7px;text-shadow:0 1px 4px #101827}
+.launcher .tool-tile a,.launcher .tile-action{font-size:14px;font-weight:650;color:#ffe0ad;margin-top:8px;line-height:1.4;text-decoration:underline;text-underline-offset:3px}
+.launcher .tool-tile a{min-height:28px;align-content:center}
+.launcher .tool-tile[href]:hover,.launcher .tool-tile:focus-within{border-color:#ffe0ad;box-shadow:inset 0 0 0 1px #ffe0ad}
+@media(max-width:420px){.launcher .tool-grid{grid-template-columns:minmax(0,1fr)}.launcher .tool-tile{min-height:112px;padding:14px 16px}.launcher .tool-tile[data-banner-theme="voxel"]{min-height:174px}}
+@media(orientation:landscape) and (min-width:600px){.launcher .tool-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.launcher .tool-grid.single-choice{grid-template-columns:minmax(0,1fr)}}

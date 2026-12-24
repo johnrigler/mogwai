@@ -11,6 +11,22 @@
     return url.href;
   }
 
+  // Only fixed local palette names are returned, even for a user-supplied home page.
+  function bannerTheme(name, href) {
+    let host = "", path = "";
+    try { const url = new URL(href); host = url.hostname; path = url.pathname; } catch {}
+    const label = (String(name || "") + " " + path).toLowerCase();
+    if (host === "orthoverse.land" || /\borthoverse\b/.test(label)) return "voxel";
+    if (/\b(lantern|zork|game|dark star)\b/.test(label)) return "world";
+    if (/\b(chisel|ledger|bitcoin|ethereum|wallet|crypto)\b/.test(label)) return "ledger";
+    if (/\b(guard|security|identity)\b/.test(label)) return "security";
+    if (/\b(daisy|archive|github|commons|repository|fileproxy)\b/.test(label)) return "archive";
+    if (/\b(recorder|audio|video|media|music|recast)\b/.test(label)) return "media";
+    if (/\b(image|studio|art|factory|design)\b/.test(label)) return "studio";
+    if (/\b(ssh|termux|mail|proton|network|rigler)\b/.test(label)) return "network";
+    return "default";
+  }
+
   function isOwnHome(value, current) {
     try {
       const href = new URL(value);
@@ -53,7 +69,7 @@
     return result;
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = {httpsURL, isOwnHome, links};
+  if (typeof module !== "undefined" && module.exports) module.exports = {httpsURL, isOwnHome, links, bannerTheme};
   if (!root.document) return;
   const $ = id => document.getElementById(id);
   let home = DEFAULT, controller;
@@ -94,6 +110,7 @@
       for (const row of rows) {
         const a = document.createElement("a");
         a.className = "tool-tile";
+        a.dataset.bannerTheme = bannerTheme(row.name, row.href);
         const href = new URL(row.href);
         if (href.origin === new URL(DEFAULT).origin && /^\/chisel(?:\/(?:index\.html)?)?$/.test(href.pathname))
           href.searchParams.set("from", "mogwai");
@@ -111,7 +128,9 @@
           a.append(label,previews);
           root.MogwaiTargets?.renderLanternPreview?.(previews);
         } else {
-          a.textContent = row.name;
+          const label = document.createElement("strong");
+          label.textContent = row.name;
+          a.append(label);
         }
         $("home-projects").append(a);
       }

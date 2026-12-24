@@ -33,11 +33,30 @@ test("Orthoverse is a permanent Home tile with local public identity and a clean
   const home = html.match(/<section class="panel launcher" aria-labelledby="home-heading">([\s\S]*?)<\/section>/)[1];
   // The custom home loader replaces only #home-projects; the game tile is independent of it.
   assert.match(home, /<div class="tool-grid" id="home-projects"><\/div>[\s\S]*id="orthoverse-tile"/);
-  const tile = home.match(/<div id="orthoverse-tile"[^>]*>[\s\S]*?<\/div>/)[0];
+  const tile = home.match(/<a id="orthoverse-tile"[^>]*>[\s\S]*?<\/a>/)[0];
   assert.match(tile, /data-chisel-client-identity/);
   assert.match(tile, /data-identity-display/);
-  const link = tile.match(/<a href="([^"]+)" target="_blank" rel="noopener noreferrer"[^>]*>/)[1];
+  const link = tile.match(/href="([^"]+)" target="_blank" rel="noopener noreferrer"/)[1];
   assert.equal(link, "https://orthoverse.land/play/");
   assert.match(tile, /own wallet authorization/);
   assert.doesNotMatch(tile, /<iframe\b|<script\b|\bonclick=/i);
+});
+
+test("full launcher choice banners use only fixed local themes, including custom home projects", () => {
+  const {bannerTheme} = require("../app/home-launcher.js");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "../app/index.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "../app/app.css"), "utf8");
+  const staticChoices = html.match(/<(?:a|div) [^>]*class="tool-tile(?: lantern-tile)?"[^>]*>/g);
+  assert.ok(staticChoices.length >= 14);
+  assert.ok(staticChoices.every(choice => /data-banner-theme="(?:voxel|world|ledger|archive|network|security|media|studio)"/.test(choice)));
+  assert.equal(bannerTheme("Game portal", "https://orthoverse.land/play/"), "voxel");
+  assert.equal(bannerTheme("Chisel", "https://johnrigler.github.io/chisel/"), "ledger");
+  assert.equal(bannerTheme("Daisy 2026", "https://example.test/daisy/"), "archive");
+  assert.equal(bannerTheme("Other custom tool", "https://example.test/other"), "default");
+  assert.equal(bannerTheme("x;url(https://remote.test/x)", "https://example.test/other"), "default");
+  assert.match(css, /\.launcher \.tool-tile\s*\{[\s\S]*?background:linear-gradient/);
+  assert.match(css, /@media\(max-width:420px\)[\s\S]*?grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css, /@media\(orientation:landscape\).*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
 });

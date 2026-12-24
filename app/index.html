@@ -37,14 +37,14 @@
     <div class="tool-grid" id="home-projects"></div>
     <p id="launcher-status" class="hint" role="status"></p>
     <h3>Games</h3>
-    <div class="tool-grid" aria-label="Games">
-      <div id="orthoverse-tile" class="tool-tile" data-chisel-client-identity>
+    <div class="tool-grid single-choice" aria-label="Games">
+      <a id="orthoverse-tile" class="tool-tile" data-banner-theme="voxel" data-chisel-client-identity href="https://orthoverse.land/play/" target="_blank" rel="noopener noreferrer">
         <strong>Orthoverse</strong>
-        <small>Ethereum land and an online world</small>
+        <small>Ethereum land · Account, wallet or guest</small>
         <small>Local Chisel identity: <span data-identity-display role="status">Checking shared identity…</span></small>
-        <a href="https://orthoverse.land/play/" target="_blank" rel="noopener noreferrer">Open Orthoverse ↗</a>
-        <small>Use a browser with a supported Ethereum wallet (such as MetaMask), or the game's account or guest option. Your Mogwai identity stays here. Orthoverse requests its own wallet authorization; choose the corresponding account in your wallet if you want to use the same identity.</small>
-      </div>
+        <span class="tile-action">Play in browser ↗</span>
+        <small>Orthoverse requests its own wallet authorization. Choose the corresponding Ethereum wallet account (such as MetaMask); your Mogwai identity stays here.</small>
+      </a>
     </div>
     <details>
       <summary>Change home page</summary>
@@ -59,19 +59,19 @@
   <details class="panel launcher" aria-label="Mogwai tools">
     <summary>Mogwai tools</summary>
     <div class="tool-grid">
-      <a class="tool-tile" href="https://johnrigler.github.io/chisel/content-guard.html"><strong>Security · Content Guard</strong><small>Chisel’s ledger safety policy and privacy boundaries</small></a>
-      <a id="chisel-home" class="tool-tile" href="https://johnrigler.github.io/chisel/"><strong>Chisel</strong><small>Ledger portal</small></a>
-      <div class="tool-tile"><strong>Daisy 2026</strong><small>Private archive · read-only local browser</small><a href="http://127.0.0.1:39692/" rel="noreferrer">Browse local archive</a><a href="https://github.com/johnrigler/daisy_2026" rel="noreferrer">Open private GitHub repository</a></div>
-      <a class="tool-tile" href="http://127.0.0.1:39693/" rel="noreferrer"><strong>GitHub</strong><small>Local repository administration</small></a>
-      <a class="tool-tile" href="http://127.0.0.1:1132/" rel="noreferrer"><strong>Termux / rigler.org</strong><small>Local login and remote service control</small></a>
-      <a class="tool-tile" href="https://johnrigler.github.io/mogwai/app/android/Mogwai-SSH-Pilot.apk" download><strong>Native Mogwai APK</strong><small>Direct Android download</small></a>
-      <a class="tool-tile" href="http://127.0.0.1:1132/ssh" rel="noreferrer"><strong>SSH</strong><small>Test a local identity on rigler.org</small></a>
-      <div class="tool-tile"><strong>Email</strong><small>rigler.org</small><a href="intent://inbox#Intent;scheme=mogwai;package=org.rigler.mogwai;S.browser_fallback_url=https%3A%2F%2Fjohnrigler.github.io%2Fmogwai%2Fapp%2F%3Fnative-update%3D1;end">Open native inbox</a><a href="http://127.0.0.1:1132/rigler-inbox" rel="noreferrer">Local SSH inbox and compose</a></div>
-      <a class="tool-tile" href="http://127.0.0.1:1132/mail" rel="noreferrer"><strong>Proton Mail</strong><small>Local composer and SMTP bridge</small></a>
-      <a class="tool-tile" href="./recorder/"><strong>Recorder</strong><small>Screen and audio</small></a>
-      <a class="tool-tile" href="./tools/image-factory/"><strong>Image Factory</strong><small>PNG and GIF</small></a>
-      <a class="tool-tile" href="./tools/media-notes/"><strong>Media Notes</strong><small>QR phone controller · Watch &amp; react · weekly Fiona draft</small></a>
-      <div class="tool-tile lantern-tile"><strong>Lantern</strong><span class="lantern-game-previews" id="lantern-game-previews" aria-label="Lantern games"></span><small id="lantern-state" role="status">Checking configured server…</small><a id="lantern-launch" hidden>Open Lantern</a></div>
+      <a class="tool-tile" data-banner-theme="security" href="https://johnrigler.github.io/chisel/content-guard.html"><strong>Security · Content Guard</strong><small>Chisel’s ledger safety policy and privacy boundaries</small></a>
+      <a id="chisel-home" class="tool-tile" data-banner-theme="ledger" href="https://johnrigler.github.io/chisel/"><strong>Chisel</strong><small>Ledger portal</small></a>
+      <div class="tool-tile" data-banner-theme="archive"><strong>Daisy 2026</strong><small>Private archive · read-only local browser</small><a href="http://127.0.0.1:39692/" rel="noreferrer">Browse local archive</a><a href="https://github.com/johnrigler/daisy_2026" rel="noreferrer">Open private GitHub repository</a></div>
+      <a class="tool-tile" data-banner-theme="archive" href="http://127.0.0.1:39693/" rel="noreferrer"><strong>GitHub</strong><small>Local repository administration</small></a>
+      <a class="tool-tile" data-banner-theme="network" href="http://127.0.0.1:1132/" rel="noreferrer"><strong>Termux / rigler.org</strong><small>Local login and remote service control</small></a>
+      <a class="tool-tile" data-banner-theme="network" href="https://johnrigler.github.io/mogwai/app/android/Mogwai-SSH-Pilot.apk" download><strong>Native Mogwai APK</strong><small>Direct Android download</small></a>
+      <a class="tool-tile" data-banner-theme="network" href="http://127.0.0.1:1132/ssh" rel="noreferrer"><strong>SSH</strong><small>Test a local identity on rigler.org</small></a>
+      <div class="tool-tile" data-banner-theme="network"><strong>Email</strong><small>rigler.org</small><a href="intent://inbox#Intent;scheme=mogwai;package=org.rigler.mogwai;S.browser_fallback_url=https%3A%2F%2Fjohnrigler.github.io%2Fmogwai%2Fapp%2F%3Fnative-update%3D1;end">Open native inbox</a><a href="http://127.0.0.1:1132/rigler-inbox" rel="noreferrer">Local SSH inbox and compose</a></div>
+      <a class="tool-tile" data-banner-theme="network" href="http://127.0.0.1:1132/mail" rel="noreferrer"><strong>Proton Mail</strong><small>Local composer and SMTP bridge</small></a>
+      <a class="tool-tile" data-banner-theme="media" href="./recorder/"><strong>Recorder</strong><small>Screen and audio</small></a>
+      <a class="tool-tile" data-banner-theme="studio" href="./tools/image-factory/"><strong>Image Factory</strong><small>PNG and GIF</small></a>
+      <a class="tool-tile" data-banner-theme="media" href="./tools/media-notes/"><strong>Media Notes</strong><small>QR phone controller · Watch &amp; react · weekly Fiona draft</small></a>
+      <div class="tool-tile lantern-tile" data-banner-theme="world"><strong>Lantern</strong><span class="lantern-game-previews" id="lantern-game-previews" aria-label="Lantern games"></span><small id="lantern-state" role="status">Checking configured server…</small><a id="lantern-launch" hidden>Open Lantern</a></div>
     </div>
     <div class="target-bar"><span>Target: <strong id="active-target-name">Rigler.org</strong></span><button id="check-targets" type="button">Check servers</button></div>
     <p id="fileproxy-state" class="hint" role="status"></p>

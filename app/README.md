@@ -62,6 +62,12 @@ Mogwai checks the selected profile's Lantern `/health` and FileProxy
 appears only after a valid Lantern response. A reachable API does not prove
 that game files or Frotz are installed.
 
+Home and tool choices are full visual banners with fixed local palettes and
+CSS-only artwork. The responsive grid stacks on narrow screens and expands
+in wide landscape views; direct-launch cards are whole-card links, while
+multi-action services retain separate labeled links. Custom home projects
+receive a local palette without fetching artwork or tracking assets.
+
 The Home launcher also includes **Orthoverse**, a link to the official
 <https://orthoverse.land/play/> game in a new top-level browser tab. The
 tile shows Mogwai's current verified public Chisel identity, using the same
