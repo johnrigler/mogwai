@@ -73,7 +73,7 @@ test("native detector handles common product barcodes and keeps QR fallback",asy
  results=[{format:"qr_code",rawValue:"one"},{format:"ean_13",rawValue:"two"}];
  assert.equal(await d.decode({}),null);assert.equal(fallbackCalls,0);
  const offline=await S.createDecoder(null,load);
- assert.deepEqual(offline.formats,["qr_code"]);assert.deepEqual(await offline.decode({}),{format:"qr_code",value:"fallback"});
+ assert.deepEqual(offline.formats,["qr_code","ean_13","ean_8"]);assert.deepEqual(await offline.decode({}),{format:"qr_code",value:"fallback"});
 });
 test("scan receipt preserves type and leading zeros; only QR invites auto-navigate",()=>{
  const bar={format:"ean_13",value:"0012345678905"};
@@ -100,4 +100,32 @@ test("full-address QR beside a Chisel glyph offers an explicit chain viewer, not
  }
  assert.equal(S.chiselAddressLink({format:"qr_code",value:"鷹"}),null);
  assert.equal(S.chiselAddressLink({format:"code_128",value:btc}),null);
+});
+
+test("software fallback decodes checksum-verified EAN-13, UPC-A as zero-prefixed EAN, and EAN-8 pixels",()=>{
+ const L=["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"];
+ const R=L.map(p=>p.replace(/[01]/g,x=>x==="0"?"1":"0")),G=R.map(p=>[...p].reverse().join(""));
+ const parity=["LLLLLL","LLGLGG","LLGGLG","LLGGGL","LGLLGG","LGGLLG","LGGGLL","LGLGLG","LGLGGL","LGGLGL"];
+ function render(value,rotate=false,reverse=false){
+   const digits=[...value].map(Number),full=value.length===13,lead=full?digits.shift():0,n=full?6:4;
+   let bits="0".repeat(10)+"101";
+   for(let i=0;i<n;i++)bits+=(full&&parity[lead][i]==="G"?G:L)[digits[i]];
+   bits+="01010";
+   for(let i=n;i<digits.length;i++)bits+=R[digits[i]];
+   bits+="101"+"0".repeat(10);
+   if(reverse)bits=[...bits].reverse().join("");
+   const w=bits.length*4,h=100,data=new Uint8ClampedArray(w*h*4).fill(255);
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(bits[Math.floor(x/4)]==="1"){
+     const off=4*(rotate?x*h+y:y*w+x);data[off]=data[off+1]=data[off+2]=25;
+   }
+   return rotate?[data,h,w]:[data,w,h];
+ }
+ for(const [value,format] of [["4006381333931","ean_13"],["0036000291452","ean_13"],["55123457","ean_8"]]){
+   assert.ok(S.validEAN(value));
+   for(const [rotate,reverse] of [[false,false],[false,true],[true,false]]){
+     assert.deepEqual(S.decodeRetail(...render(value,rotate,reverse)),{format,value});
+   }
+ }
+ assert.equal(S.decodeRetail(...render("4006381333932")),null);
+ assert.equal(S.decodeRetail(new Uint8ClampedArray(200*200*4).fill(255),200,200),null);
 });

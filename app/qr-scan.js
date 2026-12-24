@@ -69,6 +69,87 @@
     if(!receipt)return null;
     const url=new URL(appBase);url.hash=new URLSearchParams({share:JSON.stringify(receipt)}).toString();return url.href;
   }
+  // Dependency-free retail barcode fallback for browsers without native
+  // BarcodeDetector. EAN-13 includes UPC-A encoded with a leading zero.
+  const SOFTWARE_FORMATS=Object.freeze(["qr_code","ean_13","ean_8"]);
+  const EAN_L=["3211","2221","2122","1411","1132","1231","1114","1312","1213","3112"];
+  const EAN_G=EAN_L.map(p=>Array.from(p).reverse().join(""));
+  const EAN_PARITY=["LLLLLL","LLGLGG","LLGGLG","LLGGGL","LGLLGG","LGGLLG","LGGGLL","LGLGLG","LGLGGL","LGGLGL"];
+  function validEAN(value){
+    if(!/^\d{8}$|^\d{13}$/.test(value))return false;
+    return [...value].reverse().reduce((sum,d,i)=>sum+Number(d)*(i%2?3:1),0)%10===0;
+  }
+  function readEANLine(values){
+    if(values.length<80)return null;
+    let min=255,max=0;
+    for(const v of values){min=Math.min(min,v);max=Math.max(max,v);}
+    if(max-min<55)return null;
+    const threshold=(min+max)/2,runs=[];
+    let dark=values[0]<threshold,n=0;
+    for(const v of values){
+      const next=v<threshold;
+      if(next!==dark){runs.push({dark,n});dark=next;n=0;}
+      n++;
+    }
+    runs.push({dark,n});
+    function read(start,digits,modules){
+      const runCount=11+digits*8,end=start+runCount;
+      if(end>=runs.length||!runs[start].dark||runs[start-1].dark||runs[end].dark)return null;
+      const lengths=runs.slice(start,end).map(r=>r.n),scale=lengths.reduce((a,b)=>a+b,0)/modules;
+      if(scale<1.3||runs[start-1].n<5*scale||runs[end].n<5*scale)return null;
+      const fit=(i,p)=>Array.from(p).every((v,j)=>Math.abs(lengths[i+j]/scale-Number(v))<=.55);
+      if(!fit(0,"111")||!fit(3+digits*4,"11111")||!fit(runCount-3,"111"))return null;
+      const digit=(offset,sets)=>{
+        const matches=[];
+        for(const [parity,patterns] of sets)for(let i=0;i<10;i++)if(fit(offset,patterns[i]))matches.push([i,parity]);
+        return matches.length===1?matches[0]:null;
+      };
+      let left="",right="",parity="";
+      for(let k=0;k<digits;k++){
+        const a=digit(3+k*4,digits===6?[["L",EAN_L],["G",EAN_G]]:[["L",EAN_L]]);
+        const b=digit(8+digits*4+k*4,[["R",EAN_L]]);
+        if(!a||!b)return null;
+        left+=a[0];right+=b[0];parity+=a[1];
+      }
+      const lead=digits===6?EAN_PARITY.indexOf(parity):-1;
+      if(digits===6&&lead<0)return null;
+      const value=(digits===6?String(lead):"")+left+right;
+      return validEAN(value)?{format:digits===6?"ean_13":"ean_8",value}:null;
+    }
+    const hits=new Map();
+    for(let i=1;i<runs.length;i++)if(runs[i].dark){
+      for(const [digits,modules] of [[6,95],[4,67]]){
+        const found=read(i,digits,modules);
+        if(found)hits.set(found.value,found);
+      }
+    }
+    return hits.size===1?[...hits.values()][0]:null;
+  }
+  function decodeRetail(data,width,height){
+    if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||data.length!==width*height*4)return null;
+    const hits=new Map();
+    // Require agreement on multiple distinct lines: a random QR or text
+    // pattern should never be treated as a product code.
+    for(const vertical of [false,true]){
+      const length=vertical?height:width,cross=vertical?width:height,seen=new Set();
+      for(const fraction of [.25,.375,.5,.625,.75]){
+        const fixed=Math.floor((cross-1)*fraction);
+        if(seen.has(fixed))continue;seen.add(fixed);
+        const line=new Uint8Array(length);
+        for(let i=0;i<length;i++){
+          const offset=4*(vertical?i*width+fixed:fixed*width+i);
+          line[i]=Math.round((data[offset]*299+data[offset+1]*587+data[offset+2]*114)/1000);
+        }
+        const a=readEANLine(line),b=readEANLine(line.reverse());
+        if(a&&b&&a.value!==b.value)continue;
+        const found=a||b;
+        if(found){const prior=hits.get(found.value);hits.set(found.value,{...found,count:(prior?.count||0)+1});}
+      }
+    }
+    if(hits.size!==1)return null;
+    const hit=[...hits.values()][0];
+    return hit.count>=2?{format:hit.format,value:hit.value}:null;
+  }
   async function createDecoder(Detector,loadFallback){
     if(Detector){
       try{
@@ -76,23 +157,23 @@
         const formats=FORMATS.filter(f=>available.includes(f));
         if(formats.length){
           const detector=new Detector({formats});
-          const nativeQR=formats.includes("qr_code");
-          return {formats:[...new Set([...formats,"qr_code"])],decode:async source=>{
+          const complete=SOFTWARE_FORMATS.every(f=>formats.includes(f));
+          return {formats:[...new Set([...formats,...SOFTWARE_FORMATS])],decode:async source=>{
             try{
               const hits=(await detector.detect(source)).map(normalizeDetection).filter(Boolean);
               // The camera uses the guide's crop. Do not guess between codes.
               if(hits.length>1)return null;
               if(hits.length===1)return hits[0];
-              if(nativeQR)return null;
+              if(complete)return null;
             }catch{}
             return (await loadFallback())(source);
           }};
         }
       }catch{}
     }
-    return {formats:["qr_code"],decode:await loadFallback()};
+    return {formats:[...SOFTWARE_FORMATS],decode:await loadFallback()};
   }
-  if(typeof module!=="undefined"&&module.exports){module.exports={route,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,receiptURL,chiselAddressLink,createDecoder};return;}
+  if(typeof module!=="undefined"&&module.exports){module.exports={route,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,receiptURL,chiselAddressLink,createDecoder,decodeRetail,validEAN};return;}
   const appBase=new URL("./",document.currentScript.src), canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
   let decoderPromise;
   function decoder(){return createDecoder(root.BarcodeDetector,fallback);}
@@ -104,7 +185,7 @@
       s.onload=()=>{clearTimeout(timer);if(typeof root.jsQR!=="function"){reject(Error("QR decoder unavailable."));return;}
         resolve(source=>{
           const data=ctx.getImageData(0,0,source.width,source.height);
-          return normalizeDetection({rawValue:root.jsQR(data.data,data.width,data.height,{inversionAttempts:"attemptBoth"})?.data,format:"qr_code"});
+          return decodeRetail(data.data,data.width,data.height)||normalizeDetection({rawValue:root.jsQR(data.data,data.width,data.height,{inversionAttempts:"attemptBoth"})?.data,format:"qr_code"});
         });
       };document.head.append(s);
     }).catch(e=>{decoderPromise=null;throw e;});
