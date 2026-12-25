@@ -64,14 +64,15 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="media-notes.js"></script>
 <link rel="stylesheet" href="../../qr-scan.css?rev=3">
 <script defer src="qrcode.min.js"></script>
-<script defer src="peer-link.js?rev=2"></script>
+<script defer src="peer-link.js?rev=3"></script>
 <script defer src="pairing-core.js?rev=2"></script>
-<script defer src="pairing.js?rev=2"></script>
-<script defer src="msie.js"></script>
+<script defer src="msie.js?rev=dialogue-v1"></script>
+<script defer src="dialogue-core.js?rev=1"></script>
+<script defer src="pairing.js?rev=3"></script>
 <script defer src="ssh-peer.js"></script>
 <script defer src="peer-identity-ui.js"></script>
 <script defer src="ssh-signaling.js"></script>
-<script defer src="crypto-link-ui.js?rev=1"></script>
+<script defer src="crypto-link-ui.js?rev=2"></script>
 <script defer src="ssh-peer-ui.js?rev=20261225-link-v1"></script>
 <link rel="stylesheet" href="pairing.css">
 </head>
@@ -145,9 +146,16 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <form id="join-form" hidden><label for="join-input">Pairing link or session ID</label><input id="join-input" required maxlength="2048" autocomplete="off" spellcheck="false" autocapitalize="none"><button type="submit">Connect</button></form>
 <div id="invite-panel" hidden><div id="pair-qr" aria-label="Pairing QR code"></div><p><a id="invite-link" target="_blank" rel="noopener noreferrer"></a></p><button type="button" id="copy-pair">Copy pairing link</button></div>
 <div id="pair-request" hidden><p id="pair-request-name"></p><button type="button" id="pair-accept">Accept device</button><button type="button" id="pair-reject">Reject</button></div>
-<details><summary>Dialogue</summary>
+<details><summary>Dialogue &amp; Cue</summary>
+<p id="dialogue-status" class="hint" role="status">Device signature not verified.</p><output id="dialogue-fingerprint" style="display:block;overflow-wrap:anywhere"></output>
+<p class="hint" id="dialogue-ltc-status">Optional: link your Litecoin identity for peer dialogue (separate from rigler.org). No funds move.</p><div class="actions"><button type="button" id="dialogue-ltc-link">Link Litecoin for dialogue</button><button type="button" id="dialogue-ltc-share" disabled>Share Litecoin proof with peer</button><button type="button" id="dialogue-ltc-forget" hidden>Forget peer link</button></div><output id="dialogue-peer-ltc" style="overflow-wrap:anywhere"></output>
+<label><input id="dialogue-legacy" type="checkbox"> Allow unsigned legacy text chat (not verified)</label>
 <div id="pair-log" role="log" aria-live="polite"></div>
 <form id="pair-chat"><label for="pair-message">Message</label><input id="pair-message" maxlength="500" autocomplete="off" disabled><button id="pair-send" type="submit" disabled>Send</button></form>
+<div class="actions"><button type="button" id="dialogue-export" disabled>Export signed session messages</button></div>
+<h3>Visual cues</h3><p class="hint">Only four visual indicators; no shell, device or media control.</p>
+<label><input id="dialogue-allow-cues" type="checkbox" disabled> Allow this verified peer to change my visual indicator during this connection</label>
+<output id="dialogue-cue" aria-live="polite" style="display:block;text-align:center;padding:1rem;font-size:1.8rem">Standby</output><div class="actions"><button type="button" data-dialogue-cue="Standby" disabled>Standby</button><button type="button" data-dialogue-cue="Go" disabled>Go</button><button type="button" data-dialogue-cue="Fade" disabled>Fade</button><button type="button" data-dialogue-cue="Off" disabled>Off</button></div>
 </details>
 <details id="pair-debug" open><summary>FileProxy diagnostics (temporary)</summary>
 <label><input id="pair-debug-enabled" type="checkbox" checked> Send pairing diagnostics to the selected FileProxy</label>

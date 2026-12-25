@@ -45,7 +45,7 @@
         const live=()=>current()&&connection===c;
         function ready(){
           if(!live()||!approved||!c.open||connected)return;
-          cancelTimer();connected=true;notify("onOpen",c.peer,inbound);
+          cancelTimer();connected=true;notify("onOpen",c.peer,inbound,c.peerConnection);
         }
         c.on("open",()=>{if(live()){trace("channel-open");ready();}});
         c.on("data",raw=>{if(live()&&approved&&connected)notify("onMessage",raw);});

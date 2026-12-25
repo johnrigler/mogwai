@@ -1,0 +1,15 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const MSIE=require('../app/tools/media-notes/msie.js'),D=require('../app/tools/media-notes/dialogue-core.js');
+const A='aa'.repeat(32),B='bb'.repeat(32),NOW=1800000000000;
+async function pair({clock=()=>NOW,otherClock=()=>NOW,keys}={}){
+ const [ka,kb]=keys||[await MSIE.keyGenerate(),await MSIE.keyGenerate()],as=[],bs=[],got=[],fromB=[];let verified=[];
+ const a=await D.create({MSIE,keyPair:ka,role:'offerer',localFingerprint:A,remoteFingerprint:B,send:m=>as.push(m),now:clock,onVerified:p=>verified.push(p),onMessage:(p,m)=>fromB.push([p,m])});
+ const b=await D.create({MSIE,keyPair:kb,role:'answerer',localFingerprint:B,remoteFingerprint:A,send:m=>bs.push(m),now:otherClock,onVerified:p=>verified.push(p),onMessage:(p,m)=>got.push([p,m])});
+ a.start();b.start();for(let round=0;round<8&&(as.length||bs.length);round++){while(as.length)await b.receive(as.shift());while(bs.length)await a.receive(bs.shift());}
+ assert(a.verified&&b.verified);assert.equal(verified.length,2);return {a,b,as,bs,got,fromB,ka,kb};
+}
+test('real WebCrypto mutual MSIE session signs each message and typed cue',async()=>{const {a,b,as,bs,got,fromB}=await pair();await a.send('chat','hello 水 🦅');const raw=as.shift();await b.receive(raw);assert.equal(got[0][0].body,'hello 水 🦅');assert.equal(got[0][0].issuedAt,NOW);assert.match(got[0][1].id,/^[0-9a-f]{64}$/);assert.equal(got[0][1].context,D.CONTEXT);await b.send('cue','Go');await a.receive(bs.shift());assert.equal(fromB[0][0].kind,'cue');assert.equal(fromB[0][0].body,'Go');await assert.rejects(a.send('exec','hostname'));await assert.rejects(a.send('cue','shell'));await assert.rejects(b.receive(raw),/replayed/);});
+test('tampering, different recipient, stale timestamp and prior session replay rejected',async()=>{const {a,b,as}=await pair(),p=await pair();await a.send('chat','test');const raw=as.shift(),wire=JSON.parse(raw);wire.message.payload=wire.message.payload.replace('test','fake');await assert.rejects(b.receive(JSON.stringify(wire)),/signature/);await assert.rejects(p.b.receive(raw),/signature/);const q=await pair({otherClock:()=>NOW+300001});await q.a.send('chat','late');await assert.rejects(q.b.receive(q.as.shift()),/stale/);});
+test('non-negotiated channel and unsigned text cannot be accepted as signed cues',async()=>{const ka=await MSIE.keyGenerate();const a=await D.create({MSIE,keyPair:ka,role:'offerer',localFingerprint:A,remoteFingerprint:B,send:()=>{}});await assert.rejects(a.send('chat','no proof'));assert.equal(D.decode(JSON.stringify({type:'cue',body:'Go'})),null);await assert.rejects(a.receive(D.encode({v:0,type:'ATTEST'})),/proof/);});
+
+test("fresh channel binding rejects old packets even for the same two device keys",async()=>{const old=await pair();await old.a.send("chat","old");const raw=old.as.shift();const fresh=await pair({keys:[old.ka,old.kb]});await assert.rejects(fresh.b.receive(raw),/stale/);await fresh.a.send("chat","new");await fresh.b.receive(fresh.as.shift());assert.equal(fresh.got[0][0].body,"new");});

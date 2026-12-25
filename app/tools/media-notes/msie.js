@@ -40,7 +40,9 @@
       async receiveProof(m){guard();try{parse(m,"PROOF",["signature"]);if(!proofSent||proofVerified||!await verify(peerPub,m.signature,proofFields(peerRole)))throw Error();proofVerified=true;authorized=trustedFingerprint!==null&&await fingerprint(peerPub)===trustedFingerprint;return authorized;}catch{return fail();}},
       get authorized(){return !failed&&authorized;},get verified(){return !failed&&proofVerified;},
       async peerIdentity(){return peerPub?fingerprint(peerPub):null;},
-      async localIdentity(){return fingerprint(localPub);}
+      async localIdentity(){return fingerprint(localPub);},
+      // Common binding for application attestations; never a permission grant.
+      async dialogueBinding(){guard();if(!proofVerified)throw Error("MSIE proof required");return hex(await crypto.subtle.digest("SHA-256",canonical(["mogwai-msie-v0/dialogue-binding",...proofFields(role).slice(2)])));}
     };
   }
   // IndexedDB structured clone preserves non-exportable CryptoKey objects.

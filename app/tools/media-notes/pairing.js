@@ -1,9 +1,47 @@
 (function(){
   "use strict";
-  const P=window.MogwaiPeer,C=window.MogwaiPairingCore,media=window.MogwaiMediaNotes,$=id=>document.getElementById(id);
+  const P=window.MogwaiPeer,C=window.MogwaiPairingCore,D=window.MogwaiDialogue,MSIE=window.MogwaiMSIE,media=window.MogwaiMediaNotes,$=id=>document.getElementById(id);
   const buttons=[...document.querySelectorAll("[data-remote-reaction]")],pending=new Map();
   let role="host",link=null,accepted=false,host=null,requestReply=null,remote=null,remoteAt=0,range=null,attempt=0,peerScript=null,handshakeAt=0;
   const status=(id,text)=>{$(id).textContent=text;};
+  let dialogue=null,dialoguePromise=null,dialogueTimer=null,dialogueTransport=null,dialogueRole=null,dialogueFingerprint="",dialogueQueue=Promise.resolve(),dialogueCount=0,dialogueFailed=false,dialogueLog=[],dialogueLtc=null;
+  const cueButtons=[...document.querySelectorAll("[data-dialogue-cue]")];
+  function clearDialogue(){clearTimeout(dialogueTimer);dialogue?.close();dialogue=dialoguePromise=dialogueTransport=dialogueTimer=null;dialogueRole=null;dialogueFingerprint="";dialogueQueue=Promise.resolve();dialogueCount=0;dialogueFailed=false;dialogueLog=[];dialogueLtc=null;status("dialogue-peer-ltc","");$("dialogue-allow-cues").checked=false;$("dialogue-legacy").checked=false;status("dialogue-status","Device signature not verified.");status("dialogue-fingerprint","");showCue("Standby");}
+  function dialogueError(message){dialogueFailed=true;clearTimeout(dialogueTimer);dialogue?.close();dialogue=null;status("dialogue-status",message);renderRemote();}
+  function rememberSigned(direction,payload,message){dialogueLog.push({direction,payload,attestation:message});if(dialogueLog.length>200)dialogueLog.shift();$("dialogue-export").disabled=false;}
+  function startDialogue(){
+    if(dialoguePromise||!accepted)return;
+    const ticket=attempt;status("dialogue-status","Checking device signatures over the WebRTC channel…");
+    dialogueTimer=setTimeout(()=>{if(ticket===attempt&&!dialogue?.verified)dialogueError("Peer signature not verified. Refresh both apps and pair again, or explicitly enable legacy text chat.");},15000);
+    dialoguePromise=(async()=>{
+      if(!D||!MSIE||!dialogueTransport)throw Error("Device signature proof unavailable.");
+      const localFingerprint=MSIE.sdpFingerprint(dialogueTransport.localDescription?.sdp),remoteFingerprint=MSIE.sdpFingerprint(dialogueTransport.remoteDescription?.sdp);
+      const keyPair=await MSIE.loadOrCreateKey();if(ticket!==attempt)throw Error("Pairing changed.");
+      const instance=await D.create({MSIE,keyPair,role:dialogueRole,localFingerprint,remoteFingerprint,send:raw=>{if(ticket!==attempt||!accepted||!link)throw Error("Pairing changed.");link.send(raw);},
+        onVerified:fingerprint=>{if(ticket!==attempt||dialogueFailed)return;dialogueFingerprint=fingerprint;clearTimeout(dialogueTimer);status("dialogue-status","Verified device signature · messages are signed. A Litecoin claim may be shared separately.");status("dialogue-fingerprint",fingerprint);renderRemote();},
+        onMessage:async(payload,message)=>{if(ticket!==attempt||dialogueFailed)return;
+          if(payload.kind==="identity"){
+            if(!await window.MogwaiCryptoLink?.verifyPeerProof(payload.body,message.publicKey)||ticket!==attempt){if(ticket===attempt)status("dialogue-peer-ltc","Peer Litecoin proof rejected.");return;}
+            rememberSigned("received",payload,message);dialogueLtc=payload.body.payload;status("dialogue-peer-ltc","Verified Litecoin link: "+dialogueLtc.address);return;
+          }
+          rememberSigned("received",payload,message);const who=dialogueLtc&&dialogueLtc.expiresAt*1000>Date.now()?"Verified Litecoin · "+dialogueLtc.address:"Verified device · "+dialogueFingerprint.slice(-12);
+          if(payload.kind==="chat")log(who+" · "+new Date(payload.issuedAt).toLocaleTimeString(),payload.body);else{log(who,"Cue: "+payload.body+($("dialogue-allow-cues").checked?"":" (not applied)"));if($("dialogue-allow-cues").checked)showCue(payload.body);}}
+      });
+      if(ticket!==attempt||dialogueFailed){instance.close();throw Error("Pairing changed.");}dialogue=instance;instance.start();return instance;
+    })();dialoguePromise.catch(error=>{if(ticket===attempt)dialogueError(error.message||"Device proof failed.");});
+  }
+  function receiveDialogue(raw){
+    if(!accepted||!dialoguePromise)return;
+    const ticket=attempt;if(++dialogueCount>2050){dialogueError("Signed dialogue packet limit reached; reconnect.");return;}
+    dialogueQueue=dialogueQueue.then(async()=>{if(ticket!==attempt)return;await dialoguePromise;if(!dialogue)throw Error("Signed dialogue closed.");await dialogue.receive(raw);}).catch(()=>{if(ticket===attempt)dialogueError("Signed dialogue rejected an invalid, stale or replayed packet. Reconnect to verify again.");});
+  }
+  async function sendDialogue(kind,body){if(!dialogue?.verified)throw Error("Verify peer first.");const ticket=attempt;const {payload,message}=await dialogue.send(kind,body);if(ticket!==attempt)return;rememberSigned("sent",payload,message);log("Me · signed",kind==="identity"?"Shared my Litecoin link":kind==="cue"?"Cue: "+body:body);}
+  function showCue(value){const cue=$("dialogue-cue");cue.textContent=value;cue.dataset.cue=value;}
+  $("dialogue-ltc-share").onclick=async()=>{try{const proof=await window.MogwaiCryptoLink.peerProof();await sendDialogue("identity",proof);}catch(e){status("dialogue-status",e.message||"Could not share proof.");}};
+  $("dialogue-legacy").onchange=renderRemote;
+  $("dialogue-allow-cues").onchange=()=>{if(!$("dialogue-allow-cues").checked)showCue("Standby");};
+  $("dialogue-export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schema:"mogwai-signed-dialogue-v1",entries:dialogueLog},null,2)+"\n"],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="mogwai-dialogue.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  cueButtons.forEach(b=>b.onclick=()=>sendDialogue("cue",b.dataset.dialogueCue).catch(e=>status("dialogue-status",e.message)));
   let trace=null,lastTrace=null,loggedTypes=new Set(),debugEnabled=true;
   try{debugEnabled=sessionStorage.getItem("mogwai.webrtc.debug")!=="off";}catch{}
   $("pair-debug-enabled").checked=debugEnabled;
@@ -45,7 +83,8 @@
     buttons.forEach(b=>b.disabled=!valid);$("remote-range").disabled=!valid||[...pending.values()].some(x=>x.type==="range");
     $("remote-clear").hidden=range===null;
     $("remote-range").textContent=range===null?"Mark start of passage":"Start: "+C.stamp(range);
-    $("pair-message").disabled=$("pair-send").disabled=!accepted;
+    $("pair-message").disabled=$("pair-send").disabled=!accepted||(!dialogue?.verified&&!$("dialogue-legacy").checked);
+    cueButtons.forEach(b=>b.disabled=!accepted||!dialogue?.verified);$("dialogue-ltc-share").disabled=!accepted||!dialogue?.verified;$("dialogue-allow-cues").disabled=!accepted||!dialogue?.verified;$("dialogue-export").disabled=!dialogueLog.length;
     if(accepted&&$("pair-chat").closest("details")&&!$("pair-chat").closest("details").dataset.paired){
       $("pair-chat").closest("details").open=true;$("pair-chat").closest("details").dataset.paired="true";
     }
@@ -55,7 +94,7 @@
     pending.clear();range=null;remote=null;remoteAt=0;
   }
   function stop(){
-    attempt++;trace?.finish();trace=null;link?.stop();link=null;accepted=false;host=null;requestReply=null;handshakeAt=0;clearPending();
+    attempt++;clearDialogue();trace?.finish();trace=null;link?.stop();link=null;accepted=false;host=null;requestReply=null;handshakeAt=0;clearPending();
     $("invite-panel").hidden=$("pair-request").hidden=$("pair-stop").hidden=true;
     $("pair-start").disabled=false;const dialogue=$("pair-chat").closest("details");if(dialogue)delete dialogue.dataset.paired;renderRemote();
   }
@@ -69,20 +108,21 @@
   function send(type,fields={}){try{if(!link)throw Error("Not paired.");link.send(C.encode(type,fields));recordMessage("app-send",type);}catch(e){recordMessage("app-send-failed",type);throw e;}}
   function pushState(){if(role==="host"&&accepted)try{send("state",media.snapshot());}catch{}}
   function onMessage(raw){
+    if(D?.decode(raw)){receiveDialogue(raw);return;}
     const m=C.decode(raw);if(!m){record("app-invalid");return;}recordMessage("app-receive",m.type);
     if(role==="join"&&m.type==="hello"){
       // A repeated hello is safe, and each one is acknowledged until the host
       // verifies application messages can travel in both directions.
-      try{send("hello-ack");accepted=true;handshakeAt=0;record("app-ready");status("pair-status","Paired with Chromebook");renderRemote();}
+      try{send("hello-ack");accepted=true;handshakeAt=0;record("app-ready");status("pair-status","Paired with Chromebook");startDialogue();renderRemote();}
       catch{status("pair-status","Channel opened but handshake reply failed.");}
       return;
     }
     if(role==="host"&&m.type==="hello-ack"&&host){
-      if(!accepted){accepted=true;handshakeAt=0;record("app-ready");status("pair-status","Phone paired");renderRemote();pushState();}
+      if(!accepted){accepted=true;handshakeAt=0;record("app-ready");status("pair-status","Phone paired");startDialogue();renderRemote();pushState();}
       return;
     }
     if(!accepted)return;
-    if(m.type==="chat"){log("Other device",m.text);return;}
+    if(m.type==="chat"){if(!dialogue?.verified&&$("dialogue-legacy").checked)log("Other device · unsigned",m.text);return;}
     if(role==="host"){
       const response=host.reply(m);
       if(response){const {type,...fields}=response;try{send(type,fields);}catch{}}
@@ -130,7 +170,8 @@
         onRequest:(id,reply)=>{
           requestReply=reply;$("pair-request").hidden=false;status("pair-request-name","Incoming device · "+id.slice(0,8));status("pair-status","Accept only your own device.");
         },
-        onOpen:()=>{
+        onOpen:(_id,inbound,transport)=>{
+          dialogueRole=inbound?"answerer":"offerer";dialogueTransport=transport;
           record("app-open");requestReply=null;$("pair-request").hidden=true;
           if(role==="host"){
             host=C.host(media);$("invite-panel").hidden=true;
@@ -150,7 +191,7 @@
   $("pair-reject").onclick=()=>{const reply=requestReply;requestReply=null;$("pair-request").hidden=true;reply?.(false);};
   $("copy-pair").onclick=async()=>{try{await navigator.clipboard.writeText($("invite-link").href);status("pair-status","Pairing link copied.");}catch{status("pair-status","Copy the pairing URL above.");}};
   $("join-form").onsubmit=e=>{e.preventDefault();try{pair(P.fromInput($("join-input").value,location.href));}catch(error){status("pair-status",error.message);}};
-  $("pair-chat").onsubmit=e=>{e.preventDefault();const text=$("pair-message").value.trim();if(!accepted||!text)return;try{send("chat",{text});log("Me",text);$("pair-message").value="";}catch(error){status("pair-status",error.message);}};
+  $("pair-chat").onsubmit=async e=>{e.preventDefault();const text=$("pair-message").value.trim();if(!accepted||!text)return;try{if(dialogue?.verified)await sendDialogue("chat",text);else if($("dialogue-legacy").checked){send("chat",{text});log("Me · unsigned",text);}else throw Error("Verify peer first.");if($("pair-message").value.trim()===text)$("pair-message").value="";}catch(error){status("dialogue-status",error.message);}};
   function request(type,reaction){
     if(!accepted||!remote?.videoId||Date.now()-remoteAt>=4000){status("remote-receipt","No recent Chromebook playback position.");return;}
     if(pending.size>=30){status("remote-receipt","Too many pending requests; check the connection.");return;}

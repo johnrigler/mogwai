@@ -11,3 +11,6 @@
 #remote-receipt{min-height:1.5em;overflow-wrap:anywhere}
 body[data-media-role="join"] #media-host,body[data-media-role="join"] #media-weekly,body[data-media-role="join"] #pair-start{display:none!important}
 @media(max-width:600px){#media-controller{padding:14px}#media-controller .reactions{gap:6px}#media-controller .reactions button{min-width:70px;padding:8px}}
+
+/* Visual-only cues; permission resets at disconnect. */
+#dialogue-cue{border:1px solid currentColor;border-radius:.5rem}#dialogue-cue[data-cue="Go"]{background:#176b35;color:white}#dialogue-cue[data-cue="Fade"]{background:#73500b;color:white}#dialogue-cue[data-cue="Off"]{background:#24262a;color:#ccc}#dialogue-cue[data-cue="Standby"]{background:#732b26;color:white}
