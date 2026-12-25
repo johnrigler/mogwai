@@ -83,10 +83,10 @@ test("one home launcher retains built-ins and routes local-only services through
 test("only equivalent builtin destinations are deduplicated; custom links and deep links survive", () => {
   const {isBuiltInHomeLink} = require("../app/home-launcher.js");
   const here = "https://johnrigler.github.io/mogwai/app/?x=1";
-  for (const path of ["/chisel/", "/lantern/lantern.html", "/Peer-to-Peer-Cue-System/", "/mogwai/app/recorder/index.html", "/mogwai/app/tools/image-factory/", "/mogwai/app/tools/media-notes/"])
+  for (const path of ["/chisel/", "/chisel-v1/", "/chisel-v1/index.html", "/lantern/lantern.html", "/Peer-to-Peer-Cue-System/", "/mogwai/app/recorder/index.html", "/mogwai/app/tools/image-factory/", "/mogwai/app/tools/media-notes/"])
     assert.equal(isBuiltInHomeLink("https://johnrigler.github.io"+path,here),true);
   assert.equal(isBuiltInHomeLink("https://orthoverse.land/play/",here),true);
-  for (const value of ["https://example.org/chisel/", "https://johnrigler.github.io/chisel-v1/", "https://johnrigler.github.io/chisel/?coin=bsv", "https://johnrigler.github.io/mogwai/app/tools/media-notes/?v=abcdefghijk", "https://johnrigler.github.io/darkStar/"])
+  for (const value of ["https://example.org/chisel/", "https://example.org/chisel-v1/", "https://johnrigler.github.io/chisel-v1/?record=example", "https://johnrigler.github.io/chisel/?coin=bsv", "https://johnrigler.github.io/mogwai/app/tools/media-notes/?v=abcdefghijk", "https://johnrigler.github.io/darkStar/"])
     assert.equal(isBuiltInHomeLink(value,here),false);
   assert.equal(isBuiltInHomeLink("https://example.org/my/app/tools/email/", "https://example.org/my/app/"),true);
 });
