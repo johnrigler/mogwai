@@ -1,18 +1,20 @@
 (function(root){
   "use strict";
   const ID=/^[a-f0-9]{32}$/;
-  const official="https://johnrigler.github.io/mogwai/app/tools/media-notes/";
-  function route(value,appBase){
-    const raw=String(value||"").trim(), media=new URL("tools/media-notes/",appBase);
-    if(ID.test(raw)){media.hash="connect="+raw;return {kind:"pair",id:raw,url:media.href};}
+  const officialBase="https://johnrigler.github.io/mogwai/app/";
+  function route(value,appBase,purpose="general"){
+    const raw=String(value||"").trim(), media=new URL("tools/media-notes/",appBase), recorder=new URL("recorder/",appBase);
+    const pair=(destination,kind,id)=>{destination.hash="connect="+id;return {kind,id,url:destination.href};};
+    if(ID.test(raw))return purpose==="recorder"?pair(recorder,"recorder-pair",raw):pair(media,"pair",raw);
     let u;try{u=new URL(raw);}catch{return {kind:"text",text:raw};}
     if(u.username||u.password||!["https:","http:"].includes(u.protocol))return {kind:"blocked"};
     const normal=x=>x.origin+x.pathname.replace(/index\.html$/,"").replace(/\/?$/,"/");
-    if([normal(media),normal(new URL(official))].includes(normal(u))){
+    for(const [destination,path,kind] of [[media,"tools/media-notes/","pair"],[recorder,"recorder/","recorder-pair"]]){
+      if(![normal(destination),normal(new URL(path,officialBase))].includes(normal(u)))continue;
       const p=new URLSearchParams(u.hash.slice(1)),id=p.get("connect");
       if(p.has("connect")){
-        if(!ID.test(id||""))return {kind:"blocked"};
-        media.hash="connect="+id;return {kind:"pair",id,url:media.href};
+        if(!ID.test(id||"")||p.getAll("connect").length!==1)return {kind:"blocked"};
+        return pair(destination,kind,id);
       }
     }
     // Never auto-launch insecure HTTP, credential URLs or custom URL schemes.
@@ -39,12 +41,12 @@
       /^[1-9A-HJ-NP-Za-km-z]{51,52}$/.test(v) ||
       /(?:^|[?#&{"',\s])(?:privateKeyHex|privateKey|wif|fragment|seedPhrase|mnemonic)\s*["']?\s*[:=]/i.test(v);
   }
-  function actionFor(detection,appBase){
+  function actionFor(detection,appBase,purpose="general"){
     if(!detection)return {kind:"blocked"};
     if(detection.format==="qr_code"&&possibleKey(detection.value))return {kind:"key"};
     // A linear barcode may contain arbitrary text, including a pairing-like
     // identifier. Only QR codes opt into the existing automatic QR actions.
-    return detection.format==="qr_code"?route(detection.value,appBase):{kind:"text",text:detection.value};
+    return detection.format==="qr_code"?route(detection.value,appBase,purpose):{kind:"text",text:detection.value};
   }
   // Public-address QR companions for Chisel's glyph/color badges contain the
   // full address. The user chooses a named chain rather than guessing identity.
@@ -61,7 +63,7 @@
   }
   function receiptFor(detection,appBase){
     const action=actionFor(detection,appBase);
-    if(["blocked","key","pair"].includes(action.kind))return null;
+    if(["blocked","key","pair","recorder-pair"].includes(action.kind))return null;
     return {text:detection.value,scan_format:detection.format};
   }
   function receiptURL(detection,appBase){
@@ -202,7 +204,7 @@
     return canvas;
   }
   let active=null;
-  function open(){
+  function open(purpose="general"){
     if(active)return;
     const d=document.createElement("dialog");d.className="mogwai-qr-dialog";
     d.innerHTML='<div class="mogwai-qr-heading"><h2>Scan a code</h2><button type="button" data-close>Close</button></div><div class="mogwai-qr-preview"><video playsinline muted autoplay aria-label="Code camera preview"></video><div class="mogwai-qr-frame" aria-hidden="true"></div></div><p class="mogwai-qr-formats" data-formats></p><p role="status">Starting camera…</p><label>Scan an image <input type="file" accept="image/*"></label><div data-result hidden><textarea readonly rows="3" aria-label="Scanned text"></textarea><button type="button" data-copy>Copy text</button><button type="button" data-save>Save in Mogwai</button><button type="button" data-open hidden>Open link</button><a data-address hidden>View Chisel address</a><a data-key hidden href="https://johnrigler.github.io/chisel/qrScan.html">Open Chisel key scanner</a></div><button type="button" data-rescan>Scan again</button>';
@@ -214,6 +216,7 @@
     function navigate(r){
       close();
       if(r.kind==="pair"&&root.MogwaiMediaPairFromQR){root.MogwaiMediaPairFromQR(r.id);return;}
+      if(r.kind==="recorder-pair"&&root.MogwaiRecorderPairFromQR){root.MogwaiRecorderPairFromQR(r.id);return;}
       root.location.assign(r.url);
     }
     function capabilities(){
@@ -222,8 +225,9 @@
     }
     function accept(detection){
       if(closed||found||!detection)return false;
-      found=true;stopCamera();const r=actionFor(detection,appBase);
-      if(r.kind==="pair"||r.kind==="web"){navigate(r);return true;}
+      found=true;stopCamera();const r=actionFor(detection,appBase,purpose);
+      if(purpose==="recorder"&&r.kind!=="recorder-pair"){result.hidden=true;note.textContent="This is not a Recorder invitation. Scan the QR shown by Host recorder.";return true;}
+      if(r.kind==="pair"||r.kind==="recorder-pair"||r.kind==="web"){navigate(r);return true;}
       result.hidden=false;field.value=r.kind==="key"?"":detection.value;
       const format=detection.format.toUpperCase().replaceAll("_"," ");
       note.textContent=r.kind==="key"?"Possible key or key fragment. Rescan in Chisel’s dedicated key scanner; not saved.":r.kind==="confirm"?"HTTP link: review before opening.":r.kind==="blocked"?"Unsupported or unsafe QR link.":format+" detected. Save it as a private Mogwai note or copy the text.";
@@ -251,7 +255,7 @@
         if(closed||ticket!==epoch){camera.getTracks().forEach(t=>t.stop());return;}
         stream=camera;video.srcObject=stream;await video.play();
         if(closed||ticket!==epoch)return;
-        note.textContent="Place one code inside the box. QR links open automatically.";scan(ticket);
+        note.textContent=purpose==="recorder"?"Place the Recorder invitation inside the box.":"Place one code inside the box. QR links open automatically.";scan(ticket);
       }catch{if(!closed&&ticket===epoch){stopCamera();note.textContent="Camera or code decoder unavailable. Allow camera access, or scan an image.";}}
     }
     d.querySelector("[data-close]").onclick=close;d.addEventListener("cancel",e=>{e.preventDefault();close();});
@@ -267,5 +271,5 @@
     document.body.append(d);active=d;d.showModal();root.addEventListener("pagehide",close);document.addEventListener("visibilitychange",visibility);start();
   }
   root.MogwaiQR={route,open,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,chiselAddressLink};
-  document.querySelectorAll("[data-mogwai-qr]").forEach(b=>b.addEventListener("click",open));
+  document.querySelectorAll("[data-mogwai-qr]").forEach(b=>b.addEventListener("click",()=>open(b.dataset.mogwaiQr==="recorder"?"recorder":"general")));
 })(typeof window!=="undefined"?window:globalThis);

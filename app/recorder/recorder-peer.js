@@ -27,6 +27,7 @@ function render(){
  const allowed={start:remoteState==="armed",pause:remoteState==="recording",resume:remoteState==="paused",stop:["armed","recording","paused"].includes(remoteState),dock:["armed","recording","paused"].includes(remoteState),expand:["armed","recording","paused"].includes(remoteState)};
  controls.forEach(b=>b.disabled=role!=="controller"||!verified||!remotePermission||!allowed[b.dataset.recordControl]);
  $("remote-disconnect").disabled=!role;
+ $("remote-scan").disabled=active||preview.screenBusy();
 }
 function disconnect(message="Not paired"){generation++;clearTimeout(proofTimer);clearTimeout(helloTimer);if(role)trace("disconnected");dialogue?.close();dialogue=creating=null;link?.stop();link=null;verified=false;remoteState="";remotePermission=false;remoteSeq=stateSeq=packetCount=0;reply=null;role=null;transport=null;queue=Promise.resolve();camera.disconnect();$("remote-camera-enable").checked=false;$("remote-request").hidden=$("remote-invite").hidden=true;text("remote-proof",message);text("remote-peer-state","");render();}
 function loadPeer(){if(window.Peer)return Promise.resolve();if(!scriptPromise)scriptPromise=new Promise((resolve,reject)=>{const s=document.createElement("script"),timer=setTimeout(()=>{s.remove();reject(Error("Signaling load timeout"));},15000);s.src="https://unpkg.com/peerjs@1.5.0/dist/peerjs.min.js";s.crossOrigin="anonymous";s.onload=()=>{clearTimeout(timer);window.Peer?resolve():reject(Error("PeerJS unavailable"));};s.onerror=()=>{clearTimeout(timer);reject(Error("Signaling load failed"));};document.head.append(s);}).catch(e=>{scriptPromise=null;throw e;});return scriptPromise;}
@@ -63,6 +64,7 @@ $("remote-accept").onclick=()=>{const r=reply;reply=null;$("remote-request").hid
 $("remote-disconnect").onclick=()=>disconnect();
 $("remote-trace-download").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schema:"mogwai-recorder-debug-v1",events:traceEvents},null,2)+"\n"],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="mogwai-recorder-debug.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 controls.forEach(b=>b.onclick=()=>{if(verified&&remotePermission&&role==="controller")dialogue.send("recorder-control",b.dataset.recordControl).catch(e=>text("remote-proof",e.message));});
+window.MogwaiRecorderPairFromQR=id=>{if(window.MogwaiRemoteRecorder.busy()||preview.screenBusy()){text("remote-proof","Stop recording before changing devices.");return;}try{P.id(id);$("remote-join-form").hidden=false;$("remote-target").value=id;pair("controller",id);}catch(e){text("remote-proof",e.message);}};
 window.addEventListener("beforeunload",()=>{disconnect();camera.stop();if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
 setInterval(render,500);render();try{const target=P.fromLocation(location.href);if(target){$("remote-join-form").hidden=false;$("remote-target").value=target;pair("controller",target);}}catch{}
 })();

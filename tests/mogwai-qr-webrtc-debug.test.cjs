@@ -14,18 +14,20 @@ test("scanner opens a pairing invite immediately on the current app origin and r
  assert.equal(route("hello",official).kind,"text");
  assert.equal(route(official+"tools/media-notes/#connect=bad",official).kind,"blocked");
 });
-test("bundled QR decoder reads a real Media Notes invitation produced by Mogwai's generator",()=>{
+test("bundled QR decoder reads real Media Notes and Recorder invitations produced by Mogwai's generator",()=>{
  const el=()=>({children:[],setAttribute(){},setAttributeNS(){},appendChild(e){this.children.push(e);},hasChildNodes(){return this.children.length>0;},removeChild(e){this.children.pop();}});
  const sandbox={document:{documentElement:{tagName:"svg"},createElementNS:el},navigator:{userAgent:""},console};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../app/tools/media-notes/qrcode.min.js"),"utf8"),sandbox);
- const link=P.invite(official+"tools/media-notes/",id);
+ for(const [path,kind] of [["tools/media-notes/","pair"],["recorder/","recorder-pair"]]){
+ const link=P.invite(official+path,id);
  const generator=new sandbox.QRCode(el(),{text:link,correctLevel:sandbox.QRCode.CorrectLevel.M});
  const matrix=generator._oQRCode,n=matrix.getModuleCount(),scale=5,margin=4,w=(n+margin*2)*scale,rgba=new Uint8ClampedArray(w*w*4).fill(255);
  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(matrix.isDark(y,x))for(let v=0;v<scale;v++)for(let u=0;u<scale;u++){
    const offset=(((y+margin)*scale+v)*w+(x+margin)*scale+u)*4;rgba[offset]=rgba[offset+1]=rgba[offset+2]=0;
  }
  assert.equal(jsQR(rgba,w,w).data,link);
- assert.equal(route(jsQR(rgba,w,w).data,official).kind,"pair");
+ assert.equal(route(jsQR(rgba,w,w).data,official).kind,kind);
+ }
 });
 test("host and join FileProxy snapshots correlate without transmitting pairing secrets or content",async()=>{
  const saves=[],status=[];
@@ -128,4 +130,18 @@ test("software fallback decodes checksum-verified EAN-13, UPC-A as zero-prefixed
  }
  assert.equal(S.decodeRetail(...render("4006381333932")),null);
  assert.equal(S.decodeRetail(new Uint8ClampedArray(200*200*4).fill(255),200,200),null);
+});
+
+test("main scanner recognizes Recorder links; scoped scanner interprets bare IDs only as Recorder invitations",()=>{
+ const S=require("../app/qr-scan.js"),link=official+"recorder/#connect="+id;
+ assert.deepEqual(route(link,official),{kind:"recorder-pair",id,url:link});
+ assert.deepEqual(route(link,ipfs),{kind:"recorder-pair",id,url:ipfs+"recorder/#connect="+id});
+ assert.deepEqual(route(id,official,"recorder"),{kind:"recorder-pair",id,url:link});
+ assert.equal(route(official+"recorder/#connect=bad",official).kind,"blocked");
+ assert.equal(route(link+"&connect="+id,official).kind,"blocked");
+ assert.equal(route("https://elsewhere.example/recorder/#connect="+id,official).kind,"web");
+ assert.equal(S.receiptFor({format:"qr_code",value:link},official),null);
+ assert.equal(S.actionFor({format:"code_128",value:id},official,"recorder").kind,"text");
+ const html=fs.readFileSync(path.join(__dirname,"../app/recorder/index.html"),"utf8");
+ assert.match(html,/data-mogwai-qr="recorder"/);assert.match(html,/src="..\/qr-scan\.js/);
 });

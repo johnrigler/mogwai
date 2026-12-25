@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mogwai Recorder</title>
+<link rel="stylesheet" href="../qr-scan.css?rev=3">
 <style>
 :root{color-scheme:dark;font-family:ui-monospace,Consolas,monospace}
 *{box-sizing:border-box}body{margin:0;background:#0e1319;color:#e6edf3}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;border-bottom:1px solid #33404d}
@@ -34,7 +35,7 @@ canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:cont
 <div class="controls"><button id="remote-camera-start" disabled>Start locally</button><button id="remote-camera-pause" disabled>Pause</button><button id="remote-camera-resume" disabled>Resume</button><a class="download" id="remote-camera-download" hidden download="mogwai_camera.webm">Download camera recording</a></div>
 <output id="remote-camera-state" role="status">Idle</output>
 <label><input type="checkbox" id="remote-camera-enable" disabled> Allow this verified paired device to control recording for this connection</label>
-<div class="controls"><button id="remote-host">Host recorder / show QR</button><button id="remote-join">Connect as controller</button><button id="remote-disconnect" disabled>Disconnect</button></div>
+<div class="controls"><button id="remote-host">Host recorder / show QR</button><button id="remote-scan" data-mogwai-qr="recorder" type="button" class="primary">Scan Recorder QR</button><button id="remote-join">Connect as controller</button><button id="remote-disconnect" disabled>Disconnect</button></div>
 <div id="remote-invite" hidden><div id="remote-qr"></div><a id="remote-invite-link"></a></div>
 <div id="remote-join-form" hidden><label>Recorder invitation <input id="remote-target" type="text" autocomplete="off" placeholder="Paste invitation link"></label><button id="remote-connect">Connect</button></div>
 <div id="remote-request" hidden><p>Incoming connection. Accept only your own device.</p><button id="remote-accept">Accept</button><button id="remote-reject">Reject</button></div>
@@ -165,10 +166,11 @@ $("start").addEventListener("click",start);$("stop").addEventListener("click",st
 window.addEventListener("beforeunload",()=>{if(cameraRecorder&&cameraRecorder.state!=="inactive")cameraRecorder.stop();if(recorder&&recorder.state!=="inactive")recorder.stop();reset();if(downloadUrl)URL.revokeObjectURL(downloadUrl);if(cameraDownloadUrl)URL.revokeObjectURL(cameraDownloadUrl)});
 })();
 </script>
+<script defer src="../qr-scan.js?rev=5"></script>
 <script defer src="../tools/media-notes/qrcode.min.js"></script>
 <script defer src="../tools/media-notes/peer-link.js?rev=4"></script>
 <script defer src="../tools/media-notes/msie.js?rev=dialogue-v1"></script>
 <script defer src="../tools/media-notes/dialogue-core.js?rev=2"></script>
 <script defer src="camera-session.js?rev=1"></script>
-<script defer src="recorder-peer.js?rev=2"></script>
+<script defer src="recorder-peer.js?rev=3"></script>
 </body></html>
