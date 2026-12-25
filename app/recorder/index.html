@@ -27,6 +27,21 @@ canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:cont
 <header><strong>Mogwai · Recorder</strong><a href="../">Back to Mogwai</a></header>
 <main>
 <p class="note">Record a browser tab, window, or screen while demonstrating Chisel or another site. Keep this Mogwai tab open while recording. The browser will ask which surface to share. Video dimensions follow the shared screen. Files use local date and time in their names, for example mogwai_2026-11-15_18-22-01.webm. Recording stays local until you save the WebM.</p>
+<section id="camera-remote" style="border:1px solid #526377;border-radius:10px;padding:14px;display:grid;gap:10px">
+<h2 style="margin:0">Camera recorder &amp; remote control</h2>
+<p class="note">Either device can record or control. A recording device must locally arm its camera first and separately allow the verified paired controller. No video or audio is sent to the controller.</p>
+<div class="controls"><label><input id="remote-camera-mic" type="checkbox" checked> Microphone</label><button id="remote-camera-arm">Arm camera locally</button><button id="remote-camera-disarm" disabled>Disarm / stop locally</button></div>
+<div class="controls"><button id="remote-camera-start" disabled>Start locally</button><button id="remote-camera-pause" disabled>Pause</button><button id="remote-camera-resume" disabled>Resume</button><a class="download" id="remote-camera-download" hidden download="mogwai_camera.webm">Download camera recording</a></div>
+<output id="remote-camera-state" role="status">Idle</output>
+<label><input type="checkbox" id="remote-camera-enable" disabled> Allow this verified paired device to control recording for this connection</label>
+<div class="controls"><button id="remote-host">Host recorder / show QR</button><button id="remote-join">Connect as controller</button><button id="remote-disconnect" disabled>Disconnect</button></div>
+<div id="remote-invite" hidden><div id="remote-qr"></div><a id="remote-invite-link"></a></div>
+<div id="remote-join-form" hidden><label>Recorder invitation <input id="remote-target" type="text" autocomplete="off" placeholder="Paste invitation link"></label><button id="remote-connect">Connect</button></div>
+<div id="remote-request" hidden><p>Incoming connection. Accept only your own device.</p><button id="remote-accept">Accept</button><button id="remote-reject">Reject</button></div>
+<output id="remote-proof" role="status">Not paired</output><output id="remote-peer-state" role="status"></output>
+<div class="controls"><button data-record-control="start" disabled>● START</button><button data-record-control="pause" disabled>PAUSE</button><button data-record-control="resume" disabled>RESUME</button><button data-record-control="stop" disabled>■ STOP</button><button data-record-control="dock" disabled>Dock preview</button><button data-record-control="expand" disabled>Expand preview</button></div>
+</section>
+<h2>Screen recording</h2>
 <div class="controls"><label><input id="mic" type="checkbox" checked> Microphone</label><label><input id="face" type="checkbox" checked> Record face camera separately</label></div>
 <div class="controls"><button class="primary" id="start">● START RECORDING</button><button class="stop" id="stop" disabled>■ STOP</button><a class="download" id="download" hidden download="mogwai_recording.webm">DOWNLOAD SCREEN VIDEO</a><a class="download" id="camera-download" hidden download="mogwai_camera.webm">DOWNLOAD FACE VIDEO</a></div>
 <div id="status" role="status" aria-live="polite">Ready. Screen sharing requires a secure context and browser permission.</div>
@@ -72,7 +87,7 @@ preview.addEventListener("enterpictureinpicture",()=>{updatePiP();previewState("
 preview.addEventListener("leavepictureinpicture",()=>{updatePiP();if(!view.hidden)previewState("Self-view is back in Mogwai. Drag its title bar or dock it on the right.");});
 function showPreview(stream){mutePreview();preview.srcObject=stream;resetPosition();view.hidden=false;$("show-self-view").hidden=false;updatePiP();previewState(canPiP()?"Self-view active. Drag its title bar, dock it, or choose Float across tabs before switching tabs.":"Self-view active in Mogwai. This browser does not expose native picture-in-picture.");preview.play().catch(e=>{if(preview.srcObject===stream)previewState("The face recorder can continue, but the self-view did not play: "+e.message);});}
 function clearPreview(){mutePreview();preview.pause();if(preview.srcObject&&document.pictureInPictureElement===preview&&typeof document.exitPictureInPicture==="function")document.exitPictureInPicture().catch(()=>{});preview.srcObject=null;view.hidden=true;$("show-self-view").hidden=true;resetPosition();previewState("Self-view stopped. The preview will return if you enable the face camera on your next recording.");}
-let display=null,microphone=null,camera=null,recorder=null,cameraRecorder=null,mix=null,context=null,destination=null,chunks=[],cameraChunks=[],downloadUrl=null,cameraDownloadUrl=null,recordingName="",cameraRecordingName="",finalizing=false;
+let display=null,microphone=null,camera=null,recorder=null,cameraRecorder=null,mix=null,context=null,destination=null,chunks=[],cameraChunks=[],downloadUrl=null,cameraDownloadUrl=null,recordingName="",cameraRecordingName="",finalizing=false,screenRequest=false;
 function cameraState(message){$("camera-state").textContent=message;}
 function timestampName(date=new Date()){const n=v=>String(v).padStart(2,"0");return `mogwai_${date.getFullYear()}-${n(date.getMonth()+1)}-${n(date.getDate())}_${n(date.getHours())}-${n(date.getMinutes())}-${n(date.getSeconds())}.webm`;}
 const status=s=>$("status").textContent=s;
@@ -91,6 +106,7 @@ function reset(){
 }
 function collectAudio(stream){if(stream&&stream.getAudioTracks().length)context.createMediaStreamSource(stream).connect(destination)}
 async function start(){
+ if(window.MogwaiRemoteRecorder?.busy())return;screenRequest=true;
  $("start").disabled=true;$("download").hidden=true;$("camera-download").hidden=true;
  if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null;}
  if(cameraDownloadUrl){URL.revokeObjectURL(cameraDownloadUrl);cameraDownloadUrl=null;}
@@ -124,7 +140,7 @@ async function start(){
  recorder.start(1000);
  if(cameraRecorder){try{cameraRecorder.start(1000)}catch(e){cameraRecorder=null;cameraState("Camera recorder could not start: "+e.message);}}
  $("stop").disabled=false;status("Recording screen directly"+(cameraRecorder?" and camera separately":"")+". Stop sharing to finish; return to Mogwai for downloads.");
- }catch(e){reset();status("Could not start recording: "+e.message);}
+ }catch(e){reset();status("Could not start recording: "+e.message);}finally{screenRequest=false;}
 }
 function stop(){
  if(finalizing)return;
@@ -143,8 +159,15 @@ if(typeof navigator.mediaDevices?.getDisplayMedia!=="function"||typeof window.Me
  $("unsupported").hidden=false;
  status("Screen recording is unavailable in this browser. On Android, use a device screen recorder, then open the saved video in Recast.");
 }
+window.MogwaiRecorderPreview={show:showPreview,clear:clearPreview,dock:setDocked,screenBusy:()=>screenRequest||finalizing||!!display||!!(recorder&&recorder.state!=="inactive")};
 $("start").addEventListener("click",start);$("stop").addEventListener("click",stop);
 window.addEventListener("beforeunload",()=>{if(cameraRecorder&&cameraRecorder.state!=="inactive")cameraRecorder.stop();if(recorder&&recorder.state!=="inactive")recorder.stop();reset();if(downloadUrl)URL.revokeObjectURL(downloadUrl);if(cameraDownloadUrl)URL.revokeObjectURL(cameraDownloadUrl)});
 })();
 </script>
+<script defer src="../tools/media-notes/qrcode.min.js"></script>
+<script defer src="../tools/media-notes/peer-link.js?rev=3"></script>
+<script defer src="../tools/media-notes/msie.js?rev=dialogue-v1"></script>
+<script defer src="../tools/media-notes/dialogue-core.js?rev=2"></script>
+<script defer src="camera-session.js?rev=1"></script>
+<script defer src="recorder-peer.js?rev=1"></script>
 </body></html>

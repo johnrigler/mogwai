@@ -1,10 +1,10 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const MSIE=require('../app/tools/media-notes/msie.js'),D=require('../app/tools/media-notes/dialogue-core.js');
 const A='aa'.repeat(32),B='bb'.repeat(32),NOW=1800000000000;
-async function pair({clock=()=>NOW,otherClock=()=>NOW,keys}={}){
+async function pair({clock=()=>NOW,otherClock=()=>NOW,keys,mode="dialogue"}={}){
  const [ka,kb]=keys||[await MSIE.keyGenerate(),await MSIE.keyGenerate()],as=[],bs=[],got=[],fromB=[];let verified=[];
- const a=await D.create({MSIE,keyPair:ka,role:'offerer',localFingerprint:A,remoteFingerprint:B,send:m=>as.push(m),now:clock,onVerified:p=>verified.push(p),onMessage:(p,m)=>fromB.push([p,m])});
- const b=await D.create({MSIE,keyPair:kb,role:'answerer',localFingerprint:B,remoteFingerprint:A,send:m=>bs.push(m),now:otherClock,onVerified:p=>verified.push(p),onMessage:(p,m)=>got.push([p,m])});
+ const a=await D.create({MSIE,keyPair:ka,role:'offerer',mode,localFingerprint:A,remoteFingerprint:B,send:m=>as.push(m),now:clock,onVerified:p=>verified.push(p),onMessage:(p,m)=>fromB.push([p,m])});
+ const b=await D.create({MSIE,keyPair:kb,role:'answerer',mode,localFingerprint:B,remoteFingerprint:A,send:m=>bs.push(m),now:otherClock,onVerified:p=>verified.push(p),onMessage:(p,m)=>got.push([p,m])});
  a.start();b.start();for(let round=0;round<8&&(as.length||bs.length);round++){while(as.length)await b.receive(as.shift());while(bs.length)await a.receive(bs.shift());}
  assert(a.verified&&b.verified);assert.equal(verified.length,2);return {a,b,as,bs,got,fromB,ka,kb};
 }
@@ -13,3 +13,5 @@ test('tampering, different recipient, stale timestamp and prior session replay r
 test('non-negotiated channel and unsigned text cannot be accepted as signed cues',async()=>{const ka=await MSIE.keyGenerate();const a=await D.create({MSIE,keyPair:ka,role:'offerer',localFingerprint:A,remoteFingerprint:B,send:()=>{}});await assert.rejects(a.send('chat','no proof'));assert.equal(D.decode(JSON.stringify({type:'cue',body:'Go'})),null);await assert.rejects(a.receive(D.encode({v:0,type:'ATTEST'})),/proof/);});
 
 test("fresh channel binding rejects old packets even for the same two device keys",async()=>{const old=await pair();await old.a.send("chat","old");const raw=old.as.shift();const fresh=await pair({keys:[old.ka,old.kb]});await assert.rejects(fresh.b.receive(raw),/stale/);await fresh.a.send("chat","new");await fresh.b.receive(fresh.as.shift());assert.equal(fresh.got[0][0].body,"new");});
+
+test("recorder signed control and state use distinct context and reject chat or arbitrary actions",async()=>{const p=await pair({mode:"recorder"});await p.a.send("recorder-control","start");await p.b.receive(p.as.shift());assert.equal(p.got[0][1].context,D.RECORDER_CONTEXT);await p.b.send("recorder-state",{state:"recording",enabled:true,seq:2});await p.a.receive(p.bs.shift());assert.deepEqual(p.fromB[0][0].body,{state:"recording",enabled:true,seq:2});await assert.rejects(p.a.send("recorder-control","arm"));await assert.rejects(p.a.send("chat","start"));const q=await pair();await assert.rejects(q.a.send("recorder-control","start"));});
