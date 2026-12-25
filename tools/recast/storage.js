@@ -78,7 +78,8 @@
       const result=await request(base,'/v1/mogwai-share',{method:'POST',headers:{'Content-Type':'application/json','X-FileProxy-Token':token},body});
       const expected=place.folder+'/'+place.file;
       if(result.status!=='queued'||result.receiptId!==receipt.id||result.archiveYear!==place.year||result.archivePath!==expected||typeof result.sha256!=='string'||! /^[0-9a-f]{64}$/.test(result.sha256)) throw new Error('Private queue receipt was not confirmed.');
-      return {state:'queued',target:place.directory+'/'+expected};
+      if (result.receiptProof !== undefined && result.receiptProof !== result.sha256) throw new Error('Private queue proof did not match the confirmed receipt.');
+      return {state:'queued',target:place.directory+'/'+expected,receiptProof:result.sha256};
     }
     if(privateQueueOnly || !['localhost','127.0.0.1','[::1]'].includes(new URL(base).hostname)) throw new Error('This target does not advertise the private Daisy inbox. Use a local Daisy folder instead.');
     const local=await proxy({url,token,root:place.root,folder:place.folder,verifiedHealth:health});

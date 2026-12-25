@@ -7,6 +7,7 @@
 <title>Mogwai · Remote Services</title>
 <link rel="stylesheet" href="../../app.css">
 <script defer src="../../../tools/recast/storage.js"></script>
+<script defer src="../../core.js"></script>
 <script defer src="../../inbox.js"></script>
 <script defer src="remote-services.js"></script>
 </head>
@@ -29,12 +30,13 @@
 <div class="actions"><button id="hostname" type="button">Run hostname</button></div>
 <pre id="hostname-result" aria-live="polite"></pre>
 <h2>Remote inbox submission</h2>
-<p class="hint">Share from Bada or another app into Mogwai, then select the saved original fields here. Nothing is submitted until you tap Queue selected share.</p>
+<p class="hint">Share from Bada or another app into Mogwai, then select the saved original fields here. Nothing is submitted until you tap Send to Daisy.</p>
 <div class="actions"><a href="../../#inbox-panel">Open Mogwai inbox</a><button id="reload" type="button">Refresh shares</button></div>
 <label for="receipt">Saved share</label><select id="receipt"></select>
-<pre id="receipt-preview"></pre>
-<button id="queue" type="button" disabled>Queue selected share</button>
-<p id="queue-result" class="hint" role="status"></p>
+<details><summary>Advanced · original receipt JSON</summary><pre id="receipt-preview"></pre></details>
+<button id="queue" type="button" disabled>Send to Daisy</button>
+<p id="queue-result" class="hint" role="status" aria-live="polite"></p>
+<div class="actions"><a id="confirmed-link" target="_blank" rel="noopener noreferrer" hidden>Open saved Daisy record ↗</a><button id="check-status" type="button" hidden>Check Daisy status</button></div>
 </section>
 <section id="local-panel" class="panel" hidden>
 <h2>Local Termux controller</h2>

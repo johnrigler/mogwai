@@ -768,3 +768,104 @@ test("manual review preserves terminal punctuation in explicit Bada URL", () => 
   assert.equal(ui.nodes.get("shared-url").value,url);
   assert.equal(JSON.parse(ui.nodes.get("portal-data").textContent).ledger.opReturnText,url);
 });
+
+
+test("legacy nested Bada receipt renders the normalized video but preserves every original field",()=>{
+  const original={schema:"mogwai-share-v1",fields:{share_url:"https://youtube.com/watch?v="+id+"&t=20s&si=fixture",other:["original"]}};
+  const ui=controller(original,{fetch:()=>assert.fail("Automatic intake must remain local")});
+  assert.equal(ui.nodes.get("shared-url").value,short+"?t=20");
+  assert.match(ui.nodes.get("detected").textContent,/YouTube video/);
+  assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields,original);
+  assert.match(ui.nodes.get("inbox-select").children[0].textContent,/YouTube video/);
+  assert.equal(ui.navigations.length,0);
+  const reopened=controller(null,{storage:[...ui.storage]});
+  reopened.nodes.get("inbox-open").listeners.click();
+  assert.equal(reopened.nodes.get("shared-url").value,short+"?t=20");
+  assert.deepEqual(JSON.parse(reopened.nodes.get("received-data").textContent),original);
+});
+
+test("prominent Daisy action saves current draft, opens advanced instead of submitting without credentials",async()=>{
+  let calls=0;
+  const ui=controller(null,{fetch:async()=>{calls++;throw Error("Unexpected");}});
+  ui.nodes.get("shared-url").value="Current note";
+  ui.nodes.get("shared-url").listeners.input();
+  await ui.nodes.get("send-daisy").listeners.click();
+  assert.equal(calls,0);
+  assert.equal(ui.nodes.get("daisy-write-panel").open,true);
+  assert.match(ui.nodes.get("share-remote-status").textContent,/dedicated share token/);
+  const rows=JSON.parse(ui.storage.get("mogwai.share-inbox.v1"));
+  assert.equal(rows.length,1);assert.deepEqual(rows[0].fields,{text:"Current note"});
+  await ui.nodes.get("send-daisy").listeners.click();
+  assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1")).length,1);
+});
+
+test("queue, retry, blocked and verified private publication stay distinct; original bytes are unchanged",async()=>{
+  const calls=[],statuses=["retrying","blocked","published"];
+  let queuedItem,archivePath;
+  const fetch=async(url,options={})=>{
+    calls.push([url,options]);
+    if(url.endsWith("/v1/mogwai-share/status")){
+      const body=JSON.parse(options.body),state=statuses.shift();
+      assert.deepEqual(body,{id:queuedItem.id,receiptProof:"b".repeat(64)});
+      assert.equal(options.headers["X-FileProxy-Token"],credentialFixture);
+      assert.equal(options.redirect,"error");assert.equal(options.credentials,"omit");
+      assert.equal(url,"https://rigler.org/fileproxy/v1/mogwai-share/status");
+      return {ok:true,json:async()=>({ok:true,status:state,...(state==="published"?{archivePath,commit:"c".repeat(40)}:{})})};
+    }
+    const result=await queuedProxy([])(url,options);
+    if(url.endsWith("/v1/mogwai-share")){
+      queuedItem=JSON.parse(options.body);
+      archivePath=(await result.json()).archivePath;
+    }
+    return result;
+  };
+  const ui=controller({share_url:"https://example.test/item"},{fetch});
+  setDaisyURL(ui);
+  ui.nodes.get("daisy-remember-token").checked=true;
+  ui.nodes.get("daisy-proxy-token").value=credentialFixture;
+  const original=ui.storage.get("mogwai.share-inbox.v1");
+  await ui.nodes.get("send-daisy").listeners.click();
+  assert.equal(ui.storage.get("mogwai.share-inbox.v1"),original);
+  assert.match(ui.nodes.get("share-remote-status").textContent,/Queued.*Not yet confirmed/);
+  assert.equal(ui.nodes.get("share-confirmed-link").hidden,true);
+  assert.equal(ui.nodes.get("share-check-status").hidden,false);
+  await ui.nodes.get("share-check-status").listeners.click();
+  assert.match(ui.nodes.get("share-remote-status").textContent,/retrying/);
+  assert.equal(ui.nodes.get("share-confirmed-link").hidden,true);
+  await ui.nodes.get("share-check-status").listeners.click();
+  assert.match(ui.nodes.get("share-remote-status").textContent,/blocked/);
+  assert.equal(ui.nodes.get("share-confirmed-link").hidden,true);
+  await ui.nodes.get("share-check-status").listeners.click();
+  assert.match(ui.nodes.get("share-remote-status").textContent,/GitHub commit confirmed/);
+  const link=ui.nodes.get("share-confirmed-link");
+  assert.equal(link.hidden,false);assert.match(link.href,/^https:\/\/github.com\/johnrigler\/daisy_\d{4}\/blob\/c{40}\/\d{2}\/mogwai\/inbox\/share-/);
+  assert.equal(ui.storage.get("mogwai.share-inbox.v1"),original);
+  assert.equal(ui.storage.get("mogwai.share-remote-status.v1").includes(credentialFixture),false);
+  const restored=controller(null,{storage:[...ui.storage],session:[...ui.session],fetch:()=>assert.fail("Restore may not submit")});
+  assert.match(restored.nodes.get("share-remote-status").textContent,/GitHub commit confirmed/);
+  assert.equal(restored.nodes.get("share-confirmed-link").href,link.href);
+  const count=calls.length;
+  await ui.nodes.get("send-daisy").listeners.click();
+  assert.equal(calls.length,count);
+});
+
+test("wrong publication path or URL cannot become confirmed; no proof sent to a different host",async()=>{
+  const calls=[],mock=queuedProxy([]);
+  let response={};
+  const ui=controller({text:"Safe fixture"},{fetch:async(url,options)=>{
+    calls.push(url);
+    if(url.endsWith("/status"))return {ok:true,json:async()=>({ok:true,status:"published",...response})};
+    return mock(url,options);
+  }});
+  setDaisyURL(ui);ui.nodes.get("daisy-remember-token").checked=true;ui.nodes.get("daisy-proxy-token").value=credentialFixture;
+  await ui.nodes.get("send-daisy").listeners.click();
+  response={archivePath:"../wrong",commit:"a".repeat(40),url:"https://attacker.test/"};
+  await ui.nodes.get("share-check-status").listeners.click();
+  assert.match(ui.nodes.get("share-remote-status").textContent,/did not match/);
+  assert.equal(ui.nodes.get("share-confirmed-link").hidden,true);
+  const count=calls.length;
+  setDaisyURL(ui,"https://another.test/fileproxy");ui.nodes.get("daisy-proxy-token").value=credentialFixture;
+  await ui.nodes.get("share-check-status").listeners.click();
+  assert.equal(calls.length,count);
+  assert.match(ui.nodes.get("share-remote-status").textContent,/only for the configured rigler.org/);
+});

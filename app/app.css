@@ -83,3 +83,30 @@ main{padding-top:24px}.send-panel h1{font-size:26px;line-height:1.2;letter-spaci
 .launcher .tool-tile[href]:hover,.launcher .tool-tile:focus-within{border-color:#ffe0ad;box-shadow:inset 0 0 0 1px #ffe0ad}
 @media(max-width:420px){.launcher .tool-grid{grid-template-columns:minmax(0,1fr)}.launcher .tool-tile{min-height:112px;padding:14px 16px}.launcher .tool-tile[data-banner-theme="voxel"]{min-height:174px}}
 @media(orientation:landscape) and (min-width:600px){.launcher .tool-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.launcher .tool-grid.single-choice{grid-template-columns:minmax(0,1fr)}}
+
+/* The share receiver is deliberately phone-first. Long URLs and JSON must
+   wrap within the panel, including when the details/checkbox is expanded. */
+header,main,footer,.panel,.receipt,details,form,.actions,.header-actions,.brand{min-width:0;max-width:100%}
+body,button,label,summary,p,a,code{overflow-wrap:anywhere}
+.header-actions{flex:1 1 auto}.brand{flex:0 1 auto}.brand img{flex:0 0 auto}
+input,textarea,select,pre,button{max-width:100%;min-width:0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}
+select{width:100%;text-overflow:ellipsis}
+input[type=checkbox],#daisy-remember-token,#remember{display:inline-block;flex:0 0 18px;width:18px;height:18px;padding:0;margin:0;accent-color:var(--accent)}
+.remember-toggle{align-items:flex-start;min-width:0;overflow-wrap:anywhere}
+.send-panel .share-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.send-panel .share-actions button,.send-panel .share-actions .primary{display:block;min-height:52px;padding:12px 10px;margin:0;font-size:15px;line-height:1.35;width:100%;white-space:normal}
+.share-state{margin-top:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.share-state p{margin:0 0 8px}.share-state a{align-self:center}
+#share-remote-status[data-state="published"],#daisy-write-status[data-state="published"]{color:#a3e4b5}
+#daisy-write-panel{border-top:1px solid var(--line);padding-top:12px}
+#daisy-write-panel details{margin:16px 0 0}
+@media(max-width:600px){
+  .send-panel .share-actions{grid-template-columns:minmax(0,1fr)}
+  .send-panel .share-actions button,.send-panel .share-actions .primary{min-height:48px}
+}
+@media(max-width:500px){
+  header,main,footer{padding-left:12px;padding-right:12px}
+  .panel,details.panel{padding:16px}
+  header .header-actions{flex-basis:100%;margin:0;justify-content:flex-start}
+}

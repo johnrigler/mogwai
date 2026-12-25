@@ -75,6 +75,15 @@
         try { candidates.push(link(match[0].replace(/[.,;!?)\]}]+$/, ""))); } catch {}
       }
     }
+    // Some older receivers supplied a complete inbox receipt as the shared
+    // payload. Read its nested URL for presentation only; never rewrite it.
+    if (!candidates.length && share.fields && typeof share.fields === "object" && !Array.isArray(share.fields)) {
+      for (const name of ["share_url", "url"]) {
+        const value = share.fields[name];
+        if (typeof value !== "string" || !/^https?:\/\/[^\s<>"\x27`]+$/i.test(value.trim())) continue;
+        try { candidates.push(link(value.trim())); } catch {}
+      }
+    }
     const chosen = candidates.find(item => item.youtube) || candidates[0];
     if (!chosen) throw new Error("No supported web link found.");
     return chosen;

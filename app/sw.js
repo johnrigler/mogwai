@@ -18,7 +18,7 @@ self.addEventListener("fetch", event => {
         const form = await event.request.formData();
         const share = {}, extra = [];
         for (const [name, value] of form.entries()) {
-          if (["title", "text", "url"].includes(name) && typeof value === "string" && !Object.hasOwn(share, name)) share[name] = value;
+          if (["title", "text", "url", "share_url"].includes(name) && typeof value === "string" && !Object.hasOwn(share, name)) share[name] = value;
           else extra.push(typeof value === "string" ? {name, value} : {name, file: {name: value.name, type: value.type, size: value.size}});
         }
         // Preserve unhandled fields and unexpected file metadata for the receipt.

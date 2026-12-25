@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const CHISEL_URL_KEY = "mogwai.chisel-url.v1";
 const LAST = "mogwai.shared-link.v1";
+const LAST_ITEM = "mogwai.active-inbox-id.v1";
 const CONSOLE = "mogwai.share-console.v1";
 const CONSOLE_LOG = "mogwai.share-console-log.v1";
 const DEFAULT_CHISEL = "https://johnrigler.github.io/chisel/?v=2.8.14";
@@ -24,6 +25,41 @@ let selected = null, installPrompt = null, receiptText = "";
 let consoleEnabled = false, consoleEntries = [];
 let activeInboxItem = null, activeInboxDraft = "", inboxSelection = "";
 let currentReceipt = null, storageProblem = "", daisyWriteInFlight = false;
+let cancelDaisyWatch = null, daisyCheckInFlight = false;
+const daisyNotices = new Map();
+function stopDaisyWatch() { cancelDaisyWatch?.();cancelDaisyWatch=null; }
+function showShareFirst() { $("mogwai-main").prepend($("inbox-panel"));$("mogwai-main").prepend($("share-panel")); }
+function activeSavedItem() {
+  return activeInboxItem && $("shared-url").value===activeInboxDraft ?
+    listInbox().find(item=>item.id===activeInboxItem.id) || null : null;
+}
+function remoteStateMessage(state) {
+  return {
+    queued:"Queued for private Daisy. Not yet confirmed on GitHub. The original remains in Mogwai.",
+    retrying:"Daisy is retrying publication. Not yet confirmed on GitHub.",
+    blocked:"Daisy publication is blocked. Not confirmed on GitHub. Your original stays in Mogwai.",
+    published:"Saved in Daisy · GitHub commit confirmed."
+  }[state] || "Saved in Mogwai. Remote save not yet confirmed.";
+}
+function renderDaisyState(item,statusId,linkId,checkId) {
+  const el=$(statusId),link=$(linkId),check=$(checkId);
+  const remote=MogwaiInbox.remoteStatus(localStorage,item);
+  const notice=item && daisyNotices.get(item.id);
+  el.textContent=item ? (notice || remoteStateMessage(remote?.status)) : "";
+  if(el.dataset)el.dataset.state=remote?.status||"local";
+  link.hidden=remote?.status!=="published";
+  if(!link.hidden)link.href=remote.url;
+  else {link.href="";link.removeAttribute?.("href");}
+  check.hidden=!remote || remote.status==="published";
+  check.disabled=daisyCheckInFlight || daisyWriteInFlight;
+}
+function renderShareState() {
+  const item=activeSavedItem();
+  $("share-state").hidden=!item;
+  renderDaisyState(item,"share-remote-status","share-confirmed-link","share-check-status");
+  $("send-daisy").disabled=daisyWriteInFlight || (!item && !$("shared-url").value.trim() && !currentReceipt);
+}
+
 function listInbox() {
   try { return MogwaiInbox.read(localStorage); }
   catch (error) { storageProblem = error.message; return []; }
@@ -37,7 +73,9 @@ function renderInbox() {
   for (const item of [...items].reverse()) {
     const option=document.createElement("option");
     option.value=item.id;
-    const title=item.fields?.title || item.fields?.text || item.fields?.url || "Received fields";
+    const description=MogwaiShare.describe(item.fields);
+    const title=(description.kind==="youtube" || description.kind==="link") ? description.label+" · "+description.content :
+      item.fields?.title || item.fields?.text || description.content || "Received fields";
     option.textContent=item.receivedAt.slice(0,16).replace("T"," ")+" UTC · "+String(title).replace(/\s+/g," ").slice(0,110);
     select.appendChild(option);
   }
@@ -53,12 +91,15 @@ function renderInbox() {
     const place=MogwaiInbox.destination(selected);
     $("daisy-destination").textContent=place.directory+"/"+place.folder+"/"+place.file;
   } else $("daisy-destination").textContent="Choose an inbox item first.";
+  renderDaisyState(selected,"daisy-write-status","inbox-confirmed-link","inbox-check-status");
+  renderShareState();
 }
 function retainShare(fields) {
   try {
     const item=MogwaiInbox.save(localStorage,fields);
     storageProblem="";
     inboxSelection=item.id;activeInboxItem=item;
+    try { sessionStorage.setItem(LAST_ITEM,item.id); } catch {}
     renderInbox();
     return item;
   } catch(error) {
@@ -74,15 +115,16 @@ function showInboxItem(item) {
   $("shared-url").value=description.content || "";
   activeInboxDraft=$("shared-url").value;
   currentReceipt=item.fields;
-  $("mogwai-main").prepend($("share-panel"));
+  try { sessionStorage.setItem(LAST_ITEM,item.id); } catch {}
+  showShareFirst();
   preview(true);renderInbox();
   status("Opened saved Mogwai item. Nothing was forwarded.");
 }
-$("inbox-select").addEventListener("change",()=>{inboxSelection=$("inbox-select").value;renderInbox();});
+$("inbox-select").addEventListener("change",()=>{inboxSelection=$("inbox-select").value;const item=selectedInboxItem();if(item)showInboxItem(item);else renderInbox();});
 $("inbox-open").addEventListener("click",()=>{const item=selectedInboxItem();if(item)showInboxItem(item);});
 $("inbox-remove").addEventListener("click",()=>{
   const item=selectedInboxItem();if(!item)return;
-  try { MogwaiInbox.remove(localStorage,item.id);storageProblem="";if(activeInboxItem?.id===item.id)activeInboxItem=null;renderInbox();status("Selected inbox item removed from this browser."); }
+  try { MogwaiInbox.remove(localStorage,item.id);storageProblem="";if(activeInboxItem?.id===item.id){activeInboxItem=null;try{sessionStorage.removeItem(LAST_ITEM);}catch{}}daisyNotices.delete(item.id);renderInbox();status("Selected inbox item removed from this browser."); }
   catch(error){storageProblem=error.message;renderInbox();}
 });
 $("inbox-export").addEventListener("click",()=>{
@@ -90,15 +132,17 @@ $("inbox-export").addEventListener("click",()=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify(items,null,2)+"\n"],{type:"application/json"}));
   const a=document.createElement("a");a.href=url;a.download="mogwai-inbox.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),0);
 });
-$("save-mogwai").addEventListener("click",()=>{
-  const draft=$("shared-url").value;
-  if (activeInboxItem && draft===activeInboxDraft && listInbox().some(item=>item.id===activeInboxItem.id)) {inboxSelection=activeInboxItem.id;renderInbox();status("Already saved in Mogwai.");return;}
+function saveCurrentDraft() {
+  const draft=$("shared-url").value, existing=activeSavedItem();
+  if(existing){inboxSelection=existing.id;renderInbox();status("Already saved in Mogwai.");return existing;}
   const fields=currentReceipt && draft===activeInboxDraft ? currentReceipt : {text:draft};
-  if(!draft.trim() && !currentReceipt){status("Paste a note or share something first.",true);return;}
+  if(!draft.trim() && !currentReceipt){status("Paste a note or share something first.",true);return null;}
   const item=retainShare(fields);
-  if(item){activeInboxDraft=draft;currentReceipt=fields;status("Saved in Mogwai.");}
+  if(item){activeInboxDraft=draft;currentReceipt=fields;renderInbox();status("Saved in Mogwai.");}
   else status("Could not retain this item. Copy the received fields before leaving.",true);
-});
+  return item;
+}
+$("save-mogwai").addEventListener("click",saveCurrentDraft);
 function syncDaisyTokenUI({reset=false}={}) {
   const url=$("daisy-proxy-url").value, saved=MogwaiInbox.rememberedToken(localStorage,url);
   const remember=$("daisy-remember-token"), input=$("daisy-proxy-token");
@@ -110,6 +154,7 @@ function syncDaisyTokenUI({reset=false}={}) {
     remember.disabled ? "Remembering requires an HTTPS FileProxy." : remember.checked ? "The token will be remembered after a confirmed private queue write." : "Token not remembered for this server.";
 }
 function forgetDaisyToken() {
+  stopDaisyWatch();
   $("daisy-remember-token").checked=false;
   $("daisy-proxy-token").value="";
   try {MogwaiInbox.forgetToken(localStorage);syncDaisyTokenUI();}
@@ -121,15 +166,64 @@ $("daisy-remember-token").addEventListener("change",()=>{
 });
 $("daisy-forget-token").addEventListener("click",forgetDaisyToken);
 function daisyTargetChanged() {
+  stopDaisyWatch();
   $("daisy-proxy-token").value="";
   syncDaisyTokenUI({reset:true});
 }
 $("daisy-proxy-url").addEventListener("input",daisyTargetChanged);
 $("daisy-proxy-url").addEventListener("change",daisyTargetChanged);
-async function writeDaisy(mode) {
-  const item=selectedInboxItem();if(!item || daisyWriteInFlight)return;
-  daisyWriteInFlight=true;renderInbox();
-  $("daisy-write-status").textContent="Writing the selected receipt…";
+function daisyCredential() {
+  const url=$("daisy-proxy-url").value,base=MogwaiInbox.credentialEndpoint(url);
+  const remember=$("daisy-remember-token").checked===true && !!base;
+  const entered=$("daisy-proxy-token").value;
+  return {url,base,remember,entered,token:entered || (remember ? MogwaiInbox.rememberedToken(localStorage,url) : "")};
+}
+function showDaisySetup(item,message) {
+  $("daisy-write-panel").open=true;
+  $("daisy-token-status").textContent=message;
+  daisyNotices.set(item.id,message);
+  renderInbox();
+  status(message,true);
+  $("daisy-proxy-token").focus?.();
+}
+function startDaisyWatch(item,url,token) {
+  stopDaisyWatch();
+  cancelDaisyWatch=MogwaiInbox.watchRemoteStatus({storage:localStorage,item,url,token,
+    isCurrent:()=>MogwaiInbox.credentialEndpoint($("daisy-proxy-url").value)===MogwaiInbox.REMOTE_BASE &&
+      !!listInbox().find(row=>row.id===item.id) && (activeSavedItem()?.id===item.id || inboxSelection===item.id),
+    onUpdate:(value,error)=>{
+      if(value)daisyNotices.delete(item.id);
+      else daisyNotices.set(item.id,remoteStateMessage(MogwaiInbox.remoteStatus(localStorage,item)?.status)+" Status could not be refreshed.");
+      renderInbox();
+    }});
+}
+async function checkDaisy(item) {
+  if(!item || daisyCheckInFlight || daisyWriteInFlight)return;
+  const {url,token}=daisyCredential();
+  if(!token){showDaisySetup(item,"Enter the dedicated share token under Advanced to check Daisy status.");return;}
+  daisyCheckInFlight=true;daisyNotices.set(item.id,"Checking Daisy publication…");renderInbox();
+  try {
+    await MogwaiInbox.checkRemoteStatus(localStorage,item,url,token);
+    daisyNotices.delete(item.id);
+  } catch(error) {
+    daisyNotices.set(item.id,remoteStateMessage(MogwaiInbox.remoteStatus(localStorage,item)?.status)+" "+error.message);
+  } finally { daisyCheckInFlight=false;$("daisy-proxy-token").value="";renderInbox();syncDaisyTokenUI(); }
+}
+async function writeDaisy(mode,item=selectedInboxItem(),privateOnly=false) {
+  if(!item || daisyWriteInFlight || daisyCheckInFlight)return;
+  if(item.fields?.preview_truncated===true){
+    daisyNotices.set(item.id,"Only a truncated preview was retained. Copy the complete original location before sending.");renderInbox();return;
+  }
+  let credential;
+  if(mode==="proxy"){
+    credential=daisyCredential();
+    if(!credential.token){showDaisySetup(item,"Enter the dedicated share token under Advanced, then Send to Daisy again.");return;}
+    if(MogwaiInbox.remoteStatus(localStorage,item)?.status==="published" && credential.base===MogwaiInbox.REMOTE_BASE) {
+      daisyNotices.delete(item.id);renderInbox();return;
+    }
+  }
+  stopDaisyWatch();daisyWriteInFlight=true;
+  daisyNotices.set(item.id,"Writing the selected receipt…");renderInbox();
   let retentionWarning="";
   try {
     let result;
@@ -137,11 +231,8 @@ async function writeDaisy(mode) {
       const handle=await window.showDirectoryPicker({mode:"readwrite"});
       result={state:"local",target:await MogwaiInbox.writeFolder(item,handle)};
     } else {
-      const url=$("daisy-proxy-url").value, base=MogwaiInbox.credentialEndpoint(url);
-      const remember=$("daisy-remember-token").checked===true && !!base;
-      const entered=$("daisy-proxy-token").value;
-      const token=entered || (remember ? MogwaiInbox.rememberedToken(localStorage,url) : "");
-      result=await MogwaiInbox.writeFileProxy(item,url,token,undefined,remember);
+      const {url,base,remember,entered,token}=credential;
+      result=await MogwaiInbox.writeFileProxy(item,url,token,undefined,remember || privateOnly);
       // Persist only after the exact private queue accepts the receipt, and
       // only if the user has not changed server or unticked remember meanwhile.
       if(result.state==="queued" && remember && entered && $("daisy-remember-token").checked &&
@@ -149,9 +240,20 @@ async function writeDaisy(mode) {
         try {MogwaiInbox.rememberToken(localStorage,url,entered);}
         catch {retentionWarning="Queued successfully, but the browser could not remember this token.";}
       }
+      if(result.state==="queued" && base===MogwaiInbox.REMOTE_BASE) {
+        try {
+          const value=MogwaiInbox.rememberRemoteStatus(localStorage,item,result.receiptProof,{status:"queued"});
+          daisyNotices.delete(item.id);
+          if(value.status!=="published")startDaisyWatch(item,url,token);
+        } catch {
+          daisyNotices.set(item.id,remoteStateMessage("queued")+" The browser could not retain the confirmation proof; you may explicitly retry the same saved receipt.");
+        }
+      } else if(result.state==="queued") daisyNotices.set(item.id,remoteStateMessage("queued"));
     }
-    $("daisy-write-status").textContent=result.state==="queued" ? "Queued for private Daisy: "+result.target+". Not yet confirmed on GitHub. The original remains in Mogwai." : "Saved to "+result.target+". Not committed to GitHub. Sync private Daisy to make it available to other agents.";
-  } catch(error) { $("daisy-write-status").textContent=(error.name==="AbortError"?"Canceled.":"Daisy write not confirmed: "+error.message)+ " Item remains in Mogwai."; }
+    if(result.state==="local")daisyNotices.set(item.id,"Saved to the selected local Daisy folder. Not committed to GitHub. Sync private Daisy to make it available to other agents.");
+  } catch(error) {
+    daisyNotices.set(item.id,(error.name==="AbortError"?"Canceled.":"Daisy write not confirmed: "+error.message)+" Item remains in Mogwai.");
+  }
   finally {
     $("daisy-proxy-token").value="";daisyWriteInFlight=false;renderInbox();syncDaisyTokenUI();
     if(retentionWarning)$("daisy-token-status").textContent=retentionWarning;
@@ -159,6 +261,9 @@ async function writeDaisy(mode) {
 }
 $("daisy-folder-write").addEventListener("click",()=>writeDaisy("folder"));
 $("daisy-proxy-write").addEventListener("click",()=>writeDaisy("proxy"));
+$("send-daisy").addEventListener("click",()=>{const item=saveCurrentDraft();if(item)return writeDaisy("proxy",item,true);});
+$("share-check-status").addEventListener("click",()=>checkDaisy(activeSavedItem()));
+$("inbox-check-status").addEventListener("click",()=>checkDaisy(selectedInboxItem()));
 
 let media = null, metadataRequest = null, metadataSerial = 0;
 const userData = MogwaiUserData.create();
@@ -402,6 +507,7 @@ function preview(localOnly = false) {
     metadataRequest?.abort();metadataSerial++;checkSerial++;media=null;currentCheck=null;renderPortal();
     $("metadata-status").textContent="Saved in Mogwai. Use Metadata details → Retry metadata lookup if you want a preview.";
   } else syncMetadata();
+  renderShareState();
 }
 function openChisel(event) {
   if (event) event.preventDefault();
@@ -434,7 +540,7 @@ $("clear-received").addEventListener("click", () => {
   currentReceipt=null;activeInboxItem=null;activeInboxDraft="";
   receiptText = ""; $("received-data").textContent = ""; $("received-share").hidden = true;
   $("shared-url").value = "";
-  try { sessionStorage.removeItem(LAST); } catch {}
+  try { sessionStorage.removeItem(LAST);sessionStorage.removeItem(LAST_ITEM); } catch {}
   clearConsole();
   status(); preview();
 });
@@ -540,6 +646,14 @@ try {
   const savedChisel = localStorage.getItem(CHISEL_URL_KEY);
   $("chisel-url").value = !savedChisel || ["https://johnrigler.github.io/chisel/", "https://johnrigler.github.io/chisel/?v=2.8.10", "https://johnrigler.github.io/chisel/?v=2.8.11", "https://johnrigler.github.io/chisel/?v=2.8.12", "https://johnrigler.github.io/chisel/?v=2.8.13"].includes(savedChisel) ? DEFAULT_CHISEL : savedChisel;
   $("shared-url").value = sessionStorage.getItem(LAST) || "";
+  const previous=listInbox().find(item=>item.id===sessionStorage.getItem(LAST_ITEM));
+  if(previous) {
+    const description=MogwaiShare.explicitChisel(previous.fields,$("chisel-url").value) || MogwaiShare.describe(previous.fields);
+    activeInboxItem=previous;inboxSelection=previous.id;currentReceipt=previous.fields;
+    activeInboxDraft=description.content || "";
+    $("shared-url").value=activeInboxDraft;
+    receipt(previous.fields,description,"",false);
+  }
 } catch {}
 // Dispatch only a fresh incoming share, never a restored draft, an ordinary
 // homepage launch, or a manual paste. No network lookup is required to route.
@@ -550,8 +664,8 @@ function dispatchDefaultShare(description) {
     const target = description.href || MogwaiShare.chiselURL($("chisel-url").value, description.content, record);
     // Original fields are already retained in the local inbox. History is
     // clean, so Back opens the launcher without redispatching this receipt.
-    $("shared-url").value = "";
-    try { sessionStorage.removeItem(LAST); } catch {}
+    $("shared-url").value = "";activeInboxItem=null;currentReceipt=null;activeInboxDraft="";
+    try { sessionStorage.removeItem(LAST);sessionStorage.removeItem(LAST_ITEM); } catch {}
     preview();
     status("Opening Chisel…");
     const launch = new URL(target);
@@ -570,12 +684,12 @@ function receiveFromLocation() {
   const hasShare = payload !== null;
   let incoming = null, received = null, saved = null, completeReceipt = true;
   if (hasShare || fragment.has("share-error") || fragment.has("draft")) {
-    $("mogwai-main").prepend($("share-panel"));
+    showShareFirst();
   }
   if (hasShare) {
     // A new receipt must not inherit a previous link from this browser session.
-    $("shared-url").value = "";
-    try { sessionStorage.removeItem(LAST); } catch {}
+    $("shared-url").value = "";activeInboxItem=null;currentReceipt=null;activeInboxDraft="";
+    try { sessionStorage.removeItem(LAST);sessionStorage.removeItem(LAST_ITEM); } catch {}
     const raw = payload.raw;
     try {
       if (new TextEncoder().encode(raw).byteLength > 70000) throw new Error("Shared data exceeds the 70,000-byte receiver limit. Only a preview is shown.");
@@ -614,7 +728,7 @@ function receiveFromLocation() {
   if ((!hasShare || (saved && completeReceipt) || fragment.has("review")) && (hasShare || fragment.has("share-error") || fragment.has("draft") || fragment.has("review"))) history.replaceState(null, "", location.pathname);
   if (hasShare && saved && received && !fragment.has("review") && !fragment.has("draft") &&
       !fragment.has("share-error") && dispatchDefaultShare(received)) return;
-  preview(hasShare && !fragment.has("review"));
+  preview(!fragment.has("review") && (hasShare || !!activeSavedItem()));
   renderInbox();
 }
 if (window.MogwaiTargets?.active()?.fileproxy) $("daisy-proxy-url").value=window.MogwaiTargets.active().fileproxy;

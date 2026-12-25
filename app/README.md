@@ -200,10 +200,24 @@ sends private data to FileProxy, signs or broadcasts. Embeds can be
 disabled by YouTube; an external link remains available, but timestamp
 buttons require the embedded player. System-share defaults now retain ordinary media in Mogwai.
 
-For manual review, **Save in Mogwai** is the main action and **Send to Chisel**
-is a separate optional action. Received fields, metadata checks, and TX portal
-JSON remain available below. Sending opens Chisel's prepared record; the
-transaction is still reviewed and sent there.
+For manual review, **Save in Mogwai**, **Send to Daisy** and **Send to Chisel**
+are distinct actions. The received original and prepared link stay local until
+an explicit handoff. Metadata details, TX portal JSON, original fields and
+connection settings are under **Advanced connection settings**. Sending to
+Chisel opens its prepared record; signing and broadcasting still happen there.
+
+**Send to Daisy** first retains the current original locally. After the
+private rigler.org queue accepts the exact receipt, Mogwai shows **Queued**
+rather than claiming a GitHub save. A short, bounded series of authenticated
+status checks (or **Check Daisy status**) can report retrying, blocked or
+published. Only a validated publication result with the exact archive path
+and immutable commit enables **Open saved Daisy record**. The receipt's
+confirmation digest and status are stored separately from the original. An
+older receipt without a retained proof can be explicitly resubmitted as the
+same saved original; Mogwai never does that automatically. This path uses
+HTTPS with the existing dedicated share token, not local Termux. A configured
+local folder or local operator write remains in Advanced and is not a
+GitHub commit.
 
 Mogwai now limits outgoing OP_RETURN text to 80 UTF-8 bytes. Oversized content
 stays visible for editing and cannot open Chisel. Metadata stays separate
@@ -213,9 +227,9 @@ defaults are migrated; custom Chisel hosts are retained.
 
 ## Metadata and TX Portal preview
 
-Fresh YouTube shares remain local and do not automatically request metadata.
+Fresh or previously saved YouTube shares remain local and do not automatically request metadata.
 Use **Retry metadata lookup** in Metadata details for a preview. For manually
-pasted or restored YouTube drafts, the URL fills OP_RETURN when **Send to Chisel** is selected. The handoff also carries the reviewed
+pasted or explicitly reviewed YouTube drafts, the URL fills OP_RETURN when **Send to Chisel** is selected. The handoff also carries the reviewed
 Portal summary, media cards and retrieved metadata to Chisel 2.8.14's expanded
 record preview above **SEND**. Before that handoff, the app calls
 `https://rigler.org/fileproxy/youtube-metadata?url=...` with only the normalized
@@ -402,17 +416,16 @@ a transaction.
 
 ## Received fields
 
-The receipt shows the decoded `title`, `text`, and `url` values supplied by the
-sender. Unrecognized fields, repeated field values, and any unexpected file
+The receipt shows the decoded `title`, `text`, `url` and Bada `share_url` values supplied by the
+sender. Legacy nested `fields.share_url` is recognized for the main input without rewriting the original receipt. Unrecognized fields, repeated field values, and any unexpected file
 metadata remain visible under `additional_fields`. The manifest advertises
 text and links; this change does not register a general file receiver. File
 bytes are not read, uploaded, or retained by the receipt.
 
 The standard share fields do not identify the app that sent them. Mogwai does
 not guess a sender from a page title or hostname. JSON is rendered as text,
-including unrecognized content. With the console off, a received record stays
-in memory in the current window. With it on, bounded receipts also survive navigation in session storage.
-Original share receipts are never written to a server. YouTube lookup results
+including unrecognized content. The browser retains original receipts in Mogwai’s local inbox even with the console off. With it on, bounded diagnostic receipts also survive navigation in session storage.
+Original share receipts are never submitted to a server automatically; an explicit Send to Daisy is required. YouTube lookup results
 are cached by FileProxy separately. Clearing the receipt also clears the
 prepared content. A previous session link cannot fill an unknown share.
 

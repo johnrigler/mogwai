@@ -96,32 +96,31 @@
         <div class="media-card"><img id="metadata-image" alt="Video thumbnail" referrerpolicy="no-referrer" hidden><div><p id="metadata-title" class="video-title"></p><p id="metadata-author"></p></div></div>
         <p id="metadata-status" class="hint" role="status" aria-live="polite"></p>
       </section>
-      <div class="actions"><button id="save-mogwai" class="primary" type="button">Save in Mogwai</button><button id="open-chisel" type="submit" disabled>Send to Chisel →</button></div>
+      <div class="actions share-actions">
+        <button id="save-mogwai" type="button">Save in Mogwai</button>
+        <button id="send-daisy" class="primary" type="button">Send to Daisy</button>
+        <button id="open-chisel" type="submit" disabled>Send to Chisel →</button>
+      </div>
     </form>
     <div id="status" role="status" aria-live="polite"></div>
-    <p id="hosted-update-recovery" class="hint" hidden><a href="https://johnrigler.github.io/mogwai/app/" target="_blank" rel="noopener noreferrer">Open or install hosted Mogwai</a> in a new tab. Your local draft, settings, and share history stay in the original browser.</p>
-  </section>
-  <section id="inbox-panel" class="panel receipt" aria-labelledby="inbox-heading">
-    <h2 id="inbox-heading">Mogwai inbox · <span id="inbox-count">0</span> saved</h2>
-    <p id="inbox-status" class="hint" role="status"></p>
-    <label for="inbox-select">Saved shares (this browser)</label><select id="inbox-select"></select>
-    <pre id="inbox-preview" tabindex="0"></pre>
-    <div class="actions"><button id="inbox-open" type="button">Open selected</button><button id="inbox-export" type="button">Export inbox JSON</button><button id="inbox-remove" type="button">Remove selected</button></div>
+    <div class="share-state" id="share-state" hidden>
+      <p id="share-remote-status" class="hint" role="status" aria-live="polite"></p>
+      <div class="actions"><a id="share-confirmed-link" target="_blank" rel="noopener noreferrer" hidden>Open saved Daisy record ↗</a><button id="share-check-status" type="button" hidden>Check Daisy status</button></div>
+    </div>
     <details id="daisy-write-panel">
-      <summary>Write to Daisy</summary>
+      <summary>Advanced connection settings</summary>
       <p id="daisy-destination" class="hint"></p>
       <p class="hint">Write the selected receipt to your private Daisy inbox. Rigler.org can queue it for private GitHub publication when its authenticated inbox is available. A queued receipt is not yet a confirmed GitHub commit. A local folder remains available for manual sync. Use your dedicated Mogwai share token (or enter an authorized operator token for a one-time write). Never register private Daisy as a public readable root.</p>
       <button id="daisy-folder-write" type="button">Write to Daisy folder</button>
       <label for="daisy-proxy-url">FileProxy URL</label><input id="daisy-proxy-url" type="url" value="https://rigler.org/fileproxy/" autocomplete="off" spellcheck="false">
       <label for="daisy-proxy-token">Mogwai share token</label><input id="daisy-proxy-token" type="password" autocomplete="off">
       <label class="remember-toggle"><input id="daisy-remember-token" type="checkbox"> Remember the dedicated share token on this device</label>
+      <p class="hint">One-time setup: in your own trusted SSH session on rigler.org run <code>cat ~/.config/fileproxy/mogwai-share-token</code>. Paste only into the password field, never chat. Termux need not be running to submit a share.</p>
       <p class="hint">Optional: enter the dedicated share token once and remember it after a successful private queue write. Browser storage is accessible to pages on this same origin; use only your trusted device and never remember a general operator token. A remembered token is used only for this exact HTTPS FileProxy private inbox.</p>
       <button id="daisy-forget-token" type="button" disabled>Forget saved token</button><p id="daisy-token-status" class="hint" role="status" aria-live="polite"></p>
-      <button id="daisy-proxy-write" type="button">Write to Daisy via FileProxy</button>
-      <p id="daisy-write-status" class="hint" role="status" aria-live="polite"></p>
-    </details>
-  </section>
-  <details id="metadata-details" class="panel receipt" hidden>
+      <button id="daisy-proxy-write" type="button">Send selected inbox item via FileProxy</button>
+
+  <details id="metadata-details" class="receipt" hidden>
     <summary>Metadata details</summary>
     <p id="metadata-source" class="hint"></p>
     <p class="hint">Only the video URL is sent to your selected FileProxy target for this lookup. The thumbnail loads from YouTube’s image host.</p>
@@ -133,17 +132,29 @@
       <p class="hint">Compares the URL and video metadata against your saved baseline. A match establishes consistency, not provider authenticity.</p>
     </div>
   </details>
-  <details id="tx-preview" class="panel receipt" aria-labelledby="tx-heading" hidden>
+  <details id="tx-preview" class="receipt" aria-labelledby="tx-heading" hidden>
     <summary id="tx-heading">TX portal records</summary>
     <p class="hint">Draft preview. The URL goes in OP_RETURN; metadata supplies the Portal media card. Chisel prepares and sends the transaction.</p>
     <pre id="portal-data" tabindex="0" aria-label="TX portal draft records"></pre><button id="copy-portal" type="button">Copy TX portal preview</button>
   </details>
-  <details id="received-share" class="panel receipt" aria-labelledby="received-heading" hidden>
-    <summary id="received-heading">Received fields</summary>
+  <details id="received-share" class="receipt" aria-labelledby="received-heading" hidden>
+    <summary id="received-heading">Original received fields</summary>
     <p id="received-kind" class="eyebrow"></p>
     <p id="received-note"></p><pre id="received-data" tabindex="0" aria-label="Original received fields"></pre>
     <div class="actions"><button id="copy-received" type="button">Copy received fields</button><button id="clear-received" type="button">Clear received data</button></div>
   </details>
+    </details>
+    <p id="hosted-update-recovery" class="hint" hidden><a href="https://johnrigler.github.io/mogwai/app/" target="_blank" rel="noopener noreferrer">Open or install hosted Mogwai</a> in a new tab. Your local draft, settings, and share history stay in the original browser.</p>
+  </section>
+  <section id="inbox-panel" class="panel receipt" aria-labelledby="inbox-heading">
+    <h2 id="inbox-heading">Mogwai inbox · <span id="inbox-count">0</span> saved</h2>
+    <p id="inbox-status" class="hint" role="status"></p>
+    <label for="inbox-select">Saved shares (this browser)</label><select id="inbox-select"></select>
+    <p id="daisy-write-status" class="hint" role="status" aria-live="polite"></p>
+    <div class="actions"><a id="inbox-confirmed-link" target="_blank" rel="noopener noreferrer" hidden>Open saved Daisy record ↗</a><button id="inbox-check-status" type="button" hidden>Check Daisy status</button></div>
+    <details><summary>Advanced · original receipt JSON</summary><pre id="inbox-preview" tabindex="0"></pre></details>
+    <div class="actions"><button id="inbox-open" type="button">Open selected</button><button id="inbox-export" type="button">Export inbox JSON</button><button id="inbox-remove" type="button">Remove selected</button></div>
+  </section>
   <section id="share-console" class="panel receipt" aria-labelledby="console-heading" hidden>
     <span class="eyebrow">Incoming shares · <span id="console-count">0</span> entries</span>
     <h2 id="console-heading">Share console</h2>
