@@ -19,12 +19,13 @@ test("bundled QR decoder reads real Media Notes and Recorder invitations produce
  const sandbox={document:{documentElement:{tagName:"svg"},createElementNS:el},navigator:{userAgent:""},console};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../app/tools/media-notes/qrcode.min.js"),"utf8"),sandbox);
  for(const [path,kind] of [["tools/media-notes/","pair"],["recorder/","recorder-pair"]]){
- const link=P.invite(official+path,id);
+ const link=kind==="recorder-pair"?require("../app/qr-scan.js").recorderCode(id):P.invite(official+path,id);
  const generator=new sandbox.QRCode(el(),{text:link,correctLevel:sandbox.QRCode.CorrectLevel.M});
  const matrix=generator._oQRCode,n=matrix.getModuleCount(),scale=5,margin=4,w=(n+margin*2)*scale,rgba=new Uint8ClampedArray(w*w*4).fill(255);
  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(matrix.isDark(y,x))for(let v=0;v<scale;v++)for(let u=0;u<scale;u++){
    const offset=(((y+margin)*scale+v)*w+(x+margin)*scale+u)*4;rgba[offset]=rgba[offset+1]=rgba[offset+2]=0;
  }
+ if(kind==="recorder-pair"){assert.ok(link.length<=24);assert.ok(n<=29);}
  assert.equal(jsQR(rgba,w,w).data,link);
  assert.equal(route(jsQR(rgba,w,w).data,official).kind,kind);
  }
@@ -144,4 +145,26 @@ test("main scanner recognizes Recorder links; scoped scanner interprets bare IDs
  assert.equal(S.actionFor({format:"code_128",value:id},official,"recorder").kind,"text");
  const html=fs.readFileSync(path.join(__dirname,"../app/recorder/index.html"),"utf8");
  assert.match(html,/data-mogwai-qr="recorder"/);assert.match(html,/src="..\/qr-scan\.js/);
+});
+
+test("compact Recorder QR round-trips all 128 bits, validates canonical Base58, and preserves legacy invites",()=>{
+ for(const value of ["0".repeat(32),"0".repeat(30)+"01","00"+"ff".repeat(15),"ff".repeat(16),id,...Array.from({length:100},()=>require("node:crypto").randomBytes(16).toString("hex"))]){
+   const code=S.recorderCode(value);
+   assert.match(code,/^R:[1-9A-HJ-NP-Za-km-z]{16,22}$/);
+   assert.equal(S.recorderId(code),value);
+   assert.equal(S.recorderId(code.slice(2),true),value);
+   assert.equal(S.recorderId(code.slice(2)), "");
+   assert.deepEqual(route(code,official),{kind:"recorder-pair",id:value,url:P.invite(official+"recorder/",value)});
+   assert.equal(route(code.slice(2),official,"recorder").id,value);
+   assert.equal(S.receiptFor({format:"qr_code",value:code},official),null);
+ }
+ assert.equal(S.recorderCode("0".repeat(32)),"R:"+"1".repeat(16));
+ for(const bad of ["R:","R:"+"z".repeat(22),"R:"+"0".repeat(22),"R:"+"1".repeat(23),"R:"+"1".repeat(15)]){
+   assert.equal(S.recorderId(bad),"");assert.equal(route(bad,official).kind,"blocked");
+ }
+});
+test("a native QR miss falls back to bundled decoder even when all software formats are native",async()=>{
+ class Detector{static async getSupportedFormats(){return ["qr_code","ean_13","ean_8"];}async detect(){return [];}}
+ const decoder=await S.createDecoder(Detector,async()=>()=>({format:"qr_code",value:S.recorderCode(id)}));
+ assert.equal((await decoder.decode({})).value,S.recorderCode(id));
 });

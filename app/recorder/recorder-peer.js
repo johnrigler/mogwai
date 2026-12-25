@@ -1,6 +1,6 @@
 (function(){
 "use strict";
-const $=id=>document.getElementById(id),P=window.MogwaiPeer,D=window.MogwaiDialogue,M=window.MogwaiMSIE,preview=window.MogwaiRecorderPreview;
+const $=id=>document.getElementById(id),P=window.MogwaiPeer,Q=window.MogwaiQR,D=window.MogwaiDialogue,M=window.MogwaiMSIE,preview=window.MogwaiRecorderPreview;
 const controls=[...document.querySelectorAll("[data-record-control]")],text=(id,s)=>{$(id).textContent=s;},HELLO="mogwai-recorder-hello-v1",ACK="mogwai-recorder-ack-v1";
 let link=null,dialogue=null,creating=null,queue=Promise.resolve(),generation=0,role=null,transport=null,inbound=false,verified=false,remoteState="",remotePermission=false,remoteSeq=0,stateSeq=0,packetCount=0,reply=null,proofTimer=null,helloTimer=null,scriptPromise=null,downloadUrl=null;
 const traceEvents=[];
@@ -46,7 +46,7 @@ function beginProof(ticket){if(creating||ticket!==generation)return;clearTimeout
  })();creating.catch(e=>{if(ticket===generation){trace("proof-failed");disconnect("Device proof failed: "+e.message);}});}
 async function pair(next,target=""){disconnect();traceEvents.length=0;trace("pair-start",next);role=next;const ticket=++generation;render();text("remote-proof","Opening signaling…");try{await loadPeer();if(ticket!==generation)return;
  link=P.create({sessionId:P.random(),channelWaitMs:45000,offerWaitMs:60000,outgoingWaitMs:120000,onTrace:transportTrace,peerFactory:id=>new Peer(id,{debug:1}),
- onReady:id=>{if(next==="host"){const url=P.invite(location.href,id);$("remote-invite-link").href=url;$("remote-invite-link").textContent=url;$("remote-invite").hidden=false;$("remote-qr").replaceChildren();try{new QRCode($("remote-qr"),{text:url,width:220,height:220,correctLevel:QRCode.CorrectLevel.M});}catch{}text("remote-proof","Scan invitation with your other device.");}},
+ onReady:id=>{if(next==="host"){const code=Q.recorderCode(id),url=P.invite(location.href,id);$("remote-invite-code").textContent=code;$("remote-invite-link").href=url;$("remote-invite").hidden=false;$("remote-qr").replaceChildren();try{new QRCode($("remote-qr"),{text:code,width:300,height:300,correctLevel:QRCode.CorrectLevel.M});}catch{}text("remote-proof","Scan invitation with your other device.");}},
  onRequest:(_id,r)=>{reply=r;$("remote-request").hidden=false;text("remote-proof","Incoming invitation. Accept only your own device.");},
  onOpen:(_id,isInbound,t)=>{transport=t;inbound=isInbound;$("remote-request").hidden=$("remote-invite").hidden=true;trace("app-channel-open");text("remote-proof",next==="host"?"Data channel open. Confirming controller…":"Data channel open. Waiting for recorder approval…");armProofTimeout(ticket,next==="host"?30000:110000);if(next==="host")retryHello(ticket);},
  onMessage:raw=>{if(ticket!==generation)return;if(next==="controller"&&raw===HELLO){try{link.send(ACK);trace("hello-ack-sent");beginProof(ticket);}catch{trace("hello-ack-failed");}return;}if(next==="host"&&raw===ACK){trace("hello-ack-received");beginProof(ticket);return;}
@@ -59,7 +59,7 @@ for(const a of ["start","pause","resume"])$("remote-camera-"+a).onclick=()=>came
 $("remote-camera-enable").onchange=()=>{camera.setEnabled($("remote-camera-enable").checked&&verified&&role==="host");$("remote-camera-enable").checked=camera.enabled;publishPermission();};
 $("remote-host").onclick=()=>{$("remote-join-form").hidden=true;pair("host");};
 $("remote-join").onclick=()=>{$("remote-join-form").hidden=false;};
-$("remote-connect").onclick=()=>{try{pair("controller",P.fromInput($("remote-target").value,location.href));}catch(e){text("remote-proof",e.message);}};
+$("remote-connect").onclick=()=>{try{pair("controller",Q.recorderId($("remote-target").value,true)||P.fromInput($("remote-target").value,location.href));}catch(e){text("remote-proof",e.message);}};
 $("remote-accept").onclick=()=>{const r=reply;reply=null;$("remote-request").hidden=true;r?.(true);};$("remote-reject").onclick=()=>{const r=reply;reply=null;$("remote-request").hidden=true;r?.(false);};
 $("remote-disconnect").onclick=()=>disconnect();
 $("remote-trace-download").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schema:"mogwai-recorder-debug-v1",events:traceEvents},null,2)+"\n"],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="mogwai-recorder-debug.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};

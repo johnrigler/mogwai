@@ -1,11 +1,39 @@
 (function(root){
   "use strict";
   const ID=/^[a-f0-9]{32}$/;
+  // Keep the 128-bit signaling ID unchanged. This is standard Bitcoin Base58,
+  // including leading zero bytes; R: identifies the Recorder rather than a key.
+  const BASE58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  function recorderCode(id){
+    if(!ID.test(id))throw Error("Invalid Recorder session ID.");
+    let n=BigInt("0x"+id), encoded="";
+    while(n){encoded=BASE58[Number(n%58n)]+encoded;n/=58n;}
+    const zeros=(id.match(/^(?:00)*/)||[""])[0].length/2;
+    return "R:"+"1".repeat(zeros)+encoded;
+  }
+  function recorderId(value,allowBare=false){
+    const raw=String(value||"").trim(), tagged=raw.startsWith("R:");
+    if(!tagged&&!allowBare)return "";
+    const code=tagged?raw.slice(2):raw;
+    if(code.length<16||code.length>22||![...code].every(c=>BASE58.includes(c)))return "";
+    let n=0n;for(const c of code)n=n*58n+BigInt(BASE58.indexOf(c));
+    if(n>=1n<<128n)return "";
+    const id=n.toString(16).padStart(32,"0");
+    return recorderCode(id)==="R:"+code?id:"";
+  }
   const officialBase="https://johnrigler.github.io/mogwai/app/";
   function route(value,appBase,purpose="general"){
     const raw=String(value||"").trim(), media=new URL("tools/media-notes/",appBase), recorder=new URL("recorder/",appBase);
     const pair=(destination,kind,id)=>{destination.hash="connect="+id;return {kind,id,url:destination.href};};
+    if(raw.startsWith("R:")){
+      const id=recorderId(raw);
+      return id?pair(recorder,"recorder-pair",id):{kind:"blocked"};
+    }
     if(ID.test(raw))return purpose==="recorder"?pair(recorder,"recorder-pair",raw):pair(media,"pair",raw);
+    if(purpose==="recorder"){
+      const id=recorderId(raw,true);
+      if(id)return pair(recorder,"recorder-pair",id);
+    }
     let u;try{u=new URL(raw);}catch{return {kind:"text",text:raw};}
     if(u.username||u.password||!["https:","http:"].includes(u.protocol))return {kind:"blocked"};
     const normal=x=>x.origin+x.pathname.replace(/index\.html$/,"").replace(/\/?$/,"/");
@@ -159,14 +187,12 @@
         const formats=FORMATS.filter(f=>available.includes(f));
         if(formats.length){
           const detector=new Detector({formats});
-          const complete=SOFTWARE_FORMATS.every(f=>formats.includes(f));
           return {formats:[...new Set([...formats,...SOFTWARE_FORMATS])],decode:async source=>{
             try{
               const hits=(await detector.detect(source)).map(normalizeDetection).filter(Boolean);
               // The camera uses the guide's crop. Do not guess between codes.
               if(hits.length>1)return null;
               if(hits.length===1)return hits[0];
-              if(complete)return null;
             }catch{}
             return (await loadFallback())(source);
           }};
@@ -175,7 +201,7 @@
     }
     return {formats:[...SOFTWARE_FORMATS],decode:await loadFallback()};
   }
-  if(typeof module!=="undefined"&&module.exports){module.exports={route,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,receiptURL,chiselAddressLink,createDecoder,decodeRetail,validEAN};return;}
+  if(typeof module!=="undefined"&&module.exports){module.exports={recorderCode,recorderId,route,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,receiptURL,chiselAddressLink,createDecoder,decodeRetail,validEAN};return;}
   const appBase=new URL("./",document.currentScript.src), canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
   let decoderPromise;
   function decoder(){return createDecoder(root.BarcodeDetector,fallback);}
@@ -270,6 +296,6 @@
     };
     document.body.append(d);active=d;d.showModal();root.addEventListener("pagehide",close);document.addEventListener("visibilitychange",visibility);start();
   }
-  root.MogwaiQR={route,open,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,chiselAddressLink};
+  root.MogwaiQR={recorderCode,recorderId,route,open,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,chiselAddressLink};
   document.querySelectorAll("[data-mogwai-qr]").forEach(b=>b.addEventListener("click",()=>open(b.dataset.mogwaiQr==="recorder"?"recorder":"general")));
 })(typeof window!=="undefined"?window:globalThis);

@@ -1,5 +1,5 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
-const M=require("../app/tools/media-notes/msie.js"),D=require("../app/tools/media-notes/dialogue-core.js"),C=require("../app/recorder/camera-session.js");
+const Q=require("../app/qr-scan.js"),M=require("../app/tools/media-notes/msie.js"),D=require("../app/tools/media-notes/dialogue-core.js"),C=require("../app/recorder/camera-session.js");
 const script=fs.readFileSync(path.join(__dirname,"../app/recorder/recorder-peer.js"),"utf8");
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn){for(let i=0;i<100;i++){if(fn())return;await wait(10);}throw Error("Timed out");}
@@ -12,13 +12,14 @@ test("Recorder UI verifies paired device, reports actual armed and recording sta
   function elem(id){if(!elements.has(id))elements.set(id,{hidden:false,disabled:false,checked:false,textContent:"",value:"",replaceChildren(){}});return elements.get(id);}
   const track={stop(){stops++},addEventListener(){}},stream={getTracks:()=>[track],getVideoTracks:()=>[track]};
   class Recorder{static isTypeSupported(){return true}constructor(){this.mimeType="video/webm";}start(){}pause(){}resume(){}stop(){this.ondataavailable({data:new Blob(["x"])});this.onstop();}}
-  const w={MogwaiPeer:peerApi(side),MogwaiDialogue:D,MogwaiMSIE:{...M,loadOrCreateKey:async()=>key},MogwaiCameraSession:C,MogwaiRecorderPreview:{show(){},clear(){},dock(v){docked=v},screenBusy:()=>false},Peer:function(){},MediaRecorder:Recorder,addEventListener(){}};
-  const ctx={window:w,document:{getElementById:elem,querySelectorAll:()=>buttons},navigator:{mediaDevices:{getUserMedia:async()=>{captures++;return stream;},getDisplayMedia(){}}},MediaRecorder:Recorder,location:{href:"https://johnrigler.github.io/mogwai/app/recorder/"},URL,Blob,setTimeout:(fn,ms)=>setTimeout(fn,ms===1000?10:ms),clearTimeout,setInterval:()=>0,QRCode:function(){}};
+  const w={MogwaiQR:Q,MogwaiPeer:peerApi(side),MogwaiDialogue:D,MogwaiMSIE:{...M,loadOrCreateKey:async()=>key},MogwaiCameraSession:C,MogwaiRecorderPreview:{show(){},clear(){},dock(v){docked=v},screenBusy:()=>false},Peer:function(){},MediaRecorder:Recorder,addEventListener(){}};
+  const ctx={window:w,document:{getElementById:elem,querySelectorAll:()=>buttons},navigator:{mediaDevices:{getUserMedia:async()=>{captures++;return stream;},getDisplayMedia(){}}},MediaRecorder:Recorder,location:{href:"https://johnrigler.github.io/mogwai/app/recorder/"},URL,Blob,setTimeout:(fn,ms)=>setTimeout(fn,ms===1000?10:ms),clearTimeout,setInterval:()=>0,QRCode:Object.assign(function(_el,opts){elem("remote-qr").payload=opts.text;},{CorrectLevel:{M:0}})};
   vm.runInNewContext(script,ctx);
   return {scan:id=>w.MogwaiRecorderPairFromQR(id),elem,button:a=>buttons.find(b=>b.dataset.recordControl===a),captures:()=>captures,stops:()=>stops,docked:()=>docked};
  }
  const h=await fixture("host"),c=await fixture("controller");h.elem("remote-host").onclick();await until(()=>host);
- c.scan("a".repeat(32));await until(()=>controller);h.elem("remote-accept").onclick();
+ assert.equal(h.elem("remote-qr").payload,Q.recorderCode("a".repeat(32)));assert.equal(h.elem("remote-invite-code").textContent,h.elem("remote-qr").payload);
+ c.scan(Q.route(h.elem("remote-qr").payload,"https://johnrigler.github.io/mogwai/app/","recorder").id);await until(()=>controller);h.elem("remote-accept").onclick();
  await until(()=>h.elem("remote-proof").textContent.startsWith("Verified device")&&c.elem("remote-proof").textContent.startsWith("Verified device"));
  assert(helloAttempts>=2,"dropped first hello is retried");assert.match(h.elem("remote-trace").textContent,/proof-verified/);assert(c.button("start").disabled);assert.equal(h.captures(),0);await h.elem("remote-camera-arm").onclick();
  await until(()=>c.elem("remote-peer-state").textContent.includes("armed"));assert(c.button("start").disabled);assert.equal(h.elem("remote-camera-state").textContent,"armed");

@@ -21,6 +21,10 @@ button:disabled{opacity:.45;cursor:not-allowed}button.primary{background:#245a37
 .self-view[data-docked="true"] .self-view-title{cursor:default}
 @media(max-height:430px){.self-view video{max-height:30vh}.self-view{width:clamp(166px,26vw,235px)}}
 canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:contain;border:1px solid #33404d;border-radius:10px}
+/* A QR needs a square, unstyled symbol and a white quiet zone. */
+#remote-qr{width:min(100%,396px);padding:48px;background:#fff;box-sizing:border-box;line-height:0}
+#remote-qr canvas,#remote-qr img,#remote-qr svg{width:100%;height:auto;aspect-ratio:1;max-height:none;border:0;border-radius:0;object-fit:contain;image-rendering:pixelated}
+#remote-invite-code{display:block;overflow-wrap:anywhere;margin:8px 0;font-size:1.15rem;user-select:all}
 .note{color:#a8bccd;line-height:1.5}#download[hidden],#unsupported[hidden]{display:none}#unsupported{border:1px solid #607287;border-radius:8px;padding:12px;background:#19232d}
 </style>
 </head>
@@ -36,8 +40,8 @@ canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:cont
 <output id="remote-camera-state" role="status">Idle</output>
 <label><input type="checkbox" id="remote-camera-enable" disabled> Allow this verified paired device to control recording for this connection</label>
 <div class="controls"><button id="remote-host">Host recorder / show QR</button><button id="remote-scan" data-mogwai-qr="recorder" type="button" class="primary">Scan Recorder QR</button><button id="remote-join">Connect as controller</button><button id="remote-disconnect" disabled>Disconnect</button></div>
-<div id="remote-invite" hidden><div id="remote-qr"></div><a id="remote-invite-link"></a></div>
-<div id="remote-join-form" hidden><label>Recorder invitation <input id="remote-target" type="text" autocomplete="off" placeholder="Paste invitation link"></label><button id="remote-connect">Connect</button></div>
+<div id="remote-invite" hidden><div id="remote-qr"></div><code id="remote-invite-code"></code><a id="remote-invite-link">Open full invitation link</a></div>
+<div id="remote-join-form" hidden><label>Recorder invitation <input id="remote-target" type="text" autocomplete="off" placeholder="Paste code or invitation link" autocapitalize="off" spellcheck="false"></label><button id="remote-connect">Connect</button></div>
 <div id="remote-request" hidden><p>Incoming connection. Accept only your own device.</p><button id="remote-accept">Accept</button><button id="remote-reject">Reject</button></div>
 <output id="remote-proof" role="status">Not paired</output><output id="remote-peer-state" role="status"></output>
 <details><summary>Connection diagnostics</summary><p class="note">Local connection stages only, no keys, addresses, recordings or message contents. Download if pairing fails.</p><pre id="remote-trace" style="white-space:pre-wrap;max-height:12rem;overflow:auto"></pre><button id="remote-trace-download">Download connection debug JSON</button></details>
@@ -166,11 +170,11 @@ $("start").addEventListener("click",start);$("stop").addEventListener("click",st
 window.addEventListener("beforeunload",()=>{if(cameraRecorder&&cameraRecorder.state!=="inactive")cameraRecorder.stop();if(recorder&&recorder.state!=="inactive")recorder.stop();reset();if(downloadUrl)URL.revokeObjectURL(downloadUrl);if(cameraDownloadUrl)URL.revokeObjectURL(cameraDownloadUrl)});
 })();
 </script>
-<script defer src="../qr-scan.js?rev=5"></script>
+<script defer src="../qr-scan.js?rev=6"></script>
 <script defer src="../tools/media-notes/qrcode.min.js"></script>
 <script defer src="../tools/media-notes/peer-link.js?rev=4"></script>
 <script defer src="../tools/media-notes/msie.js?rev=dialogue-v1"></script>
 <script defer src="../tools/media-notes/dialogue-core.js?rev=2"></script>
 <script defer src="camera-session.js?rev=1"></script>
-<script defer src="recorder-peer.js?rev=3"></script>
+<script defer src="recorder-peer.js?rev=4"></script>
 </body></html>
