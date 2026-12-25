@@ -2,8 +2,9 @@
   "use strict";
   const BASE="https://rigler.org/fileproxy";
   const HOSTNAME=BASE+"/v1/mogwai-remote/hostname";
-  function credential(entered, storage, inbox){
+  function credential(entered, storage, inbox, allowSigned=false){
     const token=entered || inbox.rememberedToken(storage,BASE);
+    if(!token && allowSigned && root.MogwaiShareAuth)return "";
     if(typeof token!=="string" || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) throw Error("Enter the dedicated Mogwai share token.");
     return token;
   }
@@ -26,7 +27,7 @@
   async function queue(item, token, inbox=root.MogwaiInbox, daisy=root.MogwaiRecastStorage){
     if(!item) throw Error("Select a saved share first.");
     if(item.fields?.preview_truncated===true)throw Error("Only a truncated preview was retained; obtain the complete original first.");
-    if(typeof token!=="string" || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) throw Error("Enter the dedicated Mogwai share token.");
+    if(!(token==="" && root.MogwaiShareAuth) && (typeof token!=="string" || !/^[A-Za-z0-9_-]{32,128}$/.test(token))) throw Error("Enter the dedicated Mogwai share token.");
     const result=await inbox.writeFileProxy(item,BASE,token,daisy,true);
     if(result.state!=="queued") throw Error("Private queue was not confirmed.");
     return result;
@@ -47,7 +48,7 @@
   }
   function credentials(){
     const saved=inbox.rememberedToken(localStorage,BASE);
-    $("credential-status").textContent=saved?"Dedicated token remembered for this rigler.org queue.":sessionToken?"Token active for this page only.":"Enter the dedicated share token; never paste an SSH private key or a general operator token.";
+    $("credential-status").textContent=saved?"Dedicated token remembered for this rigler.org queue.":sessionToken?"Token active for this page only.":root.MogwaiShareAuth?"Daisy uses the enrolled device signature; no token needed.":"Enter the dedicated share token; never paste an SSH private key or a general operator token.";
     $("forget").disabled=!inbox.hasRememberedToken(localStorage);
   }
   function select(){
@@ -122,7 +123,7 @@
     const item=select();if(!item)return;
     setBusy(true);notices.set(item.id,"Checking Daisy publication…");select();
     try{
-      const token=credential($("token").value || sessionToken,localStorage,inbox);
+      const token=credential($("token").value || sessionToken,localStorage,inbox,true);
       await inbox.checkRemoteStatus(localStorage,item,BASE,token);
       sessionToken=token;credentials();notices.delete(item.id);
     }catch(e){notices.set(item.id,remoteMessage(inbox.remoteStatus(localStorage,item))+" "+e.message);}
@@ -133,14 +134,14 @@
     const item=select();if(!item || inbox.remoteStatus(localStorage,item)?.status==="published")return;
     stopWatch();setBusy(true);notices.set(item.id,"Submitting to the authenticated private queue…");select();
     try{
-      const entered=$("token").value,token=credential(entered || sessionToken,localStorage,inbox);
+      const entered=$("token").value,token=credential(entered || sessionToken,localStorage,inbox,true);
       const result=await queue(item,token);sessionToken=token;credentials();
       try {
         const value=inbox.rememberRemoteStatus(localStorage,item,result.receiptProof,{status:"queued"});
         notices.delete(item.id);
         if(value.status!=="published")startWatch(item,token);
       } catch {notices.set(item.id,remoteMessage({status:"queued"})+" Browser could not retain proof; explicitly retry the same saved receipt if needed.");}
-      if($("remember").checked){
+      if(token && $("remember").checked){
         try{inbox.rememberToken(localStorage,BASE,token);credentials();}
         catch{$("credential-status").textContent="Queued, but browser could not remember the token.";}
       }

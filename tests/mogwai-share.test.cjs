@@ -61,6 +61,7 @@ function controller(share, options = {}) {
   const ctx = vm.createContext({document: {cookie: options.cookie || "", createElement(){return {value:"",textContent:""};}, getElementById(id) {assert.ok(nodes.has(id), id); return nodes.get(id);}}, crypto: webcrypto, URL, URLSearchParams, TextEncoder, AbortController, setTimeout, clearTimeout, fetch: options.fetch || (async () => {throw Error("Offline");}), location, navigator: options.navigator || {}, history: {replaceState(...args) {history.push(args); location.href = new URL(args[2], location.href).href; location.hash = new URL(location.href).hash; location.search = new URL(location.href).search;}},
     localStorage: makeStorage(storage), sessionStorage: makeStorage(session), addEventListener(type, handler) {events[type] = handler;}});
   ctx.window = ctx;
+  if(options.shareAuth)ctx.MogwaiShareAuth=options.shareAuth;
   vm.runInContext(core + "\n" + userData + "\n" + daisyStorage + "\n" + inbox + "\n" + app, ctx);
   return {nodes, navigations, storage, session, history, events, location};
 }
@@ -868,4 +869,33 @@ test("wrong publication path or URL cannot become confirmed; no proof sent to a 
   await ui.nodes.get("share-check-status").listeners.click();
   assert.equal(calls.length,count);
   assert.match(ui.nodes.get("share-remote-status").textContent,/only for the configured rigler.org/);
+});
+
+test("enrolled owner can send and check Daisy from the prominent button without a token",async()=>{
+  const calls=[],signs=[];
+  let queued,place;
+  const shareAuth={authorization:async(base,operation,body)=>{assert.equal(base,"https://rigler.org/fileproxy");signs.push([operation,JSON.parse(body)]);return "MSIE synthetic-signed-header";}};
+  const ui=controller({text:"signed fixture"},{shareAuth,fetch:async(url,options={})=>{
+    calls.push(url);
+    if(url.endsWith("/v1/health"))return {ok:true,json:async()=>({ok:true,service:"fileproxy",version:1,capabilities:{mogwaiSignedShare:true}})};
+    assert.equal(options.headers.Authorization,"MSIE synthetic-signed-header");assert.equal(options.headers["X-FileProxy-Token"],undefined);
+    if(url.endsWith("/v1/mogwai-share/status")){
+      assert.equal(JSON.parse(options.body).id,queued.id);
+      return {ok:true,json:async()=>({ok:true,status:"published",archivePath:place,commit:"d".repeat(40)})};
+    }
+    queued=JSON.parse(options.body);
+    const date=new Date(queued.receivedAt);const thurs=new Date(date);thurs.setUTCDate(thurs.getUTCDate()+4-(thurs.getUTCDay()||7));
+    const year=thurs.getUTCFullYear(),week=Math.ceil(((thurs-Date.UTC(year,0,1))/86400000+1)/7);
+    place=String(week).padStart(2,"0")+"/mogwai/inbox/share-"+queued.receivedAt.replace(/[-:.]/g,"")+"-"+queued.id+".json";
+    return {ok:true,json:async()=>({ok:true,status:"queued",receiptId:queued.id,archiveYear:year,archivePath:place,sha256:"b".repeat(64)})};
+  }});
+  setDaisyURL(ui);
+  await ui.nodes.get("send-daisy").listeners.click();
+  assert.equal(ui.nodes.get("daisy-write-panel").open,undefined);
+  assert.equal(ui.nodes.get("daisy-proxy-token").value,"");
+  assert.match(ui.nodes.get("share-remote-status").textContent,/Queued/);
+  await ui.nodes.get("share-check-status").listeners.click();
+  assert.match(ui.nodes.get("share-remote-status").textContent,/GitHub commit confirmed/);
+  assert.deepEqual(signs.map(x=>x[0]),["submit","status"]);
+  assert.equal(JSON.parse(ui.storage.get("mogwai.share-inbox.v1")).length,1);
 });

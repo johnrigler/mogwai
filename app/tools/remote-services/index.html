@@ -8,6 +8,9 @@
 <link rel="stylesheet" href="../../app.css">
 <script defer src="../../../tools/recast/storage.js"></script>
 <script defer src="../../core.js"></script>
+<script defer src="../media-notes/msie.js"></script>
+<script defer src="../media-notes/ssh-signaling.js"></script>
+<script defer src="../../share-auth.js"></script>
 <script defer src="../../inbox.js"></script>
 <script defer src="remote-services.js"></script>
 </head>
@@ -24,19 +27,21 @@
 <h2>Rigler.org · WebRTC</h2>
 <p class="hint">Connect with the enrolled Mogwai device identity. No token or Termux needed for the hostname test.</p>
 <div class="actions"><a href="../media-notes/#headless-peer">Connect to rigler.org via WebRTC</a></div>
-<h2>Rigler.org remote bridge</h2>
+<details><summary>Legacy HTTPS hostname diagnostic (optional)</summary>
+<h3>Rigler.org remote bridge</h3>
 <p class="hint">HTTPS to the existing authenticated FileProxy service. Run a fixed hostname diagnostic through the server-side SSH bridge when configured, or queue a saved share for your private Daisy inbox. No native app, Termux, localhost, SSH password, or SSH key upload is needed. The result identifies whether SSH was used or only a fixed HTTPS host diagnostic. This bridge does not expose an interactive SSH shell. To read mailbox headers, use the separate Email service and its dedicated mail-header token.</p>
 <label for="token">Dedicated Mogwai share token</label><input id="token" type="password" autocomplete="off">
-<p class="hint">How to get the token (one-time owner setup): open your own trusted rigler.org SSH session and run <code>cat ~/.config/fileproxy/mogwai-share-token</code>. Paste the result into this password field, not into chat or a public page. If you are not already connected, use your usual SSH client and existing rigler.org account. Termux is not required for Remote mode after you have the token.</p>
+<p class="hint">Only for legacy access. The enrolled device connection above and signed Daisy queue below do not need this token.</p>
 <label class="remember-toggle"><input id="remember" type="checkbox"> Remember the dedicated token on this trusted device after a successful private queue write</label>
 <button id="forget" type="button">Forget saved token</button><p id="credential-status" class="hint" role="status"></p>
 <div class="actions"><button id="hostname" type="button">Run hostname</button></div>
 <pre id="hostname-result" aria-live="polite"></pre>
+</details>
 <h2>Rigler.org email</h2>
 <p class="hint">Read recent mail headers in your browser with a separate scoped credential. The share token does not grant mail access.</p>
 <a href="../email/">Open Email · browser inbox</a>
 <h2>Remote inbox submission</h2>
-<p class="hint">Share from Bada or another app into Mogwai, then select the saved original fields here. Nothing is submitted until you tap Send to Daisy.</p>
+<p class="hint">Share from Bada or another app into Mogwai, then select the saved original fields here. Nothing is submitted until you tap Send to Daisy. Your enrolled device signs the request automatically.</p>
 <div class="actions"><a href="../../#inbox-panel">Open Mogwai inbox</a><button id="reload" type="button">Refresh shares</button></div>
 <label for="receipt">Saved share</label><select id="receipt"></select>
 <details><summary>Advanced · original receipt JSON</summary><pre id="receipt-preview"></pre></details>

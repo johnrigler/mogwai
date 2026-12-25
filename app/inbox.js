@@ -121,18 +121,20 @@
   }
   async function checkRemoteStatus(storage,item,url,token,fetcher=root.fetch,daisy=root.MogwaiRecastStorage) {
     if (credentialEndpoint(url,daisy) !== REMOTE_BASE) throw Error("Receipt confirmation is available only for the configured rigler.org private queue.");
-    if (!validRememberedToken(token)) throw Error("Enter the dedicated Mogwai share token.");
+    const signed=!token && root.MogwaiShareAuth;
+    if (!signed && !validRememberedToken(token)) throw Error("Enter the dedicated Mogwai share token.");
     const prior = remoteStatus(storage,item,daisy);
     if (!prior) throw Error("No receipt proof is saved. Resubmit the same saved original explicitly if it was already queued.");
     if (prior.status === "published") return prior;
     const controller = new AbortController(), timer=setTimeout(()=>controller.abort(),15000);
     try {
+      const body=JSON.stringify({id:item.id,receiptProof:prior.receiptProof});
+      const headers={"Content-Type":"application/json",...(signed?{"Authorization":await signed.authorization(REMOTE_BASE,"status",body)}:{"X-FileProxy-Token":token})};
       const response = await fetcher(REMOTE_BASE+"/v1/mogwai-share/status", {
-        method:"POST", headers:{"Content-Type":"application/json","X-FileProxy-Token":token},
-        body:JSON.stringify({id:item.id,receiptProof:prior.receiptProof}),credentials:"omit",
+        method:"POST", headers,body,credentials:"omit",
         redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",signal:controller.signal
       });
-      if (response.status === 403) throw Error("Rigler.org rejected the dedicated share token.");
+      if (response.status === 403) throw Error(signed?"This device is not authorized for Daisy. Open Connections to check its identity.":"Rigler.org rejected the dedicated share token.");
       if (response.status === 404) throw Error("Receipt status is unavailable; a GitHub save has not been confirmed.");
       if (!response.ok) throw Error("Receipt status unavailable (HTTP "+response.status+").");
       const value = await response.json();
@@ -169,7 +171,8 @@
   }
   async function writeFileProxy(item, url, token, daisy = root.MogwaiRecastStorage, privateQueueOnly=false) {
     const place = destination(item, daisy);
-    return daisy.shareReceipt({url,token,receipt:item,place,privateQueueOnly});
+    const sign = !token && credentialEndpoint(url,daisy)===REMOTE_BASE && root.MogwaiShareAuth ? root.MogwaiShareAuth.authorization : null;
+    return daisy.shareReceipt({url,token,receipt:item,place,privateQueueOnly,sign});
   }
   async function writeFolder(item, handle, daisy = root.MogwaiRecastStorage) {
     const place = destination(item, daisy);

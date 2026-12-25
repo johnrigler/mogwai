@@ -151,7 +151,7 @@ function syncDaisyTokenUI({reset=false}={}) {
   input.placeholder=saved && remember.checked ? "Remembered for this FileProxy" : "";
   $("daisy-forget-token").disabled=!MogwaiInbox.hasRememberedToken(localStorage);
   $("daisy-token-status").textContent=saved && remember.checked ? "Token remembered on this device. No need to re-enter it." :
-    remember.disabled ? "Remembering requires an HTTPS FileProxy." : remember.checked ? "The token will be remembered after a confirmed private queue write." : "Token not remembered for this server.";
+    remember.disabled ? "Remembering requires an HTTPS FileProxy." : remember.checked ? "The token will be remembered after a confirmed private queue write." : (window.MogwaiShareAuth && MogwaiInbox.credentialEndpoint(url)===MogwaiInbox.REMOTE_BASE ? "Send to Daisy uses your enrolled Mogwai device signature. No token needed." : "Token not remembered for this server.");
 }
 function forgetDaisyToken() {
   stopDaisyWatch();
@@ -176,7 +176,8 @@ function daisyCredential() {
   const url=$("daisy-proxy-url").value,base=MogwaiInbox.credentialEndpoint(url);
   const remember=$("daisy-remember-token").checked===true && !!base;
   const entered=$("daisy-proxy-token").value;
-  return {url,base,remember,entered,token:entered || (remember ? MogwaiInbox.rememberedToken(localStorage,url) : "")};
+  const token=entered || (remember ? MogwaiInbox.rememberedToken(localStorage,url) : "");
+  return {url,base,remember,entered,token,signed:!token && base===MogwaiInbox.REMOTE_BASE && !!window.MogwaiShareAuth};
 }
 function showDaisySetup(item,message) {
   $("daisy-write-panel").open=true;
@@ -199,8 +200,8 @@ function startDaisyWatch(item,url,token) {
 }
 async function checkDaisy(item) {
   if(!item || daisyCheckInFlight || daisyWriteInFlight)return;
-  const {url,token}=daisyCredential();
-  if(!token){showDaisySetup(item,"Enter the dedicated share token under Advanced to check Daisy status.");return;}
+  const {url,token,signed}=daisyCredential();
+  if(!token&&!signed){showDaisySetup(item,"Enter the dedicated share token under Advanced to check Daisy status.");return;}
   daisyCheckInFlight=true;daisyNotices.set(item.id,"Checking Daisy publication…");renderInbox();
   try {
     await MogwaiInbox.checkRemoteStatus(localStorage,item,url,token);
@@ -217,7 +218,7 @@ async function writeDaisy(mode,item=selectedInboxItem(),privateOnly=false) {
   let credential;
   if(mode==="proxy"){
     credential=daisyCredential();
-    if(!credential.token){showDaisySetup(item,"Enter the dedicated share token under Advanced, then Send to Daisy again.");return;}
+    if(!credential.token&&!credential.signed){showDaisySetup(item,"Enter the dedicated share token under Advanced, then Send to Daisy again.");return;}
     if(MogwaiInbox.remoteStatus(localStorage,item)?.status==="published" && credential.base===MogwaiInbox.REMOTE_BASE) {
       daisyNotices.delete(item.id);renderInbox();return;
     }

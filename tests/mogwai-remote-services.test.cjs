@@ -54,3 +54,15 @@ test('main menu, distinct mode, explicit Pages staging and offline shell',()=>{
   assert.match(read('.github/workflows/mogwai-pages.yml'),/cp app\/tools\/remote-services\/index.html app\/tools\/remote-services\/remote-services.js/);
   assert.match(read('app/sw.js'),/tools\/remote-services\/remote-services.js/);
 });
+
+test("enrolled device can queue from Remote Services without bearer token",async()=>{
+  globalThis.MogwaiShareAuth={authorization(){}};
+  try{
+    assert.equal(remote.credential("",{}, {rememberedToken:()=>""},true),"");
+    const result=await remote.queue(item,"",{writeFileProxy:async(row,base,credential,daisy,privateOnly)=>{
+      assert.deepEqual(row,item);assert.equal(credential,"");assert.equal(base,remote.BASE);assert.equal(privateOnly,true);
+      return {state:"queued"};
+    }},{});
+    assert.equal(result.state,"queued");
+  }finally{delete globalThis.MogwaiShareAuth;}
+});

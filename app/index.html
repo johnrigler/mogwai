@@ -18,6 +18,9 @@
 <script defer src="targets.js?v=0.4.225"></script>
 <script defer src="home-launcher.js?v=0.4.225"></script>
 <script defer src="../tools/recast/storage.js?v=0.4.225"></script>
+<script defer src="tools/media-notes/msie.js?v=0.4.225"></script>
+<script defer src="tools/media-notes/ssh-signaling.js?v=0.4.225"></script>
+<script defer src="share-auth.js?v=0.4.225"></script>
 <script defer src="inbox.js?v=0.4.225"></script>
 <script defer src="app.js?v=0.4.225"></script>
 <script defer src="qr-scan.js?v=0.4.225"></script>
@@ -97,14 +100,15 @@
     <details id="daisy-write-panel">
       <summary>Advanced connection settings</summary>
       <p id="daisy-destination" class="hint"></p>
-      <p class="hint">Write the selected receipt to your private Daisy inbox. Rigler.org can queue it for private GitHub publication when its authenticated inbox is available. A queued receipt is not yet a confirmed GitHub commit. A local folder remains available for manual sync. Use your dedicated Mogwai share token (or enter an authorized operator token for a one-time write). Never register private Daisy as a public readable root.</p>
+      <p class="hint">Write the selected receipt to your private Daisy inbox. Rigler.org can queue it for private GitHub publication when its authenticated inbox is available. A queued receipt is not yet a confirmed GitHub commit. A local folder remains available for manual sync. On an enrolled device, Mogwai signs the receipt automatically. Your cryptocurrency payment key is not needed. Never register private Daisy as a public readable root.</p>
       <button id="daisy-folder-write" type="button">Write to Daisy folder</button>
       <label for="daisy-proxy-url">FileProxy URL</label><input id="daisy-proxy-url" type="url" value="https://rigler.org/fileproxy/" autocomplete="off" spellcheck="false">
+      <details><summary>Legacy token (optional)</summary>
       <label for="daisy-proxy-token">Mogwai share token</label><input id="daisy-proxy-token" type="password" autocomplete="off">
       <label class="remember-toggle"><input id="daisy-remember-token" type="checkbox"> Remember the dedicated share token on this device</label>
-      <p class="hint">One-time setup: in your own trusted SSH session on rigler.org run <code>cat ~/.config/fileproxy/mogwai-share-token</code>. Paste only into the password field, never chat. Termux need not be running to submit a share.</p>
-      <p class="hint">Optional: enter the dedicated share token once and remember it after a successful private queue write. Browser storage is accessible to pages on this same origin; use only your trusted device and never remember a general operator token. A remembered token is used only for this exact HTTPS FileProxy private inbox.</p>
-      <button id="daisy-forget-token" type="button" disabled>Forget saved token</button><p id="daisy-token-status" class="hint" role="status" aria-live="polite"></p>
+      <p class="hint">Only needed for older clients or explicitly configured local servers. For rigler.org, use the enrolled Mogwai identity instead; no terminal or key copying.</p>
+      <button id="daisy-forget-token" type="button" disabled>Forget saved token</button>
+      </details><p id="daisy-token-status" class="hint" role="status" aria-live="polite"></p>
       <button id="daisy-proxy-write" type="button">Send selected inbox item via FileProxy</button>
 
   <details id="metadata-details" class="receipt" hidden>

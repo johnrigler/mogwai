@@ -67,20 +67,25 @@
       await request(base, '/v1/put', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-FileProxy-Token': token }, body: encoded });
     } };
   }
-  async function shareReceipt({url,token,receipt,place,privateQueueOnly=false}) {
+  async function shareReceipt({url,token,receipt,place,privateQueueOnly=false,sign=null}) {
     const base=endpoint(url);
-    if (typeof token !== 'string' || !token) throw new Error('Enter the Mogwai share token (or local operator write token).');
+    if (sign && base !== 'https://rigler.org/fileproxy') throw new Error('Signed shares require the enrolled rigler.org endpoint.');
+    if (!sign && (typeof token !== 'string' || !token)) throw new Error('Enter the Mogwai share token (or local operator write token).');
     const health=await request(base,'/v1/health');
     if(health.service!=='fileproxy'||health.version!==1) throw new Error('Unexpected FileProxy health response.');
-    if(health.capabilities?.mogwaiShareInbox===true) {
+    if(sign ? health.capabilities?.mogwaiSignedShare===true : health.capabilities?.mogwaiShareInbox===true) {
       const body=JSON.stringify(receipt);
       if(new TextEncoder().encode(body).length>96*1024) throw new Error('Receipt exceeds the private queue size limit; choose a local folder.');
-      const result=await request(base,'/v1/mogwai-share',{method:'POST',headers:{'Content-Type':'application/json','X-FileProxy-Token':token},body});
+      const headers={'Content-Type':'application/json',...(sign?{'Authorization':await sign(base,'submit',body)}:{'X-FileProxy-Token':token})};
+      let result;
+      try { result=await request(base,'/v1/mogwai-share',{method:'POST',headers,body}); }
+      catch(error) { if(sign && /Enrolled device signature rejected/.test(error.message)) throw new Error('This device is not authorized for Daisy. Open Connections to check your Mogwai identity.'); throw error; }
       const expected=place.folder+'/'+place.file;
       if(result.status!=='queued'||result.receiptId!==receipt.id||result.archiveYear!==place.year||result.archivePath!==expected||typeof result.sha256!=='string'||! /^[0-9a-f]{64}$/.test(result.sha256)) throw new Error('Private queue receipt was not confirmed.');
       if (result.receiptProof !== undefined && result.receiptProof !== result.sha256) throw new Error('Private queue proof did not match the confirmed receipt.');
       return {state:'queued',target:place.directory+'/'+expected,receiptProof:result.sha256};
     }
+    if(sign) throw new Error('Signed Daisy service is unavailable; your original remains local.');
     if(privateQueueOnly || !['localhost','127.0.0.1','[::1]'].includes(new URL(base).hostname)) throw new Error('This target does not advertise the private Daisy inbox. Use a local Daisy folder instead.');
     const local=await proxy({url,token,root:place.root,folder:place.folder,verifiedHealth:health});
     await local.write(place.file,JSON.stringify(receipt,null,2)+'\n');
