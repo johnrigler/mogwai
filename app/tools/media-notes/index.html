@@ -71,7 +71,8 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="ssh-peer.js"></script>
 <script defer src="peer-identity-ui.js"></script>
 <script defer src="ssh-signaling.js"></script>
-<script defer src="ssh-peer-ui.js"></script>
+<script defer src="crypto-link-ui.js?rev=1"></script>
+<script defer src="ssh-peer-ui.js?rev=20261225-link-v1"></script>
 <link rel="stylesheet" href="pairing.css">
 </head>
 <body data-media-role="host">
@@ -128,6 +129,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <h3>Rigler.org · WebRTC</h3>
 <p class="hint">Use this device's enrolled identity to connect directly. No Termux, SSH window or copying codes. This pilot checks the server hostname only.</p>
 <div class="actions"><button class="primary" type="button" id="headless-auto">Connect to rigler.org</button><button type="button" id="headless-stop" disabled>Cancel / close</button></div>
+<div class="panel" id="crypto-link-panel"><h4>Cryptocurrency identity · Litecoin</h4><p class="hint">Link this device using Chisel’s local key signing. Seven-day identity proof, no funds or new access. Only the explicit linked connection shares your public proof with rigler.org.</p><button type="button" id="crypto-link-start">Link Litecoin identity</button> <button type="button" id="crypto-link-connect" disabled>Connect with Litecoin identity</button><button type="button" id="crypto-link-forget" hidden>Forget link</button><button type="button" id="crypto-link-export" hidden>Export public proof</button><p id="crypto-link-status" role="status" class="hint">No verified link on this device.</p></div>
 <p id="headless-status" class="hint" role="status">Not connected. No camera, shell or file permissions.</p>
 <output id="headless-result" style="display:block;overflow-wrap:anywhere" aria-live="polite"></output>
 <details><summary>Advanced · manual signaling</summary>

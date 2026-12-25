@@ -22,7 +22,7 @@
     if(msie.sdpFingerprint(selected)!==expected)throw Error("Invalid SHA-256 peer fingerprint.");
     return selected;
   }
-  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{}}={}){
+  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null}={}){
     const pc=peerFactory(),channel=pc.createDataChannel(schema);
     let phase="new",timer=null,session=null,queue=Promise.resolve();
     let proofStep="data-channel setup";
@@ -60,13 +60,13 @@
           if(phase==="closed")return;
           phase="hostname";
           onStatus("Peer proof and pin verified; requesting hostname.");
-          reply={schema,type:"hostname"};
+          reply=cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
         }else return stop();
         if(phase!=="closed")channel.send(JSON.stringify(reply));
       }else if(phase==="hostname"){
-        if(!session.authorized||!exact(value,["schema","type","hostname"])||value.schema!==schema||
-           value.type!=="hostname-result"||typeof value.hostname!=="string"||!value.hostname.length||value.hostname.length>255)return stop();
-        clearTimeout(timer);phase="ok";onStatus("Verified pinned peer returned hostname.");onHostname(value.hostname);
+        if(!session.authorized||!exact(value,cryptoIdentity?["schema","type","hostname","cryptoAddress"]:["schema","type","hostname"])||value.schema!==schema||
+           value.type!=="hostname-result"||typeof value.hostname!=="string"||!value.hostname.length||value.hostname.length>255||cryptoIdentity&&value.cryptoAddress!==cryptoIdentity.payload.address)return stop();
+        clearTimeout(timer);phase="ok";onStatus("Verified pinned peer returned hostname.");onHostname(value.hostname,cryptoIdentity?value.cryptoAddress:null);
       }else{
         if(phase!=="test"||!exact(value,["schema","type"])||value.schema!==schema||value.type!=="transport-ok")return stop();
         clearTimeout(timer);phase="ok";onStatus("Transport test passed (not an authenticated identity).");

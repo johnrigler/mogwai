@@ -1,6 +1,6 @@
 (function(root){
   "use strict";
-  function bind({document,MSIE,peer,window,signaling,fetcher}){
+  function bind({document,MSIE,peer,window,signaling,fetcher,cryptoLink}){
     const $=id=>document.getElementById("headless-"+id);
     let active=null,generation=0,aborter=null;
     function close(status="Session closed."){
@@ -31,7 +31,7 @@
       }catch{if(ticket===generation)close("Offer unavailable; Web Crypto, storage or WebRTC failed.");}
     };
     if($("auto")&&signaling){
-      $("auto").onclick=async()=>{
+      const connect=async(useCrypto=false)=>{
         close("Checking rigler.org’s public identity…");
         $("result").textContent="";
         const ticket=generation;
@@ -41,20 +41,21 @@
         try{
           const keyPair=await MSIE.loadOrCreateKey();
           if(ticket!==generation)return;
+          const cryptoIdentity=useCrypto?await cryptoLink.forConnection(keyPair):null;
           const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
           if(ticket!==generation)return;
           $("status").textContent="Creating secure WebRTC offer…";
-          active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},
+          active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,
             onStatus:status=>{
               if(ticket===generation){
                 $("status").textContent=status;
                 if(active?.phase==="closed")close(status);
               }
             },
-            onHostname:hostname=>{
+            onHostname:(hostname,address)=>{
               if(ticket===generation){
                 $("result").textContent=hostname;
-                close("Verified rigler.org identity and hostname over WebRTC.");
+                close(address?"Verified Litecoin identity over WebRTC: "+address+" · rigler.org hostname authenticated.":"Verified rigler.org identity and hostname over WebRTC.");
               }
             }});
           const offer=await active.offer();
@@ -68,6 +69,8 @@
           if(ticket===generation)close(err?.name==="AbortError"?"Connection attempt cancelled or timed out. Retry when ready.":err?.message||"Connection failed.");
         }finally{clearTimeout(timeout);}
       };
+      $("auto").onclick=()=>connect(false);
+      const linked=document.getElementById("crypto-link-connect");if(linked&&cryptoLink)linked.onclick=()=>connect(true);
     }
     $("connect").onclick=async()=>{
       if(!active||$("connect").disabled)return;
@@ -81,5 +84,5 @@
     window.addEventListener("pagehide",()=>close());
   }
   if(typeof module==="object"&&module.exports)module.exports={bind};
-  else bind({document:root.document,MSIE:root.MogwaiMSIE,peer:root.MogwaiSSHPeer,signaling:root.MogwaiSSHSignaling,fetcher:root.fetch.bind(root),window:root});
+  else bind({document:root.document,MSIE:root.MogwaiMSIE,peer:root.MogwaiSSHPeer,signaling:root.MogwaiSSHSignaling,cryptoLink:root.MogwaiCryptoLink,fetcher:root.fetch.bind(root),window:root});
 })(globalThis);

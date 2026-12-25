@@ -43,7 +43,7 @@ jobs:
           cp app/tools/image-factory/index.html _pages/app/tools/image-factory/
           cp app/tools/media-notes/index.html app/tools/media-notes/media-notes.js \
              app/tools/media-notes/peer-link.js app/tools/media-notes/pairing-core.js \
-             app/tools/media-notes/msie.js app/tools/media-notes/peer-identity-ui.js \
+             app/tools/media-notes/msie.js app/tools/media-notes/crypto-link-ui.js app/tools/media-notes/peer-identity-ui.js \
              app/tools/media-notes/ssh-peer.js app/tools/media-notes/ssh-signaling.js app/tools/media-notes/ssh-peer-ui.js \
              app/tools/media-notes/pairing.js app/tools/media-notes/pairing.css app/tools/media-notes/pair-debug.js \
              app/tools/media-notes/qrcode.min.js app/tools/media-notes/QRCODE-LICENSE.txt _pages/app/tools/media-notes/
