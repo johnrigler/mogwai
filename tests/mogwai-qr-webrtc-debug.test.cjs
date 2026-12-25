@@ -168,3 +168,12 @@ test("a native QR miss falls back to bundled decoder even when all software form
  const decoder=await S.createDecoder(Detector,async()=>()=>({format:"qr_code",value:S.recorderCode(id)}));
  assert.equal((await decoder.decode({})).value,S.recorderCode(id));
 });
+
+test("ICE diagnostics retain only permitted candidate classes and bounded standard error codes",()=>{
+ assert.deepEqual(D.sanitize("ice-candidate-type","relay"),{event:"ice-candidate-type",detail:"relay"});
+ assert.deepEqual(D.sanitize("ice-candidate-error","701"),{event:"ice-candidate-error",detail:"701"});
+ assert.deepEqual(D.sanitize("ice-candidate-error","400"),{event:"ice-candidate-error",detail:"400"});
+ assert.deepEqual(D.sanitize("ice-candidate-error","192.168.1.1"),{event:"ice-candidate-error"});
+ assert.deepEqual(D.sanitize("ice-candidate-type","candidate:private"),{event:"ice-candidate-type"});
+ assert.deepEqual(D.sanitize("ice-candidate-error","702"),{event:"ice-candidate-error"});
+});

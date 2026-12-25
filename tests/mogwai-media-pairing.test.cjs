@@ -115,3 +115,28 @@ test("Recorder controller waits through host approval and transport setup withou
  inbound.start();peer.emit("open",A);peer.emit("connection",new Conn(B));assert.equal([...timers.values()][0].ms,60000);
  incomingReply(true);assert.equal([...timers.values()][0].ms,45000);inbound.stop();
 });
+
+test("aggregate network failure ends a stalled pairing even when ICE is only disconnected",()=>{
+ let peer,reply,opened=0,reason="",trace=[],timers=new Map(),n=0;
+ const ch=P.create({crypto:makeCrypto(170),peerFactory:id=>peer=new Peer(id),
+  setTimer:(fn,ms)=>{const k=++n;timers.set(k,{fn,ms});return k;},clearTimer:k=>timers.delete(k),
+  onRequest:(_,cb)=>reply=cb,onOpen:()=>opened++,onClose:m=>reason=m,onTrace:(...x)=>trace.push(x)});
+ ch.start();peer.emit("open",A);
+ const incoming=new Conn(B),pc=Object.assign(new EventTarget(),{iceConnectionState:"new",iceGatheringState:"gathering",connectionState:"new"});
+ incoming.peerConnection=pc;peer.emit("connection",incoming);reply(true);
+ const event=(type,fields)=>pc.dispatchEvent(Object.assign(new Event(type),fields));
+ event("icecandidate",{candidate:{type:"host",candidate:"sensitive candidate"}});
+ event("icecandidate",{candidate:{type:"host",candidate:"different sensitive candidate"}});
+ event("icecandidate",{candidate:{type:"relay",candidate:"secret relay address"}});
+ event("icecandidateerror",{errorCode:701,url:"private URL",address:"private IP"});
+ event("icecandidateerror",{errorCode:"evil",url:"secret"});
+ event("icecandidate",{candidate:null});
+ pc.iceConnectionState="disconnected";event("iceconnectionstatechange",{});
+ pc.connectionState="failed";event("connectionstatechange",{});
+ assert.match(reason,/network negotiation failed/);assert.equal(ch.connected,false);assert.equal(timers.size,0);
+ assert.equal(opened,0);assert.deepEqual(trace.filter(x=>x[0].startsWith("ice-candidate")),[
+  ["ice-candidate-type","host"],["ice-candidate-type","relay"],["ice-candidate-error","701"],["ice-candidate-type","complete"]
+ ]);
+ assert.doesNotMatch(JSON.stringify(trace),/sensitive|secret|private|evil/);
+ incoming.open=true;incoming.emit("open");assert.equal(opened,0);ch.stop();
+});

@@ -72,10 +72,34 @@
         }
         transport?.addEventListener?.("iceconnectionstatechange",ice);ice();
         if(transport){
-          const connectionState=()=>{if(live())trace("connection-state",transport.connectionState);};
+          const routeFailure="WebRTC network negotiation failed before the data channel opened. Try both devices on the same Wi-Fi and pair again.";
+          // Some browsers report a failed aggregate connection while ICE is
+          // still "disconnected". Do not wait for an ICE failure that may never arrive.
+          const connectionState=()=>{
+            if(!live())return;
+            const state=transport.connectionState;trace("connection-state",state);
+            if(state==="failed")fail(connected?"WebRTC network connection was lost. Pair again.":routeFailure);
+          };
           const gatheringState=()=>{if(live())trace("gathering-state",transport.iceGatheringState);};
+          // Report only categories and standard numeric ICE errors, never
+          // candidate strings, IP addresses, ports, URLs, SDP or credentials.
+          const seenCandidates=new Set(),seenErrors=new Set();
+          const candidateKinds=new Set(["host","srflx","prflx","relay"]);
+          transport.addEventListener?.("icecandidate",e=>{
+            if(!live())return;
+            const kind=e.candidate===null?"complete":e.candidate?.type;
+            if(!(kind==="complete"||candidateKinds.has(kind))||seenCandidates.has(kind))return;
+            seenCandidates.add(kind);trace("ice-candidate-type",kind);
+          });
+          transport.addEventListener?.("icecandidateerror",e=>{
+            if(!live())return;
+            const code=e.errorCode;
+            if(!Number.isInteger(code)||!(code>=300&&code<=699||code===701)||seenErrors.has(code)||seenErrors.size>=8)return;
+            seenErrors.add(code);trace("ice-candidate-error",String(code));
+          });
           transport.addEventListener?.("connectionstatechange",connectionState);transport.addEventListener?.("icegatheringstatechange",gatheringState);
           connectionState();gatheringState();
+          if(!live())return;
         }
         if(c.open)trace("channel-open");
         function awaitChannel(){
