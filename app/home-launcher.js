@@ -50,6 +50,7 @@
       const url = new URL(value);
       const path = url.pathname.replace(/\/index\.html$/i, "/").replace(/\/+$/, "") || "/";
       const canonical = url.origin === new URL(DEFAULT).origin;
+      // Chisel owns ledger-specific Content Guard; retain the import exclusion below.
       // Chisel v1 remains accessible from the public GitHub home, not as a Mogwai app.
       if (canonical && path === "/chisel-v1" && !url.search && !url.hash) return true;
       if (canonical && !url.search && !url.hash && [
