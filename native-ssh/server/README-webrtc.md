@@ -63,8 +63,9 @@ fixed installed Python module path (for example, next to a reviewed helper
 in the owner-only installation directory). It requires owner-enrolled
 `~/.config/mogwai-webrtc-peer/` (mode 0700), an existing Ed25519
 `identity.key` (raw 32-byte private operational key, mode 0600), and
-`trusted-peer` (mode 0600, one line containing the independently verified
-`msie:v0:<64-lowercase-hex>` peer fingerprint). Neither the SSH offer nor the
+`trusted-peers.json` (mode 0600, up to eight distinct labeled, independently verified
+`msie:v0:<64-lowercase-hex>` fingerprints). The original single-pin
+`trusted-peer` file remains read-only compatible; both files together fail closed. Neither the SSH offer nor the
 WebRTC peer can select or replace the local trust configuration. The browser
 adapter requires its own operational key and independently verified peer pin.
 
@@ -74,3 +75,11 @@ its own verified/pinned client. The Python integration tests exercise these
 actual data-channel handshakes including wrong pin and early command rejection.
 No permanent identity setup, trust enrollment, SSH login, production network
 route, or real deployment was performed by these tests.
+
+The first owner enrollment can store two explicitly supplied public device
+fingerprints under separate labels. The fixed hostname helper accepts only
+a pre-enrolled fingerprint after proof of private-key possession; a third
+device is denied. The owner-only launcher is
+`~/.config/mogwai-webrtc-peer/run-hostname-peer`, invoked from the owner's
+existing authenticated SSH session. It starts one fixed session; it is not
+a new SSH key enrollment, public service or arbitrary-command endpoint.

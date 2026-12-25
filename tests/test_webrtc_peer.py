@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import unittest
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from pathlib import Path
 
@@ -93,7 +94,11 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
 
         server, client = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
         fp = lambda key: msie.fingerprint(key.public_key().public_bytes_raw().hex())
+        other = Ed25519PrivateKey.generate()
         server_pin = fp(client) if mode != "wrong-pin" else "msie:v0:" + "0" * 64
+        if mode == "multi-first": server_pin = [fp(client),fp(other)]
+        if mode == "multi-second": server_pin = [fp(other),fp(client)]
+        if mode == "multi-untrusted": server_pin = [fp(other),"msie:v0:"+"0"*64]
         reader = asyncio.StreamReader()
         got_answer = asyncio.get_running_loop().create_future()
         with patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):
@@ -154,6 +159,37 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
 
     async def test_real_reject_before_proof(self):
         self.assertIsNone(await self.run_peer("early"))
+
+    async def test_real_accept_either_enrolled_device(self):
+        import socket
+        expected={"schema":module.SCHEMA,"type":"hostname-result","hostname":socket.gethostname()[:255]}
+        self.assertEqual(await self.run_peer("multi-first"),expected)
+        self.assertEqual(await self.run_peer("multi-second"),expected)
+
+    async def test_real_reject_third_device(self):
+        self.assertIsNone(await self.run_peer("multi-untrusted"))
+
+
+class TrustTests(unittest.TestCase):
+    def test_two_pins_and_legacy_conflict(self):
+        a,b=("msie:v0:"+s*64 for s in ("a","b"))
+        with TemporaryDirectory() as t:
+            root=Path(t)
+            multi=root/"trusted-peers.json"
+            multi.write_text(json.dumps({"chromebook":a,"phone":b}))
+            multi.chmod(0o600)
+            self.assertEqual(module.read_trusted_peers(root),frozenset([a,b]))
+            legacy=root/"trusted-peer"
+            legacy.write_text(a+"\n")
+            legacy.chmod(0o600)
+            with self.assertRaises(ValueError):module.read_trusted_peers(root)
+            multi.unlink()
+            self.assertEqual(module.read_trusted_peers(root),frozenset([a]))
+    def test_reject_duplicate_and_invalid_pins(self):
+        a="msie:v0:"+"a"*64
+        for raw in (b"{}",json.dumps({"a":a,"b":a}).encode(),b'{"bad label":"x"}',
+                    ('{"a":"'+a+'","a":"'+a+'"}').encode()):
+            with self.assertRaises(ValueError):module.parse_trusted_peers(raw)
 
 
 if __name__ == "__main__":

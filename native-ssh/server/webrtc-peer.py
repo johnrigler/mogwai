@@ -70,10 +70,14 @@ async def serve(reader, write_answer, identity=None):
         count = 0
         session = None
         if identity is not None:
-            from msie import Session, sdp_fingerprint
-            key, pin = identity
+            from msie import Session, sdp_fingerprint, fingerprint
+            key, pins = identity
+            trusted = frozenset([pins] if isinstance(pins,str) else pins)
+            if not 1 <= len(trusted) <= 8 or not all(is_pin(pin) for pin in trusted):
+                channel.close()
+                return
             session = Session(key, "answerer", sdp_fingerprint(peer.localDescription.sdp),
-                              sdp_fingerprint(peer.remoteDescription.sdp), pin)
+                              sdp_fingerprint(peer.remoteDescription.sdp), None)
 
             @channel.on("open")
             def open():
@@ -94,7 +98,14 @@ async def serve(reader, write_answer, identity=None):
                     value = json.loads(raw)
                     kind = value.get("type")
                     if kind == "IDENTITY":
-                        answer = json.dumps(session.receive_identity(value))
+                        challenge = session.receive_identity(value)
+                        # Select only a pre-enrolled pin. Public-key possession
+                        # still requires the signed fresh challenge proof.
+                        pin = fingerprint(session.peer_pub)
+                        if pin not in trusted:
+                            raise ValueError("Unknown peer")
+                        session.trusted_fingerprint = pin
+                        answer = json.dumps(challenge)
                     elif kind == "CHALLENGE":
                         answer = json.dumps(session.receive_challenge(value))
                     elif kind == "PROOF":
@@ -160,6 +171,57 @@ async def run_stdio(identity=None):
         transport.close()
 
 
+def is_pin(pin):
+    return isinstance(pin, str) and re.fullmatch(r"msie:v0:[0-9a-f]{64}", pin) is not None
+
+
+def unique_pairs(pairs):
+    out={}
+    for k,v in pairs:
+        if k in out:
+            raise ValueError("Duplicate trust label")
+        out[k]=v
+    return out
+
+
+def parse_trusted_peers(raw):
+    if not isinstance(raw, bytes) or len(raw)>2048:
+        raise ValueError("Invalid trust list")
+    value=json.loads(raw, object_pairs_hook=unique_pairs)
+    if not isinstance(value,dict) or not 1<=len(value)<=8:
+        raise ValueError("Invalid trust list")
+    if not all(isinstance(label,str) and re.fullmatch(r"[a-z][a-z0-9-]{0,31}",label) and is_pin(pin)
+               for label,pin in value.items()) or len(set(value.values()))!=len(value):
+        raise ValueError("Invalid label or duplicate pin")
+    return value
+
+
+def private_file(path, maximum):
+    fd=os.open(path, os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as stream:
+        info=os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or stat.S_IMODE(info.st_mode)!=0o600 or info.st_nlink!=1 or info.st_size>maximum:
+            raise ValueError("Unsafe trust file")
+        data=stream.read(maximum+1)
+        if len(data)>maximum:
+            raise ValueError("Oversized trust file")
+        return data
+
+
+def read_trusted_peers(home):
+    multi=home/"trusted-peers.json"
+    legacy=home/"trusted-peer"
+    if multi.exists() or multi.is_symlink():
+        if legacy.exists() or legacy.is_symlink():
+            raise ValueError("Ambiguous trust configuration")
+        return frozenset(parse_trusted_peers(private_file(multi,2048)).values())
+    # Single-pin legacy installations are read-only compatible.
+    pin=private_file(legacy,80).decode("ascii").strip()
+    if not is_pin(pin):
+        raise ValueError("Invalid peer pin")
+    return frozenset([pin])
+
+
 def configured_identity():
     from msie import load_or_create_key
     home = Path.home() / ".config" / "mogwai-webrtc-peer"
@@ -167,18 +229,11 @@ def configured_identity():
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
         raise ValueError("Unsafe configuration")
     key = home / "identity.key"
-    # Existing explicit enrollment only, no implicit first-contact key creation.
-    if not key.is_file():
+    # Existing explicit enrollment only, no implicit first-contact creation.
+    if not key.is_file() or key.is_symlink():
         raise ValueError("No enrolled identity")
-    fd = os.open(home / "trusted-peer", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > 80:
-            raise ValueError("Unsafe trust file")
-        pin = stream.read(81).decode("ascii").strip()
-    if not re.fullmatch(r"msie:v0:[0-9a-f]{64}", pin):
-        raise ValueError("Invalid peer pin")
-    return load_or_create_key(key), pin
+    pins=read_trusted_peers(home)
+    return load_or_create_key(key),pins
 
 
 def main():
