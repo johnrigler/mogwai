@@ -22,3 +22,31 @@ test("explicit offer/answer and fixed synthetic response, not identity",async()=
   assert.equal(p.phase,"ok");assert.match(statuses.at(-1),/not an authenticated identity/);
   p.stop();
 });
+test("MSIE answer selects the SHA-256 DTLS alternative before browser normalization",()=>{
+  const msie=require("../app/tools/media-notes/msie.js");
+  const line=(bits,byte)=>"a=fingerprint:sha-"+bits+" "+Array(bits/8).fill(byte).join(":");
+  const sha256=line(256,"AB"),sha384=line(384,"CD"),sha512=line(512,"EF");
+  const sdp=["v=0","m=application 9 UDP/DTLS/SCTP webrtc-datachannel",sha256,sha384,sha512,"a=setup:active",""].join("\r\n");
+  const selected=peer.selectSha256Answer(sdp,msie);
+  assert.equal(selected,["v=0","m=application 9 UDP/DTLS/SCTP webrtc-datachannel",sha256,"a=setup:active",""].join("\r\n"));
+  assert.equal(msie.sdpFingerprint(selected),"ab".repeat(32));
+  assert.throws(()=>peer.selectSha256Answer(sdp.replace(sha256,""),msie));
+  assert.throws(()=>peer.selectSha256Answer(sdp+line(256,"11")+"\r\n",msie));
+  assert.throws(()=>peer.selectSha256Answer(sdp.replace(sha384,"a=fingerprint:md5 AB"),msie));
+});
+test("browser only sees the SHA-256 transport alternative in MSIE mode",async()=>{
+  const msie=require("../app/tools/media-notes/msie.js");
+  const line=(bits,byte)=>"a=fingerprint:sha-"+bits+" "+Array(bits/8).fill(byte).join(":");
+  const a=line(256,"11"),b=line(256,"22"),extra=line(512,"33");
+  const dc={send(){},close(){}},pc={createDataChannel:()=>dc,createOffer:async()=>({type:"offer",sdp:a+"\r\n"}),setLocalDescription:async v=>pc.localDescription=v,iceGatheringState:"complete",setRemoteDescription:async v=>pc.remoteDescription=v,close(){}};
+  const key=await msie.keyGenerate();
+  const p=peer.create({peerFactory:()=>pc,msie,identity:{keyPair:key,trustedFingerprint:"msie:v0:"+"ab".repeat(32)}});
+  try{
+    await p.offer();const raw=JSON.stringify({schema:peer.schema,type:"answer",sdp:["v=0","m=application 9 UDP/DTLS/SCTP webrtc-datachannel",b,extra,""].join("\r\n")});
+    await p.answer(raw);
+    assert.equal(msie.sdpFingerprint(pc.remoteDescription.sdp),"22".repeat(32));
+    assert.ok(!pc.remoteDescription.sdp.includes(extra));
+    dc.onopen();await new Promise(setImmediate);await new Promise(setImmediate);
+    assert.notEqual(p.phase,"closed");
+  }finally{p.stop();}
+});

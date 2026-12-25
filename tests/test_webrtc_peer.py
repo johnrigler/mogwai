@@ -142,6 +142,13 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                 reader.feed_data(json.dumps({"schema": module.SCHEMA, "type": "offer",
                                             "sdp": peer.localDescription.sdp}).encode() + b"\n")
                 answer = json.loads(await asyncio.wait_for(got_answer, 5))
+                if mode == "sha256-only":
+                    # Match the browser MSIE answer selector: keep the exact
+                    # SHA-256 hash and let DTLS verify it; do not edit other SDP.
+                    expected = msie.sdp_fingerprint(answer["sdp"])
+                    answer["sdp"] = "\r\n".join(line for line in answer["sdp"].splitlines()
+                                                if not line.startswith(("a=fingerprint:sha-384 ", "a=fingerprint:sha-512 "))) + "\r\n"
+                    self.assertEqual(msie.sdp_fingerprint(answer["sdp"]), expected)
                 await peer.setRemoteDescription(RTCSessionDescription(answer["sdp"], "answer"))
                 return await asyncio.wait_for(result, 10)
             finally:
@@ -152,6 +159,11 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
     async def test_real_mutual_hostname(self):
         import socket
         self.assertEqual(await self.run_peer("valid"),
+                         {"schema": module.SCHEMA, "type": "hostname-result", "hostname": socket.gethostname()[:255]})
+
+    async def test_real_mutual_hostname_sha256_only_answer(self):
+        import socket
+        self.assertEqual(await self.run_peer("sha256-only"),
                          {"schema": module.SCHEMA, "type": "hostname-result", "hostname": socket.gethostname()[:255]})
 
     async def test_real_reject_unpinned(self):

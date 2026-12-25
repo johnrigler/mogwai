@@ -11,22 +11,35 @@
       throw Error("Invalid data-channel answer.");
     return value;
   }
+  // MSIE v0 binds the SHA-256 DTLS certificate fingerprint. aiortc advertises
+  // several hashes; Chromium retains only the last (SHA-512) in its normalized
+  // remoteDescription. Select the protocol's SHA-256 alternative before
+  // negotiating, so DTLS validates that exact fingerprint rather than merely
+  // remembering a value from an answer that the browser did not validate.
+  function selectSha256Answer(sdp,msie){
+    const expected=msie.sdpFingerprint(sdp);
+    const selected=sdp.split(/\r?\n/).filter(line=>!/^a=fingerprint:sha-(384|512) /.test(line)).join("\r\n");
+    if(msie.sdpFingerprint(selected)!==expected)throw Error("Invalid SHA-256 peer fingerprint.");
+    return selected;
+  }
   function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{}}={}){
     const pc=peerFactory(),channel=pc.createDataChannel(schema);
     let phase="new",timer=null,session=null,queue=Promise.resolve();
+    let proofStep="data-channel setup";
     const stop=(reason="Session closed.")=>{if(phase==="closed")return;phase="closed";clearTimeout(timer);channel.close();pc.close();onStatus(reason);};
     function abort(message){stop();throw Error(message);}
-    function enqueue(fn){queue=queue.then(fn).catch(()=>stop("Peer proof or transport failed."));}
+    function enqueue(fn){queue=queue.then(fn).catch(()=>stop("Peer verification failed ("+proofStep+")."));}
     channel.onopen=()=>enqueue(async()=>{
       if(phase!=="answer")return stop();
       if(identity){
         if(!msie||!identity.keyPair||!/^msie:v0:[a-f0-9]{64}$/.test(identity.trustedFingerprint))return stop();
+        proofStep="DTLS fingerprint";
         session=await msie.createSession({keyPair:identity.keyPair,role:"offerer",
           localFingerprint:msie.sdpFingerprint(pc.localDescription.sdp),
           remoteFingerprint:msie.sdpFingerprint(pc.remoteDescription.sdp),
           trustedFingerprint:identity.trustedFingerprint});
         if(phase==="closed")return;
-        phase="msie";onStatus("Checking pinned peer identity.");
+        proofStep="local identity";phase="msie";onStatus("Checking pinned peer identity.");
         channel.send(JSON.stringify(session.identity()));
       }else{
         phase="test";onStatus("Transport connected; identity not verified.");
@@ -35,12 +48,14 @@
     });
     channel.onmessage=event=>enqueue(async()=>{
       if(phase==="closed")return;
+      proofStep="peer message";
       const value=typeof event.data==="string"&&event.data.length<=4096?JSON.parse(event.data):null;
       if(phase==="msie"){
         let reply;
-        if(value?.type==="IDENTITY")reply=await session.receiveIdentity(value);
-        else if(value?.type==="CHALLENGE")reply=await session.receiveChallenge(value);
+        if(value?.type==="IDENTITY"){proofStep="remote identity";reply=await session.receiveIdentity(value);}
+        else if(value?.type==="CHALLENGE"){proofStep="challenge signature";reply=await session.receiveChallenge(value);}
         else if(value?.type==="PROOF"){
+          proofStep="remote proof signature";
           if(!await session.receiveProof(value))return stop("Peer identity does not match the trusted fingerprint.");
           if(phase==="closed")return;
           phase="hostname";
@@ -81,11 +96,11 @@
     }
     async function answer(raw){
       if(phase!=="offer")throw Error("No outstanding offer.");
-      try{const value=parseAnswer(raw);phase="answer";await pc.setRemoteDescription({type:value.type,sdp:value.sdp});}
+      try{const value=parseAnswer(raw);const sdp=identity?selectSha256Answer(value.sdp,msie):value.sdp;phase="answer";await pc.setRemoteDescription({type:value.type,sdp});}
       catch(e){abort(e.message);}
     }
     return {offer,answer,stop,get phase(){return phase;}};
   }
-  const api={schema,parseAnswer,create};
+  const api={schema,parseAnswer,selectSha256Answer,create};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiSSHPeer=api;
 })(typeof window!=="undefined"?window:globalThis);
