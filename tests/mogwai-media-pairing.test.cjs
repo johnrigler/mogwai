@@ -140,3 +140,36 @@ test("aggregate network failure ends a stalled pairing even when ICE is only dis
  assert.doesNotMatch(JSON.stringify(trace),/sensitive|secret|private|evil/);
  incoming.open=true;incoming.emit("open");assert.equal(opened,0);ch.stop();
 });
+
+test("Cue compatibility runs only inside the explicitly separate transport; signed channels reject unsigned Cue labels",()=>{
+ let peer,reply,opened=0,received=[];
+ const make=(factory,opts={})=>factory({crypto:makeCrypto(170),peerFactory:id=>peer=new Peer(id),onRequest:(_,cb)=>reply=cb,onOpen:()=>opened++,onMessage:m=>received.push(m),...opts});
+ let ch=make(P.create);
+ ch.start();peer.emit("open",A);
+ const legacy=new Conn(B);legacy.label="dc_z93b";peer.emit("connection",legacy);
+ const diagnostic=new Conn(R);diagnostic.label="mogwai-cue-test-v1";peer.emit("connection",diagnostic);
+ assert.equal(reply,undefined);assert.equal(opened,0);ch.stop();
+ ch=make(P.createCueTest);ch.start();peer.emit("open",A);
+ const ordinary=new Conn(R);peer.emit("connection",ordinary);assert.equal(reply,undefined);
+ const incoming=new Conn(B);incoming.label="dc_z93b";peer.emit("connection",incoming);
+ incoming.open=true;incoming.emit("open");incoming.emit("data","Go");assert.equal(opened,0);assert.deepEqual(received,[]);
+ reply(true);assert.equal(opened,1);incoming.emit("data","Go");ch.send("hello");assert.deepEqual(received,["Go"]);assert.deepEqual(incoming.sent,["hello"]);ch.stop();
+ // A Cue client accepts the explicit label and uses bare strings.
+ ch=make(P.createCueTest);ch.start(B);peer.emit("open",A);assert.equal(peer.opts.label,"mogwai-cue-test-v1");assert.equal(peer.opts.reliable,true);
+ // The mock Conn starts with ordinary label; represent actual PeerJS matching outgoing option.
+ ch.stop();
+ const realish=make(P.createCueTest,{peerFactory:id=>{peer=new Peer(id);peer.connect=(target,opts)=>{peer.opts=opts;const c=new Conn(target);c.label=opts.label;return peer.outgoing=c;};return peer;}});
+ realish.start(B);peer.emit("open",A);peer.outgoing.open=true;peer.outgoing.emit("open");realish.send("Reset");assert.deepEqual(peer.outgoing.sent,["Reset"]);realish.stop();
+});
+
+test("Cue invitation parser accepts the published fork only; string protocol and deployment are bounded",()=>{
+ const T=require("../app/tools/media-notes/cue-test.js"),url=T.invitation(A,P);
+ assert.equal(url,"https://johnrigler.github.io/Peer-to-Peer-Cue-System/peer.html?connect="+A);
+ assert.equal(T.target(url,P),A);assert.equal(T.target(A,P),A);
+ for(const bad of ["https://evil.example/Peer-to-Peer-Cue-System/peer.html?connect="+A,url+"&connect="+B,url+"#x","javascript:alert(1)"])assert.throws(()=>T.target(bad,P));
+ assert.deepEqual(T.decode("Go"),{kind:"cue",value:"Go"});assert.deepEqual(T.decode("hello"),{kind:"text",value:"hello"});assert.equal(T.decode({type:"execute"}),null);assert.equal(T.decode("a".repeat(501)),null);
+ const read=p=>readFileSync(require("node:path").join(__dirname,"..",p),"utf8");
+ for(const p of ["app/sw.js",".github/workflows/mogwai-pages.yml","app/tools/media-notes/index.html"])assert.match(read(p),/cue-test\.js/);
+ assert.match(read("app/tools/media-notes/index.html"),/id="cue-transport-test"/);
+ assert.doesNotMatch(read("app/tools/media-notes/cue-test.js"),/MogwaiDialogue|MogwaiMSIE|MogwaiCameraSession|MogwaiMediaNotes|FileProxy|localStorage/);
+});

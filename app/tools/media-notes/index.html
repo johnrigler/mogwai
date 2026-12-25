@@ -69,6 +69,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="msie.js?rev=dialogue-v1"></script>
 <script defer src="dialogue-core.js?rev=1"></script>
 <script defer src="pairing.js?rev=3"></script>
+<script defer src="cue-test.js?rev=1"></script>
 <script defer src="ssh-peer.js"></script>
 <script defer src="peer-identity-ui.js"></script>
 <script defer src="ssh-signaling.js"></script>
@@ -163,7 +164,21 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <button type="button" id="pair-debug-download" disabled>Download local trace</button>
 <p class="hint">Experimental mode: stops after 30 minutes per attempt. Logs only protocol events and states, not message text, pairing secrets, video URLs, IPs, or ICE candidates. FileProxy traces may be readable on the selected server; disable to stop uploads.</p></details>
 <p class="hint">Uses the public PeerJS signaling service and a direct WebRTC data channel. Accept only your own device. Dialogue is enabled once both devices confirm the channel. If pairing stalls, try both devices on the same Wi-Fi and refresh both pages. A session ID is not an authenticated identity.</p>
-<details><summary>Earlier WebRTC experiment</summary><p class="hint">The original Peer-to-Peer Cue System is available here for testing and reference. Mogwai uses its adapted WebRTC driver for device connections.</p><a href="https://johnrigler.github.io/Peer-to-Peer-Cue-System/" target="_blank" rel="noopener noreferrer">Open Cue System example ↗</a></details>
+<section id="cue-transport-test" style="margin:1rem 0">
+<h3>WebRTC transport test · Cue System</h3>
+<p class="hint">Test the original two-way Cue app independently, or connect it to this isolated Mogwai diagnostic. Both use PeerJS. Test messages are unsigned, not saved or published, and cannot control Recorder, media or shell.</p>
+<div class="actions"><a href="https://johnrigler.github.io/Peer-to-Peer-Cue-System/peer.html" target="_blank" rel="noopener noreferrer">Open Cue System · QR, chat and cues ↗</a></div>
+<div class="actions"><button id="cue-test-host" type="button">Host cross-test · show QR</button><button id="cue-test-stop" type="button" disabled>Stop test</button></div>
+<form id="cue-test-join"><label for="cue-test-target">Other Cue session ID or pairing link</label><input id="cue-test-target" maxlength="2048" autocomplete="off" spellcheck="false" required><button type="submit">Connect to Cue</button></form>
+<p id="cue-test-status" role="status">Test not started.</p>
+<div id="cue-test-invite" hidden><div id="cue-test-qr" style="width:min(100%,348px);aspect-ratio:1;box-sizing:border-box;display:grid;place-items:center;padding:20px;background:white;overflow:hidden" aria-label="Cue pairing QR code"></div><p><code id="cue-test-id"></code></p><div class="actions"><button id="cue-test-copy" type="button">Copy session ID</button><a id="cue-test-link" target="_blank" rel="noopener noreferrer">Open Cue invitation ↗</a></div></div>
+<div id="cue-test-request" hidden><p>Incoming unsigned test device. Accept only your own device.</p><button id="cue-test-accept" type="button">Accept test</button><button id="cue-test-reject" type="button">Reject</button></div>
+<form id="cue-test-chat"><label for="cue-test-message">Test message</label><input id="cue-test-message" maxlength="500" placeholder="Transport test" autocomplete="off" disabled><button id="cue-test-send" type="submit" disabled>Send test message</button></form>
+<output id="cue-test-indicator" style="display:block;text-align:center;padding:1rem;font-size:1.5rem" aria-live="polite">Standby</output>
+<div class="actions"><button data-cue-test="Reset" disabled>Standby</button><button data-cue-test="Go" disabled>Go</button><button data-cue-test="Fade" disabled>Fade</button><button data-cue-test="Off" disabled>Off</button></div>
+<pre id="cue-test-log" role="log" style="max-height:10rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<button id="cue-test-debug" type="button" disabled>Download cross-test diagnostics</button>
+</section>
 </section>
 <section class="panel" id="media-weekly">
 <h2>Weekly Fiona draft</h2>

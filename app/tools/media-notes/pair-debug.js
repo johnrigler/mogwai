@@ -2,7 +2,7 @@
   "use strict";
   const relativePrefix="data/mogwai-debug/webrtc/",externalPrefix="data-root:mogwai-debug/webrtc/";
   const events=new Set("start signal-loading signal-ready signal-open signal-disconnected signal-error signal-close signal-timeout transport-incoming transport-outgoing transport-rejected transport-error transport-close offer-accepted offer-declined offer-timeout channel-timeout channel-open ice-state connection-state gathering-state ice-candidate-type ice-candidate-error app-open app-send app-receive app-invalid app-handshake-timeout app-send-failed app-ready disconnect stop".split(" "));
-  const details=new Set("new checking connected completed disconnected failed closed gathering complete connecting stable unknown browser-unavailable browser-incompatible disconnected invalid-id invalid-key network peer-unavailable ssl-unavailable server-error socket-error socket-closed unavailable-id webrtc hello hello-ack state chat react range clear-range ack range-ack reject host join".split(" "));
+  const details=new Set("new checking connected completed disconnected failed closed gathering complete connecting stable unknown browser-unavailable browser-incompatible disconnected invalid-id invalid-key network peer-unavailable ssl-unavailable server-error socket-error socket-closed unavailable-id webrtc hello hello-ack state chat cue react range clear-range ack range-ack reject host join".split(" "));
   async function traceId(session,crypto=root.crypto){
     if(!/^[a-f0-9]{32}$/.test(session))throw Error("Invalid diagnostic session");
     const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("mogwai-webrtc-debug-v1:"+session));

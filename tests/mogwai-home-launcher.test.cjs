@@ -76,7 +76,7 @@ test("one home launcher retains built-ins and routes local-only services through
     assert.ok(local.includes("http://127.0.0.1:"+route));
     assert.ok(!remote.slice(0,remote.indexOf(local)).includes("http://127.0.0.1:"+route));
   }
-  assert.match(media, /id="media-pairing"[\s\S]*?<details><summary>Earlier WebRTC experiment<\/summary>[\s\S]*?https:\/\/johnrigler\.github\.io\/Peer-to-Peer-Cue-System\//);
+  assert.match(media, /id="media-pairing"[\s\S]*?id="cue-transport-test"[\s\S]*?https:\/\/johnrigler\.github\.io\/Peer-to-Peer-Cue-System\/peer\.html/);
   assert.match(read("app/home-launcher.js"), /querySelectorAll\("\[data-home-project\]"\)\.forEach\(tile => tile\.remove\(\)\)/);
 });
 

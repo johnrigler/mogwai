@@ -16,7 +16,8 @@
   // Small reusable transport. The app owns message schemas and persistence.
   // A session ID is not a proof of identity. Incoming connections require
   // a local button press before any application message can be delivered.
-  function create(options){
+  function createTransport(options,cueTest){
+    const label=cueTest?"mogwai-cue-test-v1":"mogwai-watch-v1";
     let peer=null, connection=null, approved=false, connected=false, generation=0, timer=null;
     const setTimer=options.setTimer||setTimeout,clearTimer=options.clearTimer||clearTimeout;
     // The caller may need time to switch devices and approve the invitation.
@@ -42,7 +43,7 @@
       function current(){return ticket===generation&&peer===p;}
       function attach(c,inbound){
         if(!current()||connection||target&&inbound){trace("transport-rejected");c.close();return;}
-        try{id(c.peer);if(c.peer===own||c.label!=="mogwai-watch-v1")throw Error("Incompatible peer");}
+        try{id(c.peer);if(c.peer===own||!(c.label===label||cueTest&&inbound&&typeof c.label==="string"&&/^dc_[a-z0-9]{1,64}$/i.test(c.label)))throw Error("Incompatible peer");}
         catch{trace("transport-rejected");c.close();return;}
         trace(inbound?"transport-incoming":"transport-outgoing");connection=c;approved=!inbound;connected=false;
         const live=()=>current()&&connection===c;
@@ -123,7 +124,7 @@
         notify("onReady",own);
         if(target){
           if(target===own){stop();notify("onClose","Cannot connect to this device.");return;}
-          try{attach(p.connect(target,{label:"mogwai-watch-v1",reliable:true}),false);}
+          try{attach(p.connect(target,{label,reliable:true}),false);}
           catch{trace("transport-error");notify("onClose","Could not start WebRTC connection.");}
         }
       });
@@ -136,6 +137,9 @@
     }
     return {start,stop,send,get connected(){return connected;}};
   }
-  const api={id,random,invite,fromInput,fromLocation,create};
+  const create=options=>createTransport(options,false);
+  // The separate Cue lab cannot open a signed Mogwai application channel.
+  const createCueTest=options=>createTransport(options,true);
+  const api={id,random,invite,fromInput,fromLocation,create,createCueTest};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiPeer=api;
 })(typeof window!=="undefined"?window:globalThis);
