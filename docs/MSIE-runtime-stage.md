@@ -8,7 +8,7 @@ at least 1 GiB available storage. The package lock comes from the previously
 tested aiortc/cryptography pair, with all 13 wheel hashes fixed; no global
 Python install, OS package change or FileProxy restart occurs.
 
-The script uses a private virtual environment, exact pinned public source
+The script uses a private virtual environment (without depending on host ensurepip), bootstraps a separately SHA-256-pinned pip 26.3 wheel only inside it, then uses exact pinned public source
 blobs, and a bounded wheel-only installation from PyPI. It verifies dependency
 consistency and six existing real loopback/negative tests before marking
 the private runtime ready. The tests use disposable keys and do not read

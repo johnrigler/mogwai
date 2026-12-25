@@ -32,6 +32,13 @@ class GuardTests(unittest.TestCase):
                     stage_runtime.stage(root,b"fixture",source_fetch=lambda path,expected:b"wrong")
             self.assertEqual(failure.exception.stage,"download-source")
             self.assertFalse((root / stage_runtime.RUNTIME).exists())
+    def test_bootstrap_rejects_wrong_wheel(self):
+        with TemporaryDirectory() as t:
+            root = Path(t)
+            (root / stage_runtime.PIP_NAME).write_bytes(b"wrong")
+            with self.assertRaises(stage_runtime.StageError) as failure:
+                stage_runtime.bootstrap_wheel(root)
+            self.assertEqual(failure.exception.stage, "bootstrap-pip")
     def test_lock_has_only_exact_hashes(self):
         rows=[line for line in stage_runtime.REQUIREMENTS.read_text().splitlines() if not line.startswith("#")]
         self.assertEqual(len(rows),13)

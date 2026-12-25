@@ -21,7 +21,11 @@ SOURCES = {
 }
 RUNTIME = "runtime-1.18.0-msie-v0"
 REQUIREMENTS = Path(__file__).with_name("webrtc-runtime.lock")
-STEPS = ("check-owner", "check-storage", "create-runtime", "download-source", "create-venv", "install-wheels", "dependency-check", "local-tests", "ready")
+PIP_NAME = "pip-26.3-py3-none-any.whl"
+PIP_URL = "https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl"
+PIP_SHA256 = "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
+PIP_SIZE = 1950951
+STEPS = ("check-owner", "check-storage", "create-runtime", "download-source", "create-venv", "bootstrap-pip", "install-wheels", "dependency-check", "local-tests", "ready")
 
 class StageError(Exception):
     def __init__(self, stage):
@@ -66,6 +70,17 @@ def run_checked(argv, stage, *, cwd, timeout=120):
         raise StageError(stage)
     return result
 
+def bootstrap_wheel(wheelhouse=None):
+    if wheelhouse is not None:
+        with (wheelhouse / PIP_NAME).open("rb") as response:
+            data = response.read(PIP_SIZE + 1)
+    else:
+        with urllib.request.build_opener(NoRedirect()).open(PIP_URL, timeout=20) as response:
+            data = response.read(PIP_SIZE + 1)
+    if len(data) != PIP_SIZE or hashlib.sha256(data).hexdigest() != PIP_SHA256:
+        raise StageError("bootstrap-pip")
+    return data
+
 def stage(root, lock, *, source_fetch=source, wheelhouse=None):
     """Private stage only; caller verifies owner and served-root separation."""
     os.umask(0o077)
@@ -86,10 +101,21 @@ def stage(root, lock, *, source_fetch=source, wheelhouse=None):
             f.write_bytes(data)
         (target / "requirements.lock").write_bytes(lock)
         try:
-            venv.EnvBuilder(with_pip=True, clear=False, symlinks=True).create(target / "venv")
+            venv.EnvBuilder(with_pip=False, clear=False, symlinks=True).create(target / "venv")
         except Exception:
             raise StageError("create-venv") from None
         py = str(target / "venv" / "bin" / "python")
+        # Ubuntu's minimal Python can lack ensurepip. Bootstrap only an
+        # independently pinned pip wheel *inside* the venv, no system install.
+        try:
+            wheel = target / PIP_NAME
+            wheel.write_bytes(bootstrap_wheel(wheelhouse))
+        except Exception:
+            raise StageError("bootstrap-pip") from None
+        shim = "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); sys.argv[0]='pip';runpy.run_module('pip',run_name='__main__')"
+        run_checked([py, "-I", "-c", shim, str(wheel), "--isolated", "--disable-pip-version-check",
+                     "install", "--no-index", "--no-deps", "--no-cache-dir", str(wheel)],
+                    "bootstrap-pip", cwd=target, timeout=90)
         location = (["--no-index", "--find-links", str(wheelhouse)] if wheelhouse else
                     ["--index-url", "https://pypi.org/simple"])
         run_checked([py, "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
@@ -105,7 +131,7 @@ def stage(root, lock, *, source_fetch=source, wheelhouse=None):
             raise StageError("local-tests")
         result = {"schema": "mogwai-webrtc-runtime-v1", "stage": "ready",
                   "sourceRevision": REV, "lockSha256": hashlib.sha256(lock).hexdigest(),
-                  "aiortc": "1.18.0", "cryptography": "50.0.0", "loopbackTests": 6,
+                  "aiortc": "1.18.0", "cryptography": "50.0.0", "bootstrapPip": "26.3", "loopbackTests": 6,
                   "serverEnrollment": False, "serviceStarted": False, "keysEnrolled": False}
         (target / "ready.json").write_text(json.dumps(result, sort_keys=True) + "\n")
         ready = True
