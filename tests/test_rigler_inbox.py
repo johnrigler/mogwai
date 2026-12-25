@@ -102,6 +102,25 @@ class InboxTests(unittest.TestCase):
                 self.assertEqual(server.dispatch(command, "testuser", io.StringIO()), 64)
             recent.assert_not_called()
 
+    def test_helper_uses_fixed_private_library_or_original_native_layout(self):
+        spec = importlib.util.spec_from_file_location("native_server", Path(__file__).resolve().parents[1] / "native-ssh/server/mogwai-native-ssh.py")
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        home = Path("/home/fixture")
+        private = home / ".config/fileproxy/mogwai-mail-helper"
+        legacy = home / ".local/lib/mogwai-native-ssh"
+        self.assertEqual(server.module_library(private / "mogwai-native-ssh", home), private / "lib")
+        for path in (
+            home / ".local/bin/mogwai-native-ssh",
+            private / "different-name",
+            private / "nested/mogwai-native-ssh",
+            home / ".config/fileproxy/other/mogwai-native-ssh",
+            Path("/home/other/.config/fileproxy/mogwai-mail-helper/mogwai-native-ssh"),
+            Path("mogwai-native-ssh"),
+            private / "../mogwai-mail-helper/mogwai-native-ssh",
+        ):
+            self.assertEqual(server.module_library(path, home), legacy)
+
     def test_stream_works_with_read_only_imap_file_property(self):
         # CPython 3.14 exposes IMAP4.file as a property with no setter.
         # Simulate it on older supported interpreters, using only fake IMAP.

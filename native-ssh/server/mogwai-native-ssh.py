@@ -7,8 +7,20 @@ import pwd
 import socket
 import sys
 
-# The installer copies these modules into the account's private local library.
-sys.path.insert(0, str(Path.home() / ".local/lib/mogwai-native-ssh"))
+def module_library(executable, home):
+    """Select the fixed browser helper layout or the original native layout."""
+    home = Path(home)
+    private = home / ".config/fileproxy/mogwai-mail-helper"
+    # The browser handler validates this exact owner-only executable and the
+    # sibling library before spawning it. Do not resolve a symlink, accept an
+    # alternate location from an environment override, or alter the native
+    # installer's default. Other invocation paths keep the original layout.
+    if Path(executable) == private / "mogwai-native-ssh":
+        return private / "lib"
+    return home / ".local/lib/mogwai-native-ssh"
+
+
+sys.path.insert(0, str(module_library(__file__, Path.home())))
 from rigler_inbox import LocalIMAP, MailError, recent
 
 

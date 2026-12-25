@@ -151,6 +151,14 @@ can be supported by trusted application configuration, a dedicated
 credential, corresponding deployment CSP and server-side account binding
 rather than sending a rigler.org token to an arbitrary origin. FileProxy
 only transports the bounded header response; it does not store mail.
+The browser deployment installs the reviewed helper at
+`~/.config/fileproxy/mogwai-mail-helper/mogwai-native-ssh` and its modules
+in the sibling `lib/` inside that fixed owner-only directory. The handler
+checks that these paths are private and do not overlap any served roots.
+This separate fixed layout is for the browser transport; the native
+installer continues to use `~/.local/bin` and
+`~/.local/lib/mogwai-native-ssh` unchanged. Do not use an arbitrary
+module path override or expose the browser helper directory as a public root.
 Do not treat the hosted link or unit tests alone as evidence of live mail
 access; confirm authenticated headers through the deployed endpoint.
 
