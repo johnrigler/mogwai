@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://rigler.org; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Mogwai · Email</title>
+<link rel="stylesheet" href="../../app.css">
+<script defer src="email.js"></script>
+</head>
+<body>
+<header><div class="brand"><img src="../../icon.svg" width="36" height="36" alt=""><span>Mogwai</span></div><a href="../../">← Mogwai Home</a></header>
+<main>
+<section class="panel">
+<h1>Email</h1>
+<label for="mail-mode">Connection mode</label>
+<select id="mail-mode"><option value="remote">Remote · browser only</option><option value="local">Local · Termux</option><option value="native">Native Mogwai · Android</option></select>
+<p class="hint">Remote requires neither Termux nor the native app. Local and native use your existing SSH setup.</p>
+</section>
+<section id="mail-remote" class="panel">
+<h2>Remote inbox · read only</h2>
+<label for="mail-profile">Mailbox</label>
+<select id="mail-profile"></select>
+<p id="mail-account" class="hint"></p>
+<p class="hint">Refresh shows up to 40 recent inbox headers: sender, subject, date and read/unread. No message bodies, attachments, sending or mailbox changes. Headers are not saved or exported to Daisy, Chisel or GitHub.</p>
+<form id="mail-refresh-form" autocomplete="off">
+<label for="mail-token">Dedicated Mogwai mail-header token</label>
+<input id="mail-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="none">
+<p class="hint">One-time setup on your own trusted rigler.org terminal: <code>cat ~/.config/fileproxy/mogwai-mail-token</code>. Paste only into this password field, not chat. Do not use your share token, mailbox password or SSH private key.</p>
+<label class="remember-toggle"><input id="mail-remember" type="checkbox"> Remember this dedicated mail token for this mailbox on this trusted device after successful access</label>
+<p class="hint">Remembering stores only the scoped token in this browser. Same-origin scripts can access browser storage. Leave it unchecked on shared devices.</p>
+<p id="mail-credential-status" class="hint" role="status"></p>
+<div class="actions"><button class="primary" type="submit" id="mail-refresh">Refresh inbox (read only)</button><button type="button" id="mail-forget">Forget mail token</button></div>
+</form>
+<p id="mail-status" class="hint" role="status" aria-live="polite">Select Refresh inbox to load mail headers. Nothing is fetched automatically.</p>
+<ul id="mail-headers" aria-label="Recent inbox headers" hidden></ul>
+</section>
+<section id="mail-local" class="panel" hidden>
+<h2>Local SSH inbox and compose</h2>
+<p class="hint">This option requires the existing Termux controller and uses your usual local SSH profile. Remote mode never connects to localhost.</p>
+<a href="http://127.0.0.1:1132/rigler-inbox" rel="noreferrer">Open local SSH inbox and compose</a>
+</section>
+<section id="mail-native" class="panel" hidden>
+<h2>Native Mogwai inbox</h2>
+<p class="hint">Open your existing native app with its restricted SSH enrollment.</p>
+<a href="intent://inbox#Intent;scheme=mogwai;package=org.rigler.mogwai;S.browser_fallback_url=https%3A%2F%2Fjohnrigler.github.io%2Fmogwai%2Fapp%2F%3Fnative-update%3D1;end">Open native inbox</a>
+</section>
+</main>
+<footer><a href="../remote-services/">Remote Services</a> · Read-only browser email</footer>
+</body>
+</html>

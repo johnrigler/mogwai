@@ -110,3 +110,9 @@ input[type=checkbox],#daisy-remember-token,#remember{display:inline-block;flex:0
   .panel,details.panel{padding:16px}
   header .header-actions{flex-basis:100%;margin:0;justify-content:flex-start}
 }
+
+/* Header-only remote mail: all returned content is inert, wrap long text. */
+#mail-headers{list-style:none;padding:0;margin:14px 0 0;min-width:0}
+.mail-header{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}
+.mail-header p{margin:3px 0}
+#mail-remember{display:inline-block;flex:0 0 18px;width:18px;height:18px;padding:0;margin:0;accent-color:var(--accent)}

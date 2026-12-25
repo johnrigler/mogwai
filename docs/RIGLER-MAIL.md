@@ -129,6 +129,31 @@ still require live verification. The operator also demonstrated PREAUTH,
 EXAMINE and FETCH via `doveadm exec imap` in a manual SSH session. The
 controller tests mock SSH, including a simulated IMAP server.
 
+## Browser-only remote inbox
+
+Mogwai → Tools → Email → Remote runs without Termux or native Android.
+The first pilot is a fixed rigler.org profile for the existing John mailbox.
+Use the dedicated **mail-header** token from your own trusted rigler.org
+terminal: `cat ~/.config/fileproxy/mogwai-mail-token`. This is a separate
+credential from the share token, the SSH key, and SMTP credentials. Never
+paste it into chat. The remote endpoint is read-only and returns only up
+to 40 recent headers through the existing owner-bound Dovecot helper.
+Tap **Refresh inbox (read only)** explicitly; no automatic mail fetching,
+HTML rendering, body retrieval, send, delete or mark-read is supported.
+The browser neither persists nor forwards headers. An optional remembered
+token is keyed by the exact trusted service base and account; use only a
+trusted personal device. **Forget mail token** clears it and the current
+display. The Local and Native modes still use their existing workflows.
+
+The hosted page uses an explicit, source-controlled HTTPS profile rather
+than the general FileProxy target or an unchecked URL. Additional providers
+can be supported by trusted application configuration, a dedicated
+credential, corresponding deployment CSP and server-side account binding
+rather than sending a rigler.org token to an arbitrary origin. FileProxy
+only transports the bounded header response; it does not store mail.
+Do not treat the hosted link or unit tests alone as evidence of live mail
+access; confirm authenticated headers through the deployed endpoint.
+
 ## Long-term interface
 
 Mogwai should support outbound mail via the server's configured mail

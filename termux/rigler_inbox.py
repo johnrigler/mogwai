@@ -33,7 +33,9 @@ class SSHIMAP(imaplib.IMAP4_stream):
         super().__init__(ssh_argv(user))
 
     def open(self, host=None, port=None, timeout=None):
-        self.host = self.port = self.sock = self.file = None
+        self.host = self.port = self.sock = None
+        # Python 3.14 IMAP4.file is a read-only property. This stream uses
+        # its own read/readline methods and subprocess pipes, not that file.
         self.remaining = WIRE_LIMIT
         self.closed = False
         self.process = subprocess.Popen(self.command, stdin=subprocess.PIPE,

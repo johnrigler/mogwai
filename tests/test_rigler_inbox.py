@@ -102,6 +102,14 @@ class InboxTests(unittest.TestCase):
                 self.assertEqual(server.dispatch(command, "testuser", io.StringIO()), 64)
             recent.assert_not_called()
 
+    def test_stream_works_with_read_only_imap_file_property(self):
+        # CPython 3.14 exposes IMAP4.file as a property with no setter.
+        # Simulate it on older supported interpreters, using only fake IMAP.
+        with patch.object(mail.SSHIMAP, "file", property(lambda self: self.readfile), create=True), patch.object(
+                mail, "ssh_argv", return_value=[sys.executable, "-u", "-c", FAKE]):
+            result = mail.recent("testuser")
+            self.assertEqual(result["messages"][0]["subject"], "café")
+
     def test_reject_uid_injection_before_open(self):
         with patch.object(mail, "SSHIMAP") as ssh:
             for uid in ("1:*", "456\r\n", "0", "4294967296"):
