@@ -14,3 +14,33 @@ test("only explicit pinned offer, verified result, and cancellation",async()=>{
  fields["headless-stop"].onclick();assert.equal(stopped,1);assert.equal(fields["headless-offer"].value,"");
  callbacks.onHostname("stale");assert.equal(fields["headless-result"].textContent,"synthetic-host");
 });
+test("one tap performs automatic exchange, then closes after verified hostname",async()=>{
+ const fields=Object.fromEntries(["pin","start","stop","connect","offer","answer","status","result","auto"].map(id=>["headless-"+id,{value:"",textContent:""}]));
+ let calls=[],callbacks,stop=0;
+ bind({document:{getElementById:id=>fields[id]},window:{addEventListener(){}},MSIE:{loadOrCreateKey:async()=>{calls.push("key");return "key";}},
+  signaling:{RIGLER_PIN:"pinned",serverIdentity:async()=>{calls.push("identity");return "server";},
+    exchange:async(msie,fetch,key,pub,offer,signal)=>{assert.deepEqual([key,pub,offer],["key","server","offer"]);assert.equal(signal.aborted,false);calls.push("signed exchange");return "answer";}},
+  peer:{create:opts=>{callbacks=opts;assert.equal(opts.identity.trustedFingerprint,"pinned");return {offer:async()=>{calls.push("offer");return "offer";},
+    answer:async raw=>{assert.equal(raw,"answer");calls.push("answer");},stop:()=>{stop++;}};}}});
+ assert.deepEqual(calls,[]);
+ await fields["headless-auto"].onclick();
+ assert.deepEqual(calls,["key","identity","offer","signed exchange","answer"]);
+ assert.equal(fields["headless-offer"].value,"");assert.equal(fields["headless-answer"].value,"");
+ callbacks.onHostname("rigler");
+ assert.equal(fields["headless-result"].textContent,"rigler");
+ assert.match(fields["headless-status"].textContent,/Verified rigler.org/);
+ assert.equal(stop,1);assert.equal(fields["headless-auto"].disabled,false);
+});
+test("cancel during automatic exchange prevents stale answer application",async()=>{
+ const fields=Object.fromEntries(["pin","start","stop","connect","offer","answer","status","result","auto"].map(id=>["headless-"+id,{value:"",textContent:""}]));
+ let finish,started,applied=0,signal;
+ const wait=new Promise(res=>started=res);
+ bind({document:{getElementById:id=>fields[id]},window:{addEventListener(){}},MSIE:{loadOrCreateKey:async()=>"key"},
+  signaling:{RIGLER_PIN:"pinned",serverIdentity:async()=>"server",
+    exchange:async(msie,fetch,key,pub,offer,s)=>{signal=s;started();return new Promise(res=>finish=res);}},
+  peer:{create:()=>({offer:async()=>"offer",answer:async()=>{applied++;},stop(){}})}});
+ const task=fields["headless-auto"].onclick();await wait;
+ fields["headless-stop"].onclick();assert.equal(signal.aborted,true);
+ finish("stale answer");await task;
+ assert.equal(applied,0);assert.equal(fields["headless-auto"].disabled,false);
+});

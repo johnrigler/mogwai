@@ -107,10 +107,12 @@ mutual MSIE challenge and accepts only the signer of the admitted offer.
 `webrtc-signaling-stdio.py` is a fixed bounded subprocess interface, not a
 listener or a general shell. It accepts one line, emits one signed answer
 line, keeps the original peer alive while its stdin remains open, and stops on
-EOF or deadline. A future existing FileProxy HTTP adapter must use a fixed
-owner-only launcher, cap inbound request bodies and concurrent sessions,
-redact signaling metadata, clean up the child and keep the route disabled
-until enrollment and staging are verified. Serving the public key or a
+EOF or deadline. The FileProxy 1.0.39 adapter uses the fixed owner-only launcher, a pinned
+source revision, bounded HTTP bodies and concurrent sessions, redacted
+metadata and child cleanup. It fails closed until the existing private
+enrollment and separately tested stage are ready. Mogwai Connections offers
+a one-button hostname check; the owner can keep the manual exchange under
+Advanced for separate diagnostics. Serving the public key or a
 signed answer does not prove that the internet ICE connection succeeds.
 
 No new credentials, SSH permissions, recording or arbitrary commands are

@@ -70,6 +70,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="msie.js"></script>
 <script defer src="ssh-peer.js"></script>
 <script defer src="peer-identity-ui.js"></script>
+<script defer src="ssh-signaling.js"></script>
 <script defer src="ssh-peer-ui.js"></script>
 <link rel="stylesheet" href="pairing.css">
 </head>
@@ -123,16 +124,21 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <button id="peer-identity-copy" type="button" hidden>Copy public fingerprint</button>
 <p id="peer-identity-status" class="hint" role="status">No identity proof on the current device connection. Existing QR pairing is unchanged.</p>
 </details>
-<details id="headless-peer"><summary>Headless WebRTC hostname · experimental</summary>
-<p class="hint">This pilot uses a separately enrolled native SSH peer. Rigler.org enrollment is not verified. Existing Remote Services and phone QR pairing do not use this protocol. Compare the remote public fingerprint independently before making an offer; the private key stays on this device.</p>
+<section id="headless-peer" style="margin:1rem 0">
+<h3>Rigler.org · WebRTC</h3>
+<p class="hint">Use this device's enrolled identity to connect directly. No Termux, SSH window or copying codes. This pilot checks the server hostname only.</p>
+<div class="actions"><button class="primary" type="button" id="headless-auto">Connect to rigler.org</button><button type="button" id="headless-stop" disabled>Cancel / close</button></div>
+<p id="headless-status" class="hint" role="status">Not connected. No camera, shell or file permissions.</p>
+<output id="headless-result" style="display:block;overflow-wrap:anywhere" aria-live="polite"></output>
+<details><summary>Advanced · manual signaling</summary>
+<p class="hint">Optional diagnostic path for an independently trusted SSH peer. The normal connection does not use this.</p>
 <label for="headless-pin">Trusted remote public fingerprint</label><input id="headless-pin" autocomplete="off" spellcheck="false" maxlength="72" placeholder="msie:v0:…">
-<div class="actions"><button type="button" id="headless-start">Create session offer</button><button type="button" id="headless-stop" disabled>Close session</button></div>
+<div class="actions"><button type="button" id="headless-start">Create session offer</button></div>
 <label for="headless-offer">Offer · send only through your trusted SSH session</label><textarea id="headless-offer" rows="3" readonly spellcheck="false"></textarea>
 <label for="headless-answer">Answer · returned by the same SSH session</label><textarea id="headless-answer" rows="3" maxlength="65536" spellcheck="false"></textarea>
 <button type="button" id="headless-connect" disabled>Verify peer and request hostname</button>
-<p id="headless-status" class="hint" role="status">Not connected. No camera, shell or file permissions.</p>
-<output id="headless-result" style="display:block;overflow-wrap:anywhere"></output>
 </details>
+</section>
 <button class="primary" type="button" id="pair-start">Pair phone · show QR</button>
 <form id="join-form" hidden><label for="join-input">Pairing link or session ID</label><input id="join-input" required maxlength="2048" autocomplete="off" spellcheck="false" autocapitalize="none"><button type="submit">Connect</button></form>
 <div id="invite-panel" hidden><div id="pair-qr" aria-label="Pairing QR code"></div><p><a id="invite-link" target="_blank" rel="noopener noreferrer"></a></p><button type="button" id="copy-pair">Copy pairing link</button></div>

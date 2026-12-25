@@ -33,3 +33,13 @@ test("WebCrypto and Python attest exact signed payload bytes", async()=>{
   assert.equal(second.status,0,second.stderr);
   assert.equal(await sig.verifyAnswer(msie,client,pin,req,JSON.parse(second.stdout)),"test answer");
 });
+test("automatic identity fetch rejects a host pin mismatch and never posts an offer",async()=>{
+  let calls=[];
+  const fetch=async(url,options)=>{calls.push([url,options]);return {ok:true,headers:{get:()=>"0"},text:async()=>JSON.stringify({schema:"mogwai-webrtc-signaling-v1",publicKey:"00".repeat(32)})}};
+  await assert.rejects(sig.serverIdentity(msie,fetch),/does not match/);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][0],sig.RIGLER_URL+"/identity");
+  assert.equal(calls[0][1].method,"GET");
+  assert.equal(calls[0][1].credentials,"omit");
+  assert.equal(calls[0][1].redirect,"error");
+});

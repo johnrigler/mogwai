@@ -57,6 +57,7 @@
         clearTimeout(timer);phase="ok";onStatus("Transport test passed (not an authenticated identity).");
       }
     });
+    pc.oniceconnectionstatechange=()=>{if(pc.iceConnectionState==="failed")stop("Network connection failed (ICE).");};
     channel.onerror=()=>stop("Data channel failed.");
     channel.onclose=()=>stop("Peer disconnected.");
     async function offer(){

@@ -1,11 +1,11 @@
 (function(root){
   "use strict";
-  function bind({document,MSIE,peer,window}){
+  function bind({document,MSIE,peer,window,signaling,fetcher}){
     const $=id=>document.getElementById("headless-"+id);
-    let active=null,generation=0;
+    let active=null,generation=0,aborter=null;
     function close(status="Session closed."){
-      generation++;const old=active;active=null;old?.stop();
-      $("start").disabled=false;$("stop").disabled=true;$("connect").disabled=true;
+      generation++;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
+      $("start").disabled=false;$("stop").disabled=true;$("connect").disabled=true;if($("auto"))$("auto").disabled=false;
       $("offer").value="";$("answer").value="";$("status").textContent=status;
     }
     $("start").onclick=async()=>{
@@ -17,12 +17,12 @@
         return;
       }
       const ticket=generation;
-      $("start").disabled=true;$("stop").disabled=false;
+      $("start").disabled=true;$("stop").disabled=false;if($("auto"))$("auto").disabled=true;
       try{
         const keyPair=await MSIE.loadOrCreateKey();
         if(ticket!==generation)return;
         active=peer.create({identity:{keyPair,trustedFingerprint:pin},
-          onStatus:status=>{if(ticket===generation){$("status").textContent=status;if(active?.phase==="closed"){$("start").disabled=false;$("connect").disabled=true;$("stop").disabled=true;}}},
+          onStatus:status=>{if(ticket===generation){$("status").textContent=status;if(active?.phase==="closed"){$("start").disabled=false;$("connect").disabled=true;$("stop").disabled=true;if($("auto"))$("auto").disabled=false;}}},
           onHostname:hostname=>{if(ticket===generation)$("result").textContent=hostname;}});
         const offer=await active.offer();
         if(ticket!==generation)return;
@@ -30,6 +30,45 @@
         $("status").textContent="Offer ready. Exchange it over your already enrolled SSH connection; keep the SSH session open.";
       }catch{if(ticket===generation)close("Offer unavailable; Web Crypto, storage or WebRTC failed.");}
     };
+    if($("auto")&&signaling){
+      $("auto").onclick=async()=>{
+        close("Checking rigler.org’s public identity…");
+        $("result").textContent="";
+        const ticket=generation;
+        $("auto").disabled=true;$("start").disabled=true;$("stop").disabled=false;
+        const controller=new AbortController();aborter=controller;
+        const timeout=setTimeout(()=>controller.abort(),45000);
+        try{
+          const keyPair=await MSIE.loadOrCreateKey();
+          if(ticket!==generation)return;
+          const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
+          if(ticket!==generation)return;
+          $("status").textContent="Creating secure WebRTC offer…";
+          active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},
+            onStatus:status=>{
+              if(ticket===generation){
+                $("status").textContent=status;
+                if(active?.phase==="closed")close(status);
+              }
+            },
+            onHostname:hostname=>{
+              if(ticket===generation){
+                $("result").textContent=hostname;
+                close("Verified rigler.org identity and hostname over WebRTC.");
+              }
+            }});
+          const offer=await active.offer();
+          if(ticket!==generation)return;
+          $("status").textContent="Exchanging the signed offer and answer…";
+          const answer=await signaling.exchange(MSIE,fetcher,keyPair,serverPublicKey,offer,controller.signal);
+          if(ticket!==generation)return;
+          $("status").textContent="Connecting and proving both device identities…";
+          await active.answer(answer);
+        }catch(err){
+          if(ticket===generation)close(err?.name==="AbortError"?"Connection attempt cancelled or timed out. Retry when ready.":err?.message||"Connection failed.");
+        }finally{clearTimeout(timeout);}
+      };
+    }
     $("connect").onclick=async()=>{
       if(!active||$("connect").disabled)return;
       const ticket=generation;
@@ -42,5 +81,5 @@
     window.addEventListener("pagehide",()=>close());
   }
   if(typeof module==="object"&&module.exports)module.exports={bind};
-  else bind({document:root.document,MSIE:root.MogwaiMSIE,peer:root.MogwaiSSHPeer,window:root});
+  else bind({document:root.document,MSIE:root.MogwaiMSIE,peer:root.MogwaiSSHPeer,signaling:root.MogwaiSSHSignaling,fetcher:root.fetch.bind(root),window:root});
 })(globalThis);
