@@ -116,6 +116,15 @@ async def serve(reader, write_answer, identity=None):
                           value == {"schema": SCHEMA, "type": "hostname"}):
                         answer = json.dumps({"schema": SCHEMA, "type": "hostname-result",
                                              "hostname": socket.gethostname()[:255]})
+                    elif (session.authorized and count == 4 and
+                          isinstance(value,dict) and set(value)=={"schema","type","cryptoIdentity"} and
+                          value["schema"] == SCHEMA and value["type"] == "hostname"):
+                        from crypto_identity import verify_link
+                        address = verify_link(value["cryptoIdentity"], session.peer_pub, session.local_pub)
+                        if not address:
+                            raise ValueError("Crypto identity proof rejected")
+                        answer = json.dumps({"schema": SCHEMA, "type": "hostname-result",
+                                             "hostname": socket.gethostname()[:255], "cryptoAddress": address})
                     else:
                         raise ValueError("Unauthorized request")
                 if answer is None:

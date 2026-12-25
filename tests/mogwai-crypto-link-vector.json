@@ -1,0 +1,19 @@
+{
+  "format": "chisel-signed-v1",
+  "type": "mogwai-webrtc-identity-link-v1",
+  "identity": "chisel:v1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+  "payload": {
+    "devicePublicKey": "abababababababababababababababababababababababababababababababab",
+    "audience": "msie:v0:7969ec0fcb8b648dfde24b1d0ae24568d398dcc3a83b80a850f973238cdfd3d9",
+    "nonce": "acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac",
+    "network": "litecoin-mainnet-p2pkh",
+    "address": "LVuDpNCSSj6pQ7t9Pv6d6sUkLKoqDEVUnJ",
+    "issuedAt": 100,
+    "expiresAt": 604900
+  },
+  "proof": {
+    "algorithm": "secp256k1-sha256",
+    "digest": "101186fc247866d59458195020ba634a8df17165bb881b2eb38709a0b17a3897",
+    "signature": "da90b876cf602e4c103827a4b7d3dad0bc95517257cff184ff6d5cabf2978f563e180b47c0b726330b414725fb8aa0bc66678a9c863fe343b77f41ea0c7e7e4f"
+  }
+}

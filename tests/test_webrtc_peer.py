@@ -9,6 +9,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native-ssh/server"))
 SOURCE = Path(__file__).resolve().parents[1] / "native-ssh/server/webrtc-peer.py"
 spec = importlib.util.spec_from_file_location("webrtc_peer", SOURCE)
 module = importlib.util.module_from_spec(spec)
@@ -129,7 +130,12 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                     channel.send(json.dumps(session.receive_challenge(data)))
                 elif data["type"] == "PROOF":
                     if session.receive_proof(data):
-                        channel.send(json.dumps({"schema": module.SCHEMA, "type": "hostname"}))
+                        request={"schema":module.SCHEMA,"type":"hostname"}
+                        if mode in ("crypto", "crypto-wrong-device"):
+                            from test_crypto_identity import fixture
+                            device=client.public_key().public_bytes_raw().hex() if mode=="crypto" else other.public_key().public_bytes_raw().hex()
+                            request["cryptoIdentity"]=fixture(device,server.public_key().public_bytes_raw().hex())
+                        channel.send(json.dumps(request))
                 elif data["type"] == "hostname-result" and not result.done():
                     result.set_result(data)
             @channel.on("close")
@@ -160,6 +166,11 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
         import socket
         self.assertEqual(await self.run_peer("valid"),
                          {"schema": module.SCHEMA, "type": "hostname-result", "hostname": socket.gethostname()[:255]})
+
+    async def test_real_crypto_identity_over_mutual_transport(self):
+        result=await self.run_peer("crypto")
+        self.assertEqual(result["cryptoAddress"],"LVuDpNCSSj6pQ7t9Pv6d6sUkLKoqDEVUnJ")
+        self.assertIsNone(await self.run_peer("crypto-wrong-device"))
 
     async def test_real_mutual_hostname_sha256_only_answer(self):
         import socket
