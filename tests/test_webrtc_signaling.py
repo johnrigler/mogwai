@@ -1,0 +1,182 @@
+import asyncio
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT/"tools"),str(ROOT/"native-ssh/server")]
+import webrtc_signaling as sig
+import msie
+
+FINGERPRINT=":".join(["AA"]*32)
+OFFER=json.dumps({"schema":"mogwai-ssh-peer-v1","type":"offer","sdp":f"v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 {FINGERPRINT}\r\n"})
+
+def generate():return msie.Ed25519PrivateKey.generate()
+def pin(key):return msie.fingerprint(sig.public_key(key))
+def request(client,server,issued=100,offer=OFFER,context=sig.OFFER_CONTEXT):
+    return msie.attest(client,sig.public_key(server),context,json.dumps({"issuedAt":issued,"offer":offer}))
+def raw(obj):return json.dumps(obj).encode()
+
+class SignalTests(unittest.TestCase):
+    def setUp(self):
+        self.client,self.server=generate(),generate()
+        self.pins={pin(self.client)}
+        self.msg=request(self.client,self.server)
+    def test_valid(self):
+        actual=sig.authenticate_offer(raw(self.msg),self.server,self.pins,100)
+        self.assertEqual(actual,(self.msg["id"],sig.public_key(self.client),pin(self.client),OFFER.encode()))
+    def test_untrusted_expired_wrong_recipient_and_context(self):
+        for m in (request(generate(),self.server), request(self.client,self.server,69),
+                  request(self.client,self.server,106), request(self.client,generate()),
+                  request(self.client,self.server,context="unrelated")):
+            with self.assertRaises(ValueError):sig.authenticate_offer(raw(m),self.server,self.pins,100)
+    def test_tampered_and_media_offer(self):
+        bad=OFFER.replace("m=application","m=video")
+        for m in ({**self.msg,"payload":"{}"}, request(self.client,self.server,offer=bad),
+                  {**self.msg,"signature":"00"*64}):
+            with self.assertRaises(ValueError):sig.authenticate_offer(raw(m),self.server,self.pins,100)
+    def test_duplicate_and_oversized(self):
+        for data in (b'{"a":1,"a":2}', b"x"*32769, b"\xff"):
+            with self.assertRaises(ValueError):sig.authenticate_offer(data,self.server,self.pins,100)
+    def test_answer_bound_to_request(self):
+        answer=OFFER.replace('"offer"','"answer"')
+        a=sig.signed_answer(self.server,sig.public_key(self.client),self.msg["id"],answer.encode())
+        self.assertTrue(msie.verify_attestation(a,sig.public_key(self.client),sig.ANSWER_CONTEXT))
+        self.assertEqual(json.loads(a["payload"]),{"requestId":self.msg["id"],"answer":answer})
+        self.assertFalse(msie.verify_attestation(a,sig.public_key(generate()),sig.ANSWER_CONTEXT))
+    def test_durable_replay_and_concurrency(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); ident="a"*64
+            with sig.signal_lease(p,ident,100):
+                with self.assertRaises(BlockingIOError):
+                    with sig.signal_lease(p,"b"*64,100):pass
+            with self.assertRaises(ValueError):
+                with sig.signal_lease(p,ident,100):pass
+            for i in range(7):
+                with sig.signal_lease(p, f"{i:064x}",100):pass
+            with self.assertRaises(ValueError):
+                with sig.signal_lease(p,"f"*64,100):pass
+            with sig.signal_lease(p,"f"*64,161):pass
+            self.assertEqual((p/"signaling-replay.json").stat().st_mode&0o777,0o600)
+    def test_symlink_and_no_creation(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            with self.assertRaises(FileNotFoundError):sig.existing_identity(p)
+            self.assertFalse((p/"identity.key").exists())
+            (p/"signaling.lock").symlink_to("/dev/null")
+            with self.assertRaises(OSError):
+                with sig.signal_lease(p,"a"*64,100):pass
+    def test_authorization_precedes_lease_and_ice(self):
+        async def check():
+            with tempfile.TemporaryDirectory() as d:
+                path=Path(d)
+                with patch.object(sig._peer,"serve") as serve:
+                    with self.assertRaises(ValueError):
+                        await sig.serve_signed(raw(request(generate(),self.server,int(time.time()))), lambda _:None,
+                                               self.server,self.pins,path)
+                    serve.assert_not_called()
+                    self.assertEqual(list(path.iterdir()),[])
+        asyncio.run(check())
+
+@unittest.skipUnless(importlib.util.find_spec("aiortc"),"Install aiortc for real WebRTC tests")
+class RealSignaling(unittest.IsolatedAsyncioTestCase):
+    async def test_real_signed_hostname(self):
+        from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+        import socket
+        client,server=generate(),generate()
+        peer=RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        channel=peer.createDataChannel("mogwai-ssh-peer-v1")
+        answer=asyncio.get_running_loop().create_future()
+        result=asyncio.get_running_loop().create_future()
+        session=None
+        @channel.on("open")
+        def opened():
+            nonlocal session
+            session=msie.Session(client,"offerer",msie.sdp_fingerprint(peer.localDescription.sdp),
+                                 msie.sdp_fingerprint(peer.remoteDescription.sdp),pin(server))
+            channel.send(json.dumps(session.identity()))
+        @channel.on("message")
+        def received(raw_message):
+            m=json.loads(raw_message)
+            if m["type"]=="IDENTITY":channel.send(json.dumps(session.receive_identity(m)))
+            elif m["type"]=="CHALLENGE":channel.send(json.dumps(session.receive_challenge(m)))
+            elif m["type"]=="PROOF":
+                if session.receive_proof(m):channel.send(json.dumps({"schema":"mogwai-ssh-peer-v1","type":"hostname"}))
+            elif m["type"]=="hostname-result":result.set_result(m["hostname"])
+        with tempfile.TemporaryDirectory() as d, patch("aioice.ice.get_host_addresses",return_value=["127.0.0.1"]):
+            task=None
+            try:
+                await peer.setLocalDescription(await peer.createOffer())
+                offer=json.dumps({"schema":"mogwai-ssh-peer-v1","type":"offer","sdp":peer.localDescription.sdp})
+                req=request(client,server,int(time.time()),offer=offer)
+                task=asyncio.create_task(sig.serve_signed(raw(req),answer.set_result,server,{pin(client)},Path(d)))
+                a=await asyncio.wait_for(answer,5)
+                self.assertTrue(msie.verify_attestation(a,sig.public_key(client),sig.ANSWER_CONTEXT))
+                body=json.loads(a["payload"])
+                self.assertEqual(body["requestId"],req["id"])
+                desc=json.loads(body["answer"])
+                await peer.setRemoteDescription(RTCSessionDescription(desc["sdp"],desc["type"]))
+                self.assertEqual(await asyncio.wait_for(result,10),socket.gethostname())
+            finally:
+                await peer.close()
+                if task:await asyncio.wait_for(task,5)
+
+class StdioGuard(unittest.TestCase):
+    def test_invalid_request_exits_without_leasing(self):
+        import subprocess
+        if os.getuid()==0:self.skipTest("Nonroot guard required")
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d); root=home/".config"/"mogwai-webrtc-peer";root.mkdir(mode=0o700,parents=True)
+            key=generate()
+            (root/"identity.key").write_bytes(key.private_bytes_raw());(root/"identity.key").chmod(0o600)
+            (root/"trusted-peers.json").write_text(json.dumps({"test-device":pin(generate())}))
+            (root/"trusted-peers.json").chmod(0o600)
+            result=subprocess.run([sys.executable,str(ROOT/"native-ssh/server/webrtc-signaling-stdio.py")],
+                                  input=b'{}\n',env={**os.environ,"HOME":str(home),"MOGWAI_FIXED_SIGNAL":"hostname-v1","PYTHONPATH":str(ROOT/"tools")},
+                                  capture_output=True,timeout=10)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(result.stdout,b"")
+            self.assertNotIn(b"Traceback",result.stderr)
+            self.assertFalse((root/"signaling.lock").exists())
+
+    @unittest.skipUnless(importlib.util.find_spec("aiortc"),"Install aiortc")
+    def test_valid_offer_returns_signed_answer_then_parent_eof_releases(self):
+        async def run():
+            from aiortc import RTCConfiguration, RTCPeerConnection
+            client,key=generate(),generate()
+            peer=RTCPeerConnection(RTCConfiguration(iceServers=[]))
+            peer.createDataChannel("mogwai-ssh-peer-v1")
+            with tempfile.TemporaryDirectory() as d, patch("aioice.ice.get_host_addresses",return_value=["127.0.0.1"]):
+                home=Path(d); root=home/".config"/"mogwai-webrtc-peer";root.mkdir(mode=0o700,parents=True)
+                (root/"identity.key").write_bytes(key.private_bytes_raw());(root/"identity.key").chmod(0o600)
+                (root/"trusted-peers.json").write_text(json.dumps({"test-device":pin(client)}))
+                (root/"trusted-peers.json").chmod(0o600)
+                proc=await asyncio.create_subprocess_exec(sys.executable,"-c",
+                    "import aioice.ice,runpy,sys,os; sys.path.insert(0,os.path.dirname(sys.argv[1])); aioice.ice.get_host_addresses=lambda *a,**k:['127.0.0.1'];sys.argv=[sys.argv[1]];runpy.run_path(sys.argv[0],run_name='__main__')",
+                    str(ROOT/"native-ssh/server/webrtc-signaling-stdio.py"),
+                    env={**os.environ,"HOME":str(home),"MOGWAI_FIXED_SIGNAL":"hostname-v1","PYTHONPATH":str(ROOT/"tools")},
+                    stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
+                try:
+                    await peer.setLocalDescription(await peer.createOffer())
+                    offer=json.dumps({"schema":"mogwai-ssh-peer-v1","type":"offer","sdp":peer.localDescription.sdp})
+                    req=request(client,key,int(time.time()),offer=offer)
+                    proc.stdin.write(raw(req)+b"\n");await proc.stdin.drain()
+                    a=json.loads(await asyncio.wait_for(proc.stdout.readline(),5))
+                    self.assertTrue(msie.verify_attestation(a,sig.public_key(client),sig.ANSWER_CONTEXT))
+                    self.assertEqual(json.loads(a["payload"])["requestId"],req["id"])
+                    self.assertIsNone(proc.returncode)
+                    proc.stdin.close()
+                    self.assertEqual(await asyncio.wait_for(proc.wait(),5),0)
+                    self.assertEqual(await proc.stdout.read(),b"")
+                    with sig.signal_lease(root,"ff"*32):pass
+                finally:
+                    await peer.close()
+                    if proc.returncode is None:proc.kill();await proc.wait()
+        if os.getuid()==0:self.skipTest("Nonroot guard required")
+        asyncio.run(run())

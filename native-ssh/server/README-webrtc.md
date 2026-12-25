@@ -83,3 +83,35 @@ device is denied. The owner-only launcher is
 `~/.config/mogwai-webrtc-peer/run-hostname-peer`, invoked from the owner's
 existing authenticated SSH session. It starts one fixed session; it is not
 a new SSH key enrollment, public service or arbitrary-command endpoint.
+
+## Signed signaling contract (gateway integration)
+
+The optional signaling layer is not an authentication replacement. It uses
+the existing non-exportable operational key and the already independently
+verified host fingerprint. The browser first verifies the SHA-256 fingerprint
+of the server's raw public key, then signs an MSIE ATTEST with context
+`mogwai.webrtc.hostname.offer.v1`. The payload binds UTC epoch seconds and
+the exact JSON offer. The server accepts only a signature from an enrolled
+device, addressed to its own key, no more than 30 seconds old (five seconds
+future skew), with exactly one data-only SDP description.
+
+A private replay ledger admits at most eight signed offers per rolling
+minute and leases one peer at a time. Admission persists before ICE starts;
+expired records are pruned without retaining SDP or device identity.
+The answer is signed with context `mogwai.webrtc.hostname.answer.v1`
+and binds the specific offer's random message ID. The browser verifies the
+server pin, recipient, context, signature and request ID before passing the
+answer to WebRTC. The channel still performs the independent DTLS-bound
+mutual MSIE challenge and accepts only the signer of the admitted offer.
+
+`webrtc-signaling-stdio.py` is a fixed bounded subprocess interface, not a
+listener or a general shell. It accepts one line, emits one signed answer
+line, keeps the original peer alive while its stdin remains open, and stops on
+EOF or deadline. A future existing FileProxy HTTP adapter must use a fixed
+owner-only launcher, cap inbound request bodies and concurrent sessions,
+redact signaling metadata, clean up the child and keep the route disabled
+until enrollment and staging are verified. Serving the public key or a
+signed answer does not prove that the internet ICE connection succeeds.
+
+No new credentials, SSH permissions, recording or arbitrary commands are
+introduced by this contract. Separate browser-to-host verification is required.
