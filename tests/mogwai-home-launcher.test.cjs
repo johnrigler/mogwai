@@ -31,8 +31,8 @@ test("launcher omits its own home aliases, not independent Mogwai tools or other
 test("Orthoverse is a permanent Home tile with local public identity and a clean external launch URL", () => {
   const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app/index.html"), "utf8");
   const home = html.match(/<section class="panel launcher" aria-labelledby="home-heading">([\s\S]*?)<\/section>/)[1];
-  // The custom home loader replaces only #home-projects; the game tile is independent of it.
-  assert.match(home, /<div class="tool-grid" id="home-projects"><\/div>[\s\S]*id="orthoverse-tile"/);
+  // The single grid retains all built-in tiles while imported projects refresh.
+  assert.match(home, /<div class="tool-grid" id="home-projects"[^>]*>[\s\S]*id="orthoverse-tile"/);
   const tile = home.match(/<a id="orthoverse-tile"[^>]*>[\s\S]*?<\/a>/)[0];
   assert.match(tile, /data-chisel-client-identity/);
   assert.match(tile, /data-identity-display/);
@@ -49,7 +49,7 @@ test("full launcher choice banners use only fixed local themes, including custom
   const html = fs.readFileSync(path.join(__dirname, "../app/index.html"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "../app/app.css"), "utf8");
   const staticChoices = html.match(/<(?:a|div) [^>]*class="tool-tile(?: lantern-tile)?"[^>]*>/g);
-  assert.ok(staticChoices.length >= 14);
+  assert.ok(staticChoices.length >= 10);
   assert.ok(staticChoices.every(choice => /data-banner-theme="(?:voxel|world|ledger|archive|network|security|media|studio)"/.test(choice)));
   assert.equal(bannerTheme("Game portal", "https://orthoverse.land/play/"), "voxel");
   assert.equal(bannerTheme("Chisel", "https://johnrigler.github.io/chisel/"), "ledger");
@@ -59,4 +59,34 @@ test("full launcher choice banners use only fixed local themes, including custom
   assert.match(css, /\.launcher \.tool-tile\s*\{[\s\S]*?background:linear-gradient/);
   assert.match(css, /@media\(max-width:420px\)[\s\S]*?grid-template-columns:minmax\(0,1fr\)/);
   assert.match(css, /@media\(orientation:landscape\).*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+});
+
+test("one home launcher retains built-ins and routes local-only services through Remote Services", () => {
+  const fs = require("node:fs");
+  const read = p => fs.readFileSync(require("node:path").join(__dirname, "..", p), "utf8");
+  const home = read("app/index.html"), remote = read("app/tools/remote-services/index.html"), media = read("app/tools/media-notes/index.html");
+  assert.equal((home.match(/class="tool-grid"/g)||[]).length, 1);
+  assert.doesNotMatch(home, /Mogwai tools|127\.0\.0\.1:(1132|39692|39693)|Peer-to-Peer-Cue-System/);
+  assert.match(home, /href="\.\/tools\/remote-services\/"><strong>Remote Services/);
+  assert.match(home, /href="\.\/tools\/email\/"><strong>Email/);
+  assert.match(home, /href="\.\/tools\/media-notes\/#media-pairing">Connect devices/);
+  assert.match(home, /href="\.\/tools\/media-notes\/">Watch &amp; react/);
+  const local = remote.match(/<section id="local-panel" class="panel" hidden>[\s\S]+?<\/section>/)[0];
+  for (const route of ["1132/", "1132/ssh", "1132/rigler-inbox", "1132/mail", "39692/", "39693/"]) {
+    assert.ok(local.includes("http://127.0.0.1:"+route));
+    assert.ok(!remote.slice(0,remote.indexOf(local)).includes("http://127.0.0.1:"+route));
+  }
+  assert.match(media, /id="media-pairing"[\s\S]*?<details><summary>Earlier WebRTC experiment<\/summary>[\s\S]*?https:\/\/johnrigler\.github\.io\/Peer-to-Peer-Cue-System\//);
+  assert.match(read("app/home-launcher.js"), /querySelectorAll\("\[data-home-project\]"\)\.forEach\(tile => tile\.remove\(\)\)/);
+});
+
+test("only equivalent builtin destinations are deduplicated; custom links and deep links survive", () => {
+  const {isBuiltInHomeLink} = require("../app/home-launcher.js");
+  const here = "https://johnrigler.github.io/mogwai/app/?x=1";
+  for (const path of ["/chisel/", "/lantern/lantern.html", "/Peer-to-Peer-Cue-System/", "/mogwai/app/recorder/index.html", "/mogwai/app/tools/image-factory/", "/mogwai/app/tools/media-notes/"])
+    assert.equal(isBuiltInHomeLink("https://johnrigler.github.io"+path,here),true);
+  assert.equal(isBuiltInHomeLink("https://orthoverse.land/play/",here),true);
+  for (const value of ["https://example.org/chisel/", "https://johnrigler.github.io/chisel-v1/", "https://johnrigler.github.io/chisel/?coin=bsv", "https://johnrigler.github.io/mogwai/app/tools/media-notes/?v=abcdefghijk", "https://johnrigler.github.io/darkStar/"])
+    assert.equal(isBuiltInHomeLink(value,here),false);
+  assert.equal(isBuiltInHomeLink("https://example.org/my/app/tools/email/", "https://example.org/my/app/"),true);
 });

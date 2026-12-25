@@ -42,6 +42,34 @@
     } catch { return false; }
   }
 
+
+  // Exact built-in routes (not name matches) avoid hiding an unrelated custom
+  // homepage's projects. The original Cue System lives under WebRTC now.
+  function isBuiltInHomeLink(value, current) {
+    try {
+      const url = new URL(value);
+      const path = url.pathname.replace(/\/index\.html$/i, "/").replace(/\/+$/, "") || "/";
+      const canonical = url.origin === new URL(DEFAULT).origin;
+      if (canonical && !url.search && !url.hash && [
+        "/chisel", "/chisel/content-guard.html", "/lantern", "/lantern/lantern.html",
+        "/Peer-to-Peer-Cue-System", "/mogwai/app/recorder",
+        "/mogwai/app/tools/image-factory", "/mogwai/app/tools/email",
+        "/mogwai/app/tools/remote-services", "/mogwai/app/tools/media-notes"
+      ].includes(path)) return true;
+      if (url.origin === "https://orthoverse.land" && path === "/play" && !url.search && !url.hash) return true;
+      if (current && !url.search && !url.hash) {
+        const here = new URL(current);
+        const base = new URL(".", here);
+        if (url.origin === base.origin) {
+          const root = base.pathname.replace(/\/+$/, "");
+          if (["/recorder", "/tools/image-factory", "/tools/email", "/tools/remote-services",
+            "/tools/media-notes"].some(t => path === root + t)) return true;
+        }
+      }
+      return false;
+    } catch { return false; }
+  }
+
   function links(html, base, document, current) {
     const template = document.createElement("template");
     template.innerHTML = html;
@@ -69,7 +97,7 @@
     return result;
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = {httpsURL, isOwnHome, links, bannerTheme};
+  if (typeof module !== "undefined" && module.exports) module.exports = {httpsURL, isOwnHome, isBuiltInHomeLink, links, bannerTheme};
   if (!root.document) return;
   const $ = id => document.getElementById(id);
   let home = DEFAULT, controller;
@@ -82,7 +110,7 @@
     $("launcher-url").value = home;
     $("launcher-source").href = home;
     $("launcher-source").textContent = new URL(home).hostname;
-    $("home-projects").replaceChildren();
+    $("home-projects").querySelectorAll("[data-home-project]").forEach(tile => tile.remove());
     $("launcher-status").textContent = "Loading projects…";
     try {
       const requestURL = new URL(home);
@@ -106,10 +134,12 @@
       }
       html += decoder.decode();
       if (request !== controller) return;
-      const rows = links(html, requestURL.href, document, root.location.href);
+      const rows = links(html, requestURL.href, document, root.location.href)
+        .filter(row => !isBuiltInHomeLink(row.href, root.location.href));
       for (const row of rows) {
         const a = document.createElement("a");
         a.className = "tool-tile";
+        a.dataset.homeProject = "true";
         a.dataset.bannerTheme = bannerTheme(row.name, row.href);
         const href = new URL(row.href);
         if (href.origin === new URL(DEFAULT).origin && /^\/chisel(?:\/(?:index\.html)?)?$/.test(href.pathname))
@@ -135,10 +165,10 @@
         $("home-projects").append(a);
       }
       $("launcher-status").textContent = rows.length ? "" :
-        "No project links found. You can still open the home page.";
+        "No additional project links. Built-in apps are available above.";
     } catch {
       if (request === controller) $("launcher-status").textContent =
-        "Can’t load project tiles here. You can still open the home page or use Mogwai tools.";
+        "Can’t load additional project tiles. Built-in apps are still available above.";
     } finally {
       clearTimeout(timeout);
     }

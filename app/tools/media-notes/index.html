@@ -109,7 +109,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <p id="remote-receipt" role="status">Reactions are timestamped and saved by the Chromebook.</p>
 </section>
 <section class="panel" id="media-pairing">
-<div class="pair-heading"><h2>Device connection</h2><button type="button" id="pair-stop" hidden>Disconnect</button></div>
+<div class="pair-heading"><h2>WebRTC · Device connection</h2><button type="button" id="pair-stop" hidden>Disconnect</button></div>
 <p id="pair-status" role="status">Not paired</p>
 <button class="primary" type="button" id="pair-start">Pair phone · show QR</button>
 <form id="join-form" hidden><label for="join-input">Pairing link or session ID</label><input id="join-input" required maxlength="2048" autocomplete="off" spellcheck="false" autocapitalize="none"><button type="submit">Connect</button></form>
@@ -125,6 +125,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <button type="button" id="pair-debug-download" disabled>Download local trace</button>
 <p class="hint">Experimental mode: stops after 30 minutes per attempt. Logs only protocol events and states, not message text, pairing secrets, video URLs, IPs, or ICE candidates. FileProxy traces may be readable on the selected server; disable to stop uploads.</p></details>
 <p class="hint">Uses the public PeerJS signaling service and a direct WebRTC data channel. Accept only your own device. Dialogue is enabled once both devices confirm the channel. If pairing stalls, try both devices on the same Wi-Fi and refresh both pages. A session ID is not an authenticated identity.</p>
+<details><summary>Earlier WebRTC experiment</summary><p class="hint">The original Peer-to-Peer Cue System is available here for testing and reference. Mogwai uses its adapted WebRTC driver for device connections.</p><a href="https://johnrigler.github.io/Peer-to-Peer-Cue-System/" target="_blank" rel="noopener noreferrer">Open Cue System example ↗</a></details>
 </section>
 <section class="panel" id="media-weekly">
 <h2>Weekly Fiona draft</h2>

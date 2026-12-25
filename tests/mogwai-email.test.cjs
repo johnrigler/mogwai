@@ -170,7 +170,7 @@ test("Email is integrated in both launchers, retains old links, and is explicitl
   assert.match(html,/cat ~\/\.config\/fileproxy\/mogwai-mail-token/);
   assert.match(html,/http:\/\/127\.0\.0\.1:1132\/rigler-inbox/);
   assert.match(html,/intent:\/\/inbox/);
-  assert.match(read("app/index.html"),/href="\.\/tools\/email\/">Open browser inbox/);
+  assert.match(read("app/index.html"),/href="\.\/tools\/email\/"><strong>Email/);
   assert.match(read("app/tools/remote-services/index.html"),/href="\.\.\/email\/">Open Email/);
   assert.match(read(".github/workflows/mogwai-pages.yml"),/cp app\/tools\/email\/index.html app\/tools\/email\/email.js/);
   assert.match(read("app/sw.js"),/tools\/email\/email.js/);

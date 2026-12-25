@@ -462,7 +462,7 @@ or HTTPS IPFS gateway. Its manifest, worker scope and assets use relative URLs.
 
 Opening the app shows project links from John Rigler’s GitHub Pages home.
 Share-sheet launches still put the received-item panel first, and the local
-service tools are under **Mogwai tools**. Chisel opens at its own app URL;
+built-in services and imported project links share one Home launcher; exact duplicates are omitted. Local Termux, dashboard and administration links are under **Remote Services → Local**, while Email has its own Remote/Local/Native modes. Chisel opens at its own app URL;
 Mogwai does not install Chisel or transfer any wallet state.
 
 **Change home page** stores an HTTPS URL on this device. To mirror another
@@ -474,7 +474,7 @@ HTTPS destinations. It does not embed the home page or run its scripts.
 
 ### Media Notes: player and phone controller
 
-Open Media Notes on the Chromebook, load the YouTube video, then select
+Open **WebRTC & Media Notes** from Home; use Connect devices for pairing and dialogue, or Watch & react for media. The earlier Cue System example is linked inside the WebRTC panel, not as a separate Home project. On the Chromebook, load the YouTube video, then select
 **Pair phone · show QR**. Scan the QR with the phone camera, open the same
 Media Notes page, tap **Connect**, and accept the incoming device on the
 Chromebook. The controller shows a recent playback position. Use Like,
