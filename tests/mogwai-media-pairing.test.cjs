@@ -100,3 +100,18 @@ test("approved incoming handshake can complete after asynchronous open; hello ac
  assert.equal(C.decode('{"v":1,"type":"hello-ack","extra":1}'),null);
  channel.stop();
 });
+
+test("Recorder controller waits through host approval and transport setup without shortening the ordinary Media Notes timeout",()=>{
+ let peer,opened=0,timers=new Map(),n=0;
+ const channel=P.create({crypto:makeCrypto(187),peerFactory:id=>peer=new Peer(id),channelWaitMs:45000,offerWaitMs:60000,outgoingWaitMs:120000,
+  setTimer:(fn,ms)=>{const k=++n;timers.set(k,{fn,ms});return k;},clearTimer:k=>timers.delete(k),onOpen:()=>opened++});
+ channel.start(A);peer.emit("open",B);
+ assert.equal([...timers.values()][0].ms,120000);
+ peer.outgoing.open=true;peer.outgoing.emit("open");
+ assert.equal(opened,1);assert.equal(timers.size,0);channel.stop();
+ let incomingReply;
+ const inbound=P.create({crypto:makeCrypto(170),peerFactory:id=>peer=new Peer(id),channelWaitMs:45000,offerWaitMs:60000,outgoingWaitMs:120000,
+  setTimer:(fn,ms)=>{const k=++n;timers.set(k,{fn,ms});return k;},clearTimer:k=>timers.delete(k),onRequest:(_,cb)=>incomingReply=cb});
+ inbound.start();peer.emit("open",A);peer.emit("connection",new Conn(B));assert.equal([...timers.values()][0].ms,60000);
+ incomingReply(true);assert.equal([...timers.values()][0].ms,45000);inbound.stop();
+});

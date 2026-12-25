@@ -39,6 +39,7 @@ canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:cont
 <div id="remote-join-form" hidden><label>Recorder invitation <input id="remote-target" type="text" autocomplete="off" placeholder="Paste invitation link"></label><button id="remote-connect">Connect</button></div>
 <div id="remote-request" hidden><p>Incoming connection. Accept only your own device.</p><button id="remote-accept">Accept</button><button id="remote-reject">Reject</button></div>
 <output id="remote-proof" role="status">Not paired</output><output id="remote-peer-state" role="status"></output>
+<details><summary>Connection diagnostics</summary><p class="note">Local connection stages only, no keys, addresses, recordings or message contents. Download if pairing fails.</p><pre id="remote-trace" style="white-space:pre-wrap;max-height:12rem;overflow:auto"></pre><button id="remote-trace-download">Download connection debug JSON</button></details>
 <div class="controls"><button data-record-control="start" disabled>● START</button><button data-record-control="pause" disabled>PAUSE</button><button data-record-control="resume" disabled>RESUME</button><button data-record-control="stop" disabled>■ STOP</button><button data-record-control="dock" disabled>Dock preview</button><button data-record-control="expand" disabled>Expand preview</button></div>
 </section>
 <h2>Screen recording</h2>
@@ -165,9 +166,9 @@ window.addEventListener("beforeunload",()=>{if(cameraRecorder&&cameraRecorder.st
 })();
 </script>
 <script defer src="../tools/media-notes/qrcode.min.js"></script>
-<script defer src="../tools/media-notes/peer-link.js?rev=3"></script>
+<script defer src="../tools/media-notes/peer-link.js?rev=4"></script>
 <script defer src="../tools/media-notes/msie.js?rev=dialogue-v1"></script>
 <script defer src="../tools/media-notes/dialogue-core.js?rev=2"></script>
 <script defer src="camera-session.js?rev=1"></script>
-<script defer src="recorder-peer.js?rev=1"></script>
+<script defer src="recorder-peer.js?rev=2"></script>
 </body></html>

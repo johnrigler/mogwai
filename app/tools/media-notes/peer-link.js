@@ -19,6 +19,9 @@
   function create(options){
     let peer=null, connection=null, approved=false, connected=false, generation=0, timer=null;
     const setTimer=options.setTimer||setTimeout,clearTimer=options.clearTimer||clearTimeout;
+    // The caller may need time to switch devices and approve the invitation.
+    const channelWait=options.channelWaitMs||25000,offerWait=options.offerWaitMs||60000;
+    const outgoingWait=options.outgoingWaitMs||channelWait;
     function cancelTimer(){if(timer!==null){clearTimer(timer);timer=null;}}
     function deadline(ms,fn){cancelTimer();timer=setTimer(()=>{timer=null;fn();},ms);}
     const notify=(type,...args)=>options[type]?.(...args);
@@ -77,11 +80,11 @@
         if(c.open)trace("channel-open");
         function awaitChannel(){
           notify("onStatus",inbound?"Accepted. Establishing direct data channel…":"Connecting data channel…");
-          deadline(25000,()=>{trace("channel-timeout");fail("Data channel did not open. Try both devices on the same Wi-Fi and pair again.");});
+          deadline(inbound?channelWait:outgoingWait,()=>{trace("channel-timeout");fail("Data channel did not open. Try both devices on the same Wi-Fi and pair again.");});
           ready();
         }
         if(inbound){
-          deadline(60000,()=>{trace("offer-timeout");fail("Invitation expired before acceptance. Pair again.");});
+          deadline(offerWait,()=>{trace("offer-timeout");fail("Invitation expired before acceptance. Pair again.");});
           notify("onRequest",c.peer,yes=>{
             if(!live()||approved)return;
             if(!yes){trace("offer-declined");closed("Pairing rejected.");c.close();return;}
