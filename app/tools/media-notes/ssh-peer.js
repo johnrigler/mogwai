@@ -1,0 +1,90 @@
+(function(root){
+  "use strict";
+  const schema="mogwai-ssh-peer-v1";
+  const max=65536;
+  const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join(",")===keys.slice().sort().join(",");
+  function parseAnswer(raw){
+    if(typeof raw!=="string"||!raw.length||new TextEncoder().encode(raw).length>max)throw Error("Invalid answer size.");
+    const value=JSON.parse(raw);
+    if(!exact(value,["schema","type","sdp"])||value.schema!==schema||value.type!=="answer"||typeof value.sdp!=="string"||
+       !/^m=application \d{1,5} UDP\/DTLS\/SCTP webrtc-datachannel$/.test(value.sdp.split(/\r?\n/).filter(l=>l.startsWith("m=")).join("\n")))
+      throw Error("Invalid data-channel answer.");
+    return value;
+  }
+  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{}}={}){
+    const pc=peerFactory(),channel=pc.createDataChannel(schema);
+    let phase="new",timer=null,session=null,queue=Promise.resolve();
+    const stop=(reason="Session closed.")=>{if(phase==="closed")return;phase="closed";clearTimeout(timer);channel.close();pc.close();onStatus(reason);};
+    function abort(message){stop();throw Error(message);}
+    function enqueue(fn){queue=queue.then(fn).catch(()=>stop("Peer proof or transport failed."));}
+    channel.onopen=()=>enqueue(async()=>{
+      if(phase!=="answer")return stop();
+      if(identity){
+        if(!msie||!identity.keyPair||!/^msie:v0:[a-f0-9]{64}$/.test(identity.trustedFingerprint))return stop();
+        session=await msie.createSession({keyPair:identity.keyPair,role:"offerer",
+          localFingerprint:msie.sdpFingerprint(pc.localDescription.sdp),
+          remoteFingerprint:msie.sdpFingerprint(pc.remoteDescription.sdp),
+          trustedFingerprint:identity.trustedFingerprint});
+        if(phase==="closed")return;
+        phase="msie";onStatus("Checking pinned peer identity.");
+        channel.send(JSON.stringify(session.identity()));
+      }else{
+        phase="test";onStatus("Transport connected; identity not verified.");
+        channel.send(JSON.stringify({schema,type:"transport-test"}));
+      }
+    });
+    channel.onmessage=event=>enqueue(async()=>{
+      if(phase==="closed")return;
+      const value=typeof event.data==="string"&&event.data.length<=4096?JSON.parse(event.data):null;
+      if(phase==="msie"){
+        let reply;
+        if(value?.type==="IDENTITY")reply=await session.receiveIdentity(value);
+        else if(value?.type==="CHALLENGE")reply=await session.receiveChallenge(value);
+        else if(value?.type==="PROOF"){
+          if(!await session.receiveProof(value))return stop("Peer identity does not match the trusted fingerprint.");
+          if(phase==="closed")return;
+          phase="hostname";
+          onStatus("Peer proof and pin verified; requesting hostname.");
+          reply={schema,type:"hostname"};
+        }else return stop();
+        if(phase!=="closed")channel.send(JSON.stringify(reply));
+      }else if(phase==="hostname"){
+        if(!session.authorized||!exact(value,["schema","type","hostname"])||value.schema!==schema||
+           value.type!=="hostname-result"||typeof value.hostname!=="string"||!value.hostname.length||value.hostname.length>255)return stop();
+        clearTimeout(timer);phase="ok";onStatus("Verified pinned peer returned hostname.");onHostname(value.hostname);
+      }else{
+        if(phase!=="test"||!exact(value,["schema","type"])||value.schema!==schema||value.type!=="transport-ok")return stop();
+        clearTimeout(timer);phase="ok";onStatus("Transport test passed (not an authenticated identity).");
+      }
+    });
+    channel.onerror=()=>stop("Data channel failed.");
+    channel.onclose=()=>stop("Peer disconnected.");
+    async function offer(){
+      if(phase!=="new")throw Error("Start a new transport session.");
+      phase="gather";
+      try{
+        await pc.setLocalDescription(await pc.createOffer());
+        if(pc.iceGatheringState!=="complete"){
+          await new Promise((resolve,reject)=>{
+            const change=()=>{if(pc.iceGatheringState==="complete"){cleanup();resolve();}};
+            const timeout=setTimeout(()=>{cleanup();reject(Error("ICE gathering timed out."));},15000);
+            function cleanup(){clearTimeout(timeout);pc.removeEventListener("icegatheringstatechange",change);}
+            pc.addEventListener("icegatheringstatechange",change);change();
+          });
+        }
+        if(phase!=="gather")throw Error("Transport closed.");
+        const raw=JSON.stringify({schema,type:"offer",sdp:pc.localDescription.sdp});
+        if(new TextEncoder().encode(raw).length>max)throw Error("Offer too large.");
+        phase="offer";timer=setTimeout(()=>stop("Session expired; create a new offer."),60000);return raw;
+      }catch(e){stop();throw e;}
+    }
+    async function answer(raw){
+      if(phase!=="offer")throw Error("No outstanding offer.");
+      try{const value=parseAnswer(raw);phase="answer";await pc.setRemoteDescription({type:value.type,sdp:value.sdp});}
+      catch(e){abort(e.message);}
+    }
+    return {offer,answer,stop,get phase(){return phase;}};
+  }
+  const api={schema,parseAnswer,create};
+  if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiSSHPeer=api;
+})(typeof window!=="undefined"?window:globalThis);

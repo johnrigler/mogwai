@@ -1,0 +1,76 @@
+# WebRTC transport smoke test (issue #13, first slice)
+
+This is an optional, separately enrolled prototype, **not a deployment**. It
+does not change the existing native hostname, mail, browser Remote Services,
+PeerJS signaling or QR pairing capability. The format is raw standard WebRTC
+SDP over an already authenticated SSH channel, not PeerJS wire framing.
+
+The forced-command entry `webrtc-peer.py` refuses root and any SSH command
+other than `mogwai-ssh-peer-v1` (synthetic transport test) or the separate
+`mogwai-webrtc-msie-v0` (mutually authenticated hostname test). It accepts one bounded JSON offer line, returns
+one bounded answer line, and closes on stdin EOF, a second byte, channel close,
+failure, or timeout. It supports a single ordered data channel and no media.
+In transport test mode, the only reply is a fixed synthetic result.
+MSIE mode permits the hostname only after the two Ed25519 proofs are bound
+to the actual negotiated SDP DTLS fingerprints and the peer matches an
+explicit local identity pin. No additional privileged operation exists.
+
+The owner must review the helper and dependencies before enrolling/installing.
+Use a dedicated non-root, separately scoped SSH key and restrict its
+authorized_keys entry to the exact reviewed helper and interpreter. Keep
+existing native mail/share authorization unmodified. No daemon, public
+signaling route, private key transmission, arbitrary SSH forwarding,
+automatic code execution, or new service credentials are needed. An operator
+would use a pinned known_hosts file and a pre-existing SSH key identity for
+the eventual enrollment; no host trust-on-first-use bypass.
+
+Offer/answer JSON:
+```
+{"schema":"mogwai-ssh-peer-v1","type":"offer","sdp":"..."}
+{"schema":"mogwai-ssh-peer-v1","type":"answer","sdp":"..."}
+```
+
+On the channel labeled `mogwai-ssh-peer-v1`, send once:
+```
+{"schema":"mogwai-ssh-peer-v1","type":"transport-test"}
+```
+Expected response is `{"schema":"mogwai-ssh-peer-v1","type":"transport-ok"}`.
+Anything else closes the channel, including a hostname command. Keep the SSH
+session's stdin open until the WebRTC test completes; EOF cancels the peer.
+
+The vanilla JS adapter `app/tools/media-notes/ssh-peer.js` generates the offer
+and accepts the answer from a separately trusted native SSH transport. It
+is not a browser SSH implementation. The experimental panel under Mogwai Connections lets the owner exchange the SDP offer and answer manually after independent pin enrollment; actual native SSH enrollment and automatic signaling remain future work. Existing QR pairing is untouched.
+
+For local development, in an isolated environment with aiortc installed:
+```sh
+python -m unittest discover -s tests -p test_webrtc_peer.py -v
+node --test tests/mogwai-ssh-peer.test.cjs
+```
+The Python integration test uses two actual aiortc peers and the forced
+command subprocess with loopback-only ICE address discovery. It checks
+the transport reply, then verifies a hostname operation terminates the
+session. This exercises real DTLS/SCTP, not real SSH authentication or
+rigler.org routing. No STUN/TURN configured; actual cross-network ICE and
+firewall compatibility remain to be tested.
+
+## MSIE hostname mode
+
+The separately enrolled forced command is `mogwai-webrtc-msie-v0`. Use the
+same bounded SDP signaling and data-channel label as transport mode.
+The service requires the reviewed `tools/msie.py` module available from its
+fixed installed Python module path (for example, next to a reviewed helper
+in the owner-only installation directory). It requires owner-enrolled
+`~/.config/mogwai-webrtc-peer/` (mode 0700), an existing Ed25519
+`identity.key` (raw 32-byte private operational key, mode 0600), and
+`trusted-peer` (mode 0600, one line containing the independently verified
+`msie:v0:<64-lowercase-hex>` peer fingerprint). Neither the SSH offer nor the
+WebRTC peer can select or replace the local trust configuration. The browser
+adapter requires its own operational key and independently verified peer pin.
+
+Each side sends IDENTITY, responds with CHALLENGE, verifies PROOF; the browser
+adapter then requests the fixed hostname, but the service independently checks
+its own verified/pinned client. The Python integration tests exercise these
+actual data-channel handshakes including wrong pin and early command rejection.
+No permanent identity setup, trust enrollment, SSH login, production network
+route, or real deployment was performed by these tests.

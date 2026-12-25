@@ -30,7 +30,9 @@ jobs:
           node --check app/sw.js
           node --check app/qr-scan.js
           node --check app/tools/media-notes/media-notes.js
+          node --check app/tools/media-notes/peer-identity-ui.js
+          node --check app/ledger-config-records.js
       - name: Test shares, URL handoff, and offline receiver
-        run: node --test tests/mogwai-email.test.cjs tests/mogwai-remote-services.test.cjs tests/mogwai-share.test.cjs tests/mogwai-user-data.test.cjs tests/mogwai-tool-registry.test.cjs tests/mogwai-home-launcher.test.cjs tests/mogwai-media-notes.test.cjs tests/mogwai-image-factory.test.cjs tests/mogwai-qr-webrtc-debug.test.cjs tests/mogwai-recorder.test.cjs
+        run: node --test tests/mogwai-email.test.cjs tests/mogwai-remote-services.test.cjs tests/mogwai-share.test.cjs tests/mogwai-user-data.test.cjs tests/mogwai-tool-registry.test.cjs tests/mogwai-home-launcher.test.cjs tests/mogwai-media-notes.test.cjs tests/mogwai-image-factory.test.cjs tests/mogwai-qr-webrtc-debug.test.cjs tests/mogwai-recorder.test.cjs tests/mogwai-media-pairing.test.cjs tests/mogwai-ledger-config-records.test.cjs tests/mogwai-peer-identity-ui.test.cjs
       - name: Test local Termux controller (mock SSH)
         run: python3 -m unittest discover -s tests -p test_termux_controller.py

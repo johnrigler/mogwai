@@ -1,0 +1,160 @@
+import asyncio
+import importlib.util
+import json
+import os
+import sys
+import unittest
+from unittest.mock import patch
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+SOURCE = Path(__file__).resolve().parents[1] / "native-ssh/server/webrtc-peer.py"
+spec = importlib.util.spec_from_file_location("webrtc_peer", SOURCE)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
+class WireTests(unittest.TestCase):
+    def test_scope(self):
+        good = {"schema": module.SCHEMA, "type": "transport-test"}
+        self.assertEqual(json.loads(module.response(json.dumps(good)))["type"], "transport-ok")
+        for bad in ({"schema": module.SCHEMA, "type": "hostname"}, {}, {"command": "id"},
+                    {**good, "extra": 1}, "bad", b"test"):
+            self.assertIsNone(module.response(bad if isinstance(bad, bytes) else json.dumps(bad)))
+
+    def test_offer_scope(self):
+        good = {"schema": module.SCHEMA, "type": "offer",
+                "sdp": "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"}
+        self.assertEqual(module.parse_offer(json.dumps(good).encode()), good["sdp"])
+        for bad in ({**good, "sdp": good["sdp"] + "m=video 9 RTP/AVP 0\r\n"},
+                    {**good, "type": "answer"}, {**good, "extra": 1}):
+            with self.assertRaises(ValueError):
+                module.parse_offer(json.dumps(bad).encode())
+        with self.assertRaises(ValueError):
+            module.parse_offer(b"x" * (module.MAX_SIGNAL + 1))
+
+
+@unittest.skipUnless(importlib.util.find_spec("aiortc"), "Install aiortc to test real transport")
+class LiveTransport(unittest.IsolatedAsyncioTestCase):
+    async def test_real_stdio_peer(self):
+        from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+
+        if os.getuid() == 0:
+            self.skipTest("forced command intentionally refuses root")
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-c",
+            "import aioice.ice,runpy,sys; aioice.ice.get_host_addresses=lambda *a,**k:['127.0.0.1']; "
+            "sys.argv=[sys.argv[1]]; runpy.run_path(sys.argv[0],run_name='__main__')",
+            str(SOURCE), env={**os.environ, "SSH_ORIGINAL_COMMAND": module.COMMAND},
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE)
+        peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        channel = peer.createDataChannel(module.LABEL)
+        received = asyncio.get_running_loop().create_future()
+
+        @channel.on("open")
+        def opened():
+            channel.send(json.dumps({"schema": module.SCHEMA, "type": "transport-test"}))
+
+        @channel.on("message")
+        def message(raw):
+            if not received.done():
+                received.set_result(json.loads(raw))
+
+        try:
+            # Explicit loopback-only ICE; no interface enumeration or external traffic.
+            with patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):
+                await peer.setLocalDescription(await peer.createOffer())
+            proc.stdin.write(json.dumps({"schema": module.SCHEMA, "type": "offer",
+                                         "sdp": peer.localDescription.sdp}).encode() + b"\n")
+            await proc.stdin.drain()
+            raw = await asyncio.wait_for(proc.stdout.readline(), 15)
+            self.assertTrue(raw, "no answer")
+            answer = json.loads(raw)
+            await peer.setRemoteDescription(RTCSessionDescription(answer["sdp"], answer["type"]))
+            self.assertEqual(await asyncio.wait_for(received, 15),
+                             {"schema": module.SCHEMA, "type": "transport-ok"})
+            channel.send(json.dumps({"schema": module.SCHEMA, "type": "hostname"}))
+            self.assertEqual(await asyncio.wait_for(proc.wait(), 5), 0)
+        finally:
+            await peer.close()
+            if proc.returncode is None:
+                proc.terminate()
+                await proc.wait()
+
+
+@unittest.skipUnless(importlib.util.find_spec("aiortc") and importlib.util.find_spec("msie"),
+                     "Install aiortc and use the MSIE module for identity tests")
+class MutualTransport(unittest.IsolatedAsyncioTestCase):
+    async def run_peer(self, mode):
+        import msie
+        from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        server, client = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+        fp = lambda key: msie.fingerprint(key.public_key().public_bytes_raw().hex())
+        server_pin = fp(client) if mode != "wrong-pin" else "msie:v0:" + "0" * 64
+        reader = asyncio.StreamReader()
+        got_answer = asyncio.get_running_loop().create_future()
+        with patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):
+            task = asyncio.create_task(module.serve(reader, got_answer.set_result, (server, server_pin)))
+            peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+            channel = peer.createDataChannel(module.LABEL)
+            result = asyncio.get_running_loop().create_future()
+            session = None
+            @channel.on("open")
+            def opened():
+                nonlocal session
+                if mode == "early":
+                    channel.send(json.dumps({"schema": module.SCHEMA, "type": "hostname"}))
+                else:
+                    session = msie.Session(client, "offerer", msie.sdp_fingerprint(peer.localDescription.sdp),
+                                           msie.sdp_fingerprint(peer.remoteDescription.sdp), fp(server))
+                    channel.send(json.dumps(session.identity()))
+            @channel.on("message")
+            def message(raw):
+                if mode == "early":
+                    if json.loads(raw).get("type") == "hostname-result" and not result.done():
+                        result.set_result(raw)
+                    return
+                data = json.loads(raw)
+                if data["type"] == "IDENTITY":
+                    channel.send(json.dumps(session.receive_identity(data)))
+                elif data["type"] == "CHALLENGE":
+                    channel.send(json.dumps(session.receive_challenge(data)))
+                elif data["type"] == "PROOF":
+                    if session.receive_proof(data):
+                        channel.send(json.dumps({"schema": module.SCHEMA, "type": "hostname"}))
+                elif data["type"] == "hostname-result" and not result.done():
+                    result.set_result(data)
+            @channel.on("close")
+            def closed():
+                if not result.done():
+                    result.set_result(None)
+
+            try:
+                await peer.setLocalDescription(await peer.createOffer())
+                reader.feed_data(json.dumps({"schema": module.SCHEMA, "type": "offer",
+                                            "sdp": peer.localDescription.sdp}).encode() + b"\n")
+                answer = json.loads(await asyncio.wait_for(got_answer, 5))
+                await peer.setRemoteDescription(RTCSessionDescription(answer["sdp"], "answer"))
+                return await asyncio.wait_for(result, 10)
+            finally:
+                reader.feed_eof()
+                await peer.close()
+                await asyncio.wait_for(task, 5)
+
+    async def test_real_mutual_hostname(self):
+        import socket
+        self.assertEqual(await self.run_peer("valid"),
+                         {"schema": module.SCHEMA, "type": "hostname-result", "hostname": socket.gethostname()[:255]})
+
+    async def test_real_reject_unpinned(self):
+        self.assertIsNone(await self.run_peer("wrong-pin"))
+
+    async def test_real_reject_before_proof(self):
+        self.assertIsNone(await self.run_peer("early"))
+
+
+if __name__ == "__main__":
+    unittest.main()

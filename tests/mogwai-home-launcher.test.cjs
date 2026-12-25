@@ -67,10 +67,10 @@ test("one home launcher retains built-ins and routes local-only services through
   const home = read("app/index.html"), remote = read("app/tools/remote-services/index.html"), media = read("app/tools/media-notes/index.html");
   assert.equal((home.match(/class="tool-grid"/g)||[]).length, 1);
   assert.doesNotMatch(home, /content-guard\.html|Content Guard|Mogwai tools|127\.0\.0\.1:(1132|39692|39693)|Peer-to-Peer-Cue-System/);
-  assert.match(home, /href="\.\/tools\/remote-services\/"><strong>Remote Services/);
+  assert.match(home, /href="\.\/tools\/remote-services\/">Remote Services/);
   assert.match(home, /href="\.\/tools\/email\/"><strong>Email/);
   assert.match(home, /href="\.\/tools\/media-notes\/#media-pairing">Connect devices/);
-  assert.match(home, /href="\.\/tools\/media-notes\/">Watch &amp; react/);
+  assert.match(home, /href="\.\/tools\/media-notes\/"><strong>Media Notes/);
   const local = remote.match(/<section id="local-panel" class="panel" hidden>[\s\S]+?<\/section>/)[0];
   for (const route of ["1132/", "1132/ssh", "1132/rigler-inbox", "1132/mail", "39692/", "39693/"]) {
     assert.ok(local.includes("http://127.0.0.1:"+route));

@@ -46,7 +46,7 @@ test('remembered token reused only for exact rigler base',()=>{
 });
 test('main menu, distinct mode, explicit Pages staging and offline shell',()=>{
   const read=p=>fs.readFileSync(p,'utf8');
-  assert.match(read('app/index.html'),/href="\.\/tools\/remote-services\/"><strong>Remote Services/);
+  assert.match(read('app/index.html'),/href="\.\/tools\/remote-services\/">Remote Services/);
   const html=read('app/tools/remote-services/index.html');
   assert.match(html,/option value="remote"/);assert.match(html,/option value="local"/);
   assert.match(html,/id="local-panel" class="panel" hidden/);
