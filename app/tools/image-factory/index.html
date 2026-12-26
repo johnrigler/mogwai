@@ -52,11 +52,26 @@ input[type=number]{width:100%;background:#101217;border:1px solid var(--edge);bo
 @media(max-width:460px){.toolbar{gap:5px}.toolbar-title{padding:5px 7px}.toolbar-title small{display:none}.toolbar-title h1{font-size:14px}.home{padding:8px}.toolbar .windows{padding:8px}.panel{width:min(310px,calc(100% - 16px))}}
 @media(max-width:320px){.toolbar-title h1{font-size:12px}.home,.toolbar .windows{font-size:13px;padding:8px 6px}}
 @media(max-height:480px){.toolbar-title small{display:none}.panel-body{padding:10px}}
-</style></head><body>
+/* Keep the window controls in place above the full-screen canvas. */
+.toolbar:not([data-mobile]) .header-actions{display:contents}
+.toolbar.mogwai-menu[data-mobile]{position:absolute;top:max(env(safe-area-inset-top),8px);z-index:10000;display:flex;padding:0 4px;border-radius:9px}
+.toolbar.mogwai-menu[data-mobile] .menu-toggle{flex:1;min-width:0;font-size:18px}
+.toolbar.mogwai-menu[data-mobile] .menu-toggle span:last-child{padding:8px}
+@media(max-width:400px){
+  .toolbar.mogwai-menu[data-mobile] .menu-toggle small{display:block}
+  .toolbar.mogwai-menu[data-mobile] .menu-toggle span:last-child{font-size:16px;gap:7px}
+}
+.toolbar.mogwai-menu[data-mobile] #windows{display:block;min-height:46px;margin:0}
+</style>
+<link rel="stylesheet" href="../../menu.css">
+<link rel="stylesheet" href="../../qr-scan.css">
+<script defer src="../../menu.js"></script>
+<script defer src="../../qr-scan.js"></script>
+</head><body>
 <main id="factory">
   <section id="stage" class="stage" aria-label="Full-screen artwork preview"><canvas id="preview" aria-label="Generated rectangular line artwork"></canvas></section>
-  <header id="toolbar" class="toolbar">
-    <a class="home" href="../../" aria-label="Back to Mogwai">← Mogwai</a>
+  <header id="toolbar" class="toolbar mogwai-menu">
+    <div class="header-actions"><a class="home" href="../../" aria-label="Back to Mogwai">← Mogwai</a></div>
     <div class="toolbar-title"><h1>Image Factory</h1><small>Dark Star Z · procedural line art</small></div>
     <button id="windows" class="windows" aria-controls="windowMenu" aria-expanded="false">Windows</button>
   </header>

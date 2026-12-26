@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mogwai Recorder</title>
 <link rel="stylesheet" href="../qr-scan.css?rev=3">
+<link rel="stylesheet" href="../menu.css">
 <style>
 :root{color-scheme:dark;font-family:ui-monospace,Consolas,monospace}
 *{box-sizing:border-box}body{margin:0;background:#0e1319;color:#e6edf3}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;border-bottom:1px solid #33404d}
@@ -29,7 +30,7 @@ canvas{display:block;width:100%;max-height:72vh;background:black;object-fit:cont
 </style>
 </head>
 <body>
-<header><strong>Mogwai · Recorder</strong><a href="../">Back to Mogwai</a></header>
+<header class="mogwai-menu"><strong>Mogwai · Recorder</strong><div class="header-actions"><a href="../">Back to Mogwai</a></div></header>
 <main>
 <p class="note">Record a browser tab, window, or screen while demonstrating Chisel or another site. Keep this Mogwai tab open while recording. The browser will ask which surface to share. Video dimensions follow the shared screen. Files use local date and time in their names, for example mogwai_2026-11-15_18-22-01.webm. Recording stays local until you save the WebM.</p>
 <section id="camera-remote" style="border:1px solid #526377;border-radius:10px;padding:14px;display:grid;gap:10px">
@@ -170,6 +171,7 @@ $("start").addEventListener("click",start);$("stop").addEventListener("click",st
 window.addEventListener("beforeunload",()=>{if(cameraRecorder&&cameraRecorder.state!=="inactive")cameraRecorder.stop();if(recorder&&recorder.state!=="inactive")recorder.stop();reset();if(downloadUrl)URL.revokeObjectURL(downloadUrl);if(cameraDownloadUrl)URL.revokeObjectURL(cameraDownloadUrl)});
 })();
 </script>
+<script defer src="../menu.js"></script>
 <script defer src="../qr-scan.js?rev=6"></script>
 <script defer src="../tools/media-notes/qrcode.min.js"></script>
 <script defer src="../tools/media-notes/peer-link.js?rev=4"></script>

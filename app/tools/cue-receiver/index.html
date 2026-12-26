@@ -11,10 +11,13 @@
 <script defer src="../media-notes/ssh-signaling.js"></script>
 <script defer src="../media-notes/peer-link.js?rev=cue-ssh-v1"></script>
 <script defer src="receiver.js"></script>
+<link rel="stylesheet" href="../../qr-scan.css">
+<script defer src="../../menu.js"></script>
+<script defer src="../../qr-scan.js"></script>
 </head>
 <body>
+<header class="mogwai-menu"><div class="brand">Mogwai</div><div class="header-actions"><a href="../../">← Home</a></div></header>
 <main>
-<p><a href="../../">← Mogwai</a></p>
 <h1>Cue receiver</h1>
 <p>One text-only test. Mogwai opens a new receiver, then asks rigler.org to start the Python sender through its restricted SSH connection.</p>
 <button id="cue-start" type="button">Start receiver + SSH sender</button>

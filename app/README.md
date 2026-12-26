@@ -334,7 +334,14 @@ the button reports that limitation; receiving shares from another app may still
 work. YouTube's social-network panel has its own list and need not open the
 system chooser.
 
-**Update app** is always visible in the header. It checks the service-worker
+On phones the version and Menu stay at the top. Tap the bar or swipe down
+on it to open the controls. Swipe up, tap outside or press Escape to close.
+Home initially shows the controls and collapses them as you scroll. Tool
+pages link to the Home updater in a separate tab so opening it does not
+reload the tool. The dedicated Recorder and direct-peer scanners remain
+separate from the general Scan code button.
+
+**Update app** on Home checks the service-worker
 registration, requests a fresh page with a unique update URL, and restores the
 current receipt and prepared text through a temporary fragment. An update does
 not automatically hand a restored YouTube link to Chisel. The version label is
@@ -344,7 +351,7 @@ local draft open. It does not transfer receipts, drafts, or settings between
 origins. Older localhost installs that cannot receive this update can open the
 hosted page directly and install it separately.
 
-**Install Mogwai** also stays visible. When Chrome supplies an installation
+**Install Mogwai** is in the same menu. When Chrome supplies an installation
 prompt, the button opens it; otherwise it opens installation instructions.
 Chrome may stop offering a prompt once the app is installed. Installation and
 updating are separate actions.

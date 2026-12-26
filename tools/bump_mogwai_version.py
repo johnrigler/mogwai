@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
-files = [root / "app" / path for path in ("index.html", "app.js", "sw.js")]
+files = [root / "app" / path for path in ("index.html", "app.js", "menu.js", "sw.js")]
 sources = {path: path.read_text(encoding="utf-8") for path in files}
 match = re.search(r"Share receiver · (\d+)\.(\d+)\.(\d+)", sources[files[0]])
 if not match:
