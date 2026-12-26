@@ -47,20 +47,20 @@
       generation++;const old=active;active=null;hiddenAt=null;lastShownAt=null;route="unknown";old?.stop(message,notifyServer);
       if($("invite-panel"))$("invite-panel").hidden=true;
       $("status").textContent=message;state("NOT LIVE","stopped");
-      $("join").disabled=false;$("stop").disabled=true;
+      $("join").disabled=false;$("join").textContent="Join other device";$("stop").disabled=true;
     }
     $("join").onclick=()=>{
       finish("Joining device rendezvous…",false);
       const ticket=generation,wanted=expectedInvitation;expectedInvitation="";
       $("result").textContent="—";$("peer").textContent="";$("meta").textContent="Waiting for the other device.";
-      $("join").disabled=true;$("stop").disabled=false;state("CONNECTING","connecting");
+      $("join").disabled=false;$("join").textContent="Restart Join";$("stop").disabled=false;state("CONNECTING","connecting");
       active=(rendezvous.createPeerJS||rendezvous.create)({msie,signaling,fetcher,expectedRemoteId:wanted,
         onInvitation:id=>{if(ticket===generation)showInvitation(id);},
         onDiagnostic:detail=>{if(window.dispatchEvent&&typeof root.CustomEvent==="function")window.dispatchEvent(new root.CustomEvent("mogwai-direct-diagnostic",{detail}));},
         onStatus:(message,phase)=>{
           if(ticket!==generation)return;
           $("status").textContent=message;
-          if(phase==="closed"){if($("invite-panel"))$("invite-panel").hidden=true;active=null;generation++;$("join").disabled=false;$("stop").disabled=true;state("NOT LIVE","stopped");}
+          if(phase==="closed"){if($("invite-panel"))$("invite-panel").hidden=true;active=null;generation++;$("join").disabled=false;$("join").textContent="Join other device";$("stop").disabled=true;state("NOT LIVE","stopped");}
         },
         onPeer:pin=>{if(ticket===generation)$("peer").textContent="Enrolled peer · "+pin;},
         onTransport:value=>{if(ticket===generation){route=value;if(lastShownAt!==null&&visible())renderRoute();}},

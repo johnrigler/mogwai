@@ -29,9 +29,9 @@ function fakePeers(){
   }
   return factory;
 }
-async function broker(){
-  const host=await MSIE.keyGenerate(),hostPub=await pub(host),pin=await MSIE.fingerprint(hostPub),joins=new Map(),signals=new Map(),pair="e".repeat(64);
-  let online=true,requests=0;
+async function broker({rotatePeerId=false}={}){
+  const host=await MSIE.keyGenerate(),hostPub=await pub(host),pin=await MSIE.fingerprint(hostPub),joins=new Map(),signals=new Map();
+  let online=true,requests=0,pair="e".repeat(64),rotated=false;
   const fetcher=async(_url,opt)=>{
     if(!online)throw Error("Broker gone");
     requests++;
@@ -40,18 +40,23 @@ async function broker(){
     if(p.op==="join")joins.set(client,p.join);
     else assert.equal(joins.get(client),p.join);
     const result={requestId:msg.id,join:p.join};
-    if(p.op==="leave"){joins.clear();result.state="left";}
+    if(p.op==="leave"){joins.delete(client);signals.clear();result.state="left";}
     else if(joins.size===1)result.state="waiting";
     else{
       const peer=[...joins.keys()].find(x=>x!==client);
-      if(["offer","answer","peerjs-id"].includes(p.op)){assert.equal(p.peer,peer);assert.equal(p.pair,pair);signals.set(client,msg);}
+      if(["offer","answer","peerjs-id"].includes(p.op)){
+        assert.equal(p.peer,peer);
+        if(p.pair!==pair)return {ok:false,status:403};
+        if(p.op==="peerjs-id"&&rotatePeerId&&!rotated){rotated=true;pair="f".repeat(64);signals.clear();}
+        else signals.set(client,msg);
+      }
       Object.assign(result,{state:"paired",pair,peerPublicKey:peer,role:client<peer?"offerer":"answerer",signal:signals.get(peer)||null});
     }
     const signed=await MSIE.attest(host,client,RV.REPLY,JSON.stringify(result));
     return {ok:true,text:async()=>JSON.stringify(signed)};
   };
   return {fetcher,signaling:{RIGLER_URL:"https://test.invalid",RIGLER_PIN:pin,serverIdentity:async()=>hostPub},hostPub,
-    stopBroker(){online=false;},count(){return requests;}};
+    stopBroker(){online=false;},count(){return requests;},rotated(){return rotated;}};
 }
 test("actual signed introduction and both roles produce independent peer heartbeats",async()=>{
   const b=await broker(),keys=await Promise.all([MSIE.keyGenerate(),MSIE.keyGenerate()]),factory=fakePeers();
@@ -129,9 +134,9 @@ test("exact PeerJS 1.5.0 default ICE servers and public TURN fallback",()=>{
  assert.equal(RV.peerJsIceConfig().iceServers.length,2);
 });
 
-test("native PeerJS example transport introduced by signed rigler IDs and mutually verified",async()=>{
+test("native PeerJS signed IDs recover when the other device restarts the pair",async()=>{
  const {EventEmitter}=require("node:events");
- const b=await broker(),keys=await Promise.all([MSIE.keyGenerate(),MSIE.keyGenerate()]),receipts=[[],[]],peers=[],registered=new Map(),opts=[];
+ const b=await broker({rotatePeerId:true}),keys=await Promise.all([MSIE.keyGenerate(),MSIE.keyGenerate()]),receipts=[[],[]],peers=[],registered=new Map(),opts=[];
  const makePC=(a,b)=>({localDescription:{sdp:SDP(a)},remoteDescription:{sdp:SDP(b)},iceConnectionState:"connected",connectionState:"connected",iceGatheringState:"complete",signalingState:"stable",addEventListener(){},
    async getStats(){return new Map([["t",{type:"transport",selectedCandidatePairId:"p"}],["p",{type:"candidate-pair",state:"succeeded",localCandidateId:"l",remoteCandidateId:"r"}],["l",{candidateType:"host"}],["r",{candidateType:"relay"}]])}});
  class FakePeer extends EventEmitter{
@@ -159,7 +164,7 @@ test("native PeerJS example transport introduced by signed rigler IDs and mutual
    peers.push(c);
   }
   await Promise.all(peers.map(p=>p.start()));await until(()=>receipts.every(x=>x.length>=3));
-  assert.equal(invites.length,2);assert(invites.every(x=>/^[a-f0-9]{32}$/.test(x)));assert.notEqual(invites[0],invites[1]);assert.equal(peers[1].expect(invites[0]),true);assert.equal(peers[1].expect(invites[1]),false);
+  assert.equal(b.rotated(),true);assert.equal(invites.length,2);assert(invites.every(x=>/^[a-f0-9]{32}$/.test(x)));assert.notEqual(invites[0],invites[1]);assert.equal(peers[1].expect(invites[0]),true);assert.equal(peers[1].expect(invites[1]),false);
   assert.equal(opts.length,2);assert(opts.every(x=>JSON.stringify(x.config)===JSON.stringify(RV.peerJsIceConfig())));
   assert(routes.every(x=>x.includes("relay")));
   const n=b.count();b.stopBroker();await until(()=>receipts.every(x=>x.length>=4));assert.equal(b.count(),n);
@@ -175,4 +180,16 @@ test("PeerJS IDs must be signed by the introduced identity and bound to recipien
   const m=await MSIE.attest(c,b.hostPub,RV.REQUEST,JSON.stringify({...fields,...bad}));
   await assert.rejects(RV.verifyPeerIdSignal(MSIE,b.hostPub,pa,pair,pc,m));
  }
+});
+
+test("Join remains available and immediately replaces a waiting local attempt",()=>{
+ const {bind}=require("../app/tools/media-notes/rendezvous-ui.js");
+ const elements=Object.fromEntries(["join","stop","box","badge","result","status","meta","peer"].map(k=>["direct-"+k,{dataset:{},textContent:"",disabled:false}]));
+ const instances=[];let stops=0;
+ const win={addEventListener(){}},doc={visibilityState:"visible",getElementById:id=>elements[id],addEventListener(){}};
+ bind({document:doc,window:win,msie:{},signaling:{},fetcher:()=>{},rendezvous:{createPeerJS:o=>{const s={start(){},stop(){stops++;}};instances.push(s);return s;}}});
+ elements["direct-join"].onclick();assert.equal(elements["direct-join"].disabled,false);
+ assert.equal(elements["direct-join"].textContent,"Restart Join");
+ elements["direct-join"].onclick();assert.equal(instances.length,2);assert.equal(stops,1);
+ assert.equal(elements["direct-join"].disabled,false);
 });

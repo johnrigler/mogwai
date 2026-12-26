@@ -61,9 +61,8 @@
     const msg=await msie.attest(keyPair,serverPublicKey,REQUEST,JSON.stringify({op,at:now(),join,...fields}));
     const response=await fetcher(signaling.RIGLER_URL+"/rendezvous",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(msg),signal,credentials:"omit",cache:"no-store",redirect:"error"});
     if(!response.ok){
-      if(response.status===403)throw Error("Device is not enrolled or opt-in has expired.");
-      if(response.status===429)throw Error("Rendezvous is busy. Stop or wait for the old invitation to expire.");
-      throw Error("Rigler.org rendezvous unavailable.");
+      const error=Error(response.status===403?"Device is not enrolled or this invitation was replaced.":response.status===429?"Rendezvous temporarily rate-limited or conflicting description. Retry Join.":"Rigler.org rendezvous unavailable.");
+      error.status=response.status;throw error;
     }
     const raw=await response.text();
     if(raw.length>32768)throw Error("Oversize rendezvous reply.");
@@ -361,21 +360,21 @@
       }
       connection=c;pc=c.peerConnection;diag("channel","connecting");
       if(pc){
-        const watch=(ev,fn)=>pc.addEventListener?.(ev,()=>{if(!closed)fn();});
+        const watch=(ev,fn)=>pc.addEventListener?.(ev,()=>{if(!closed&&connection===c)fn();});
         const ice=()=>{if(pc.iceConnectionState)diag("ice",pc.iceConnectionState);collectStats();if(pc.iceConnectionState==="failed")stop("PeerJS ICE network failed.");};
         const state=()=>{if(pc.connectionState)diag("connection",pc.connectionState);collectStats();if(pc.connectionState==="failed")stop("PeerJS network connection failed.");};
         const gather=()=>{if(pc.iceGatheringState)diag("ice-gather",pc.iceGatheringState);candidates();};
         const sig=()=>{if(pc.signalingState)diag("signaling",pc.signalingState);candidates();};
         watch("iceconnectionstatechange",ice);watch("connectionstatechange",state);watch("icegatheringstatechange",gather);watch("signalingstatechange",sig);
-        pc.addEventListener?.("icecandidateerror",e=>{if(!closed){const kind=typeof e.url==="string"&&e.url.startsWith("turn")?2:typeof e.url==="string"&&e.url.startsWith("stun")?1:0;
+        pc.addEventListener?.("icecandidateerror",e=>{if(!closed&&connection===c){const kind=typeof e.url==="string"&&e.url.startsWith("turn")?2:typeof e.url==="string"&&e.url.startsWith("stun")?1:0;
           diag("candidate-error","other",[Math.min(65535,Math.max(0,Number.isInteger(e.errorCode)?e.errorCode:0)),kind,0,0,0,0,0,0]);}});
         ice();state();gather();sig();
       }
       c.on("open",ready);
       c.on("data",raw=>{if(closed||connection!==c)return;if(proofStarted)enqueue(()=>receive(raw));
         else if(typeof raw==="string"&&raw.length<=4096&&pending.length<4)pending.push(raw);else stop("Unexpected pre-proof data.");});
-      c.on("error",()=>stop("PeerJS data channel failed."));
-      c.on("close",()=>stop("Other device disconnected."));
+      c.on("error",()=>{if(connection===c)stop("PeerJS data channel failed.");});
+      c.on("close",()=>{if(connection===c)stop("Other device disconnected.");});
       ready();
     }
     async function start(){
@@ -402,21 +401,48 @@
           peer.on("error",()=>{cleanup();reject(Error("PeerJS signaling or connection failed."));if(!closed)stop("PeerJS signaling or connection failed.",true);});
         });
         guard();onInvitation(own);
+        async function poll(){
+          for(let n=0;n<4;n++){
+            try{return await sendReq("poll");}
+            catch(e){if(e?.status!==429||n===3)throw e;await delay();}
+          }
+        }
+        function clearPending(){
+          const old=connection;connection=null;pc=null;remoteId=null;proofStarted=false;session=null;pending.length=0;
+          try{old?.close();}catch{}
+        }
         let p=await sendReq("join");guard();diag("join",p.state==="paired"?"paired":"waiting");
-        status("Waiting for the other enrolled device to join…","waiting");
-        while(p.state==="waiting"){await delay();p=await sendReq("poll");guard();}
-        if(p.state!=="paired")throw Error("Introduction ended.");
-        pair=p.pair;peerPub=p.peerPublicKey;role=p.role;peerPin=await msie.fingerprint(peerPub);guard();diag("pair","paired");onPeer(peerPin);
-        const verifyPair=x=>{if(x.state!=="paired"||x.pair!==pair||x.peerPublicKey!==peerPub||x.role!==role)throw Error("Introduction changed.");return x;};
-        guard();p=verifyPair(await sendReq("peerjs-id",{pair,peer:peerPub,sessionId:own}));guard();
-        while(!p.signal){await delay();p=verifyPair(await sendReq("poll"));guard();}
-        remoteId=await verifyPeerIdSignal(msie,serverPublicKey,pub,pair,peerPub,p.signal);guard();
-        if(remoteId===own)throw Error("Unexpected duplicate PeerJS ID.");
-        if(expected&&remoteId!==expected)throw Error("Scanned PeerJS ID does not match the authenticated other device.");
-        if(role==="offerer"){
-          if(connection)throw Error("Unexpected inbound connection.");
-          attach(peer.connect(remoteId,{label:SCHEMA,reliable:true}),false);
-        }else ready();
+        // The user's consent belongs to this local join token. If the OTHER
+        // device freshly joins, restart only the pair exchange; an old local
+        // join token cannot affect a newer one on the server.
+        for(let retries=0;retries<8;retries++){
+          status("Waiting for the other enrolled device to join…","waiting");
+          while(p.state==="waiting"){await delay();p=await poll();guard();}
+          if(p.state!=="paired")throw Error("Introduction ended.");
+          if(pair!==p.pair&&pair!==null)clearPending();
+          pair=p.pair;peerPub=p.peerPublicKey;role=p.role;peerPin=await msie.fingerprint(peerPub);guard();diag("pair","paired");onPeer(peerPin);
+          const same=x=>x.state==="paired"&&x.pair===pair&&x.peerPublicKey===peerPub&&x.role===role;
+          status("Exchanging authenticated PeerJS IDs…","negotiating");
+          try{p=await sendReq("peerjs-id",{pair,peer:peerPub,sessionId:own});guard();}
+          catch(e){
+            if(e?.status!==403&&e?.status!==429)throw e;
+            const current=await poll();guard();
+            if(same(current)&&e.status===403)throw e;
+            p=current;await delay();continue;
+          }
+          if(!same(p)){clearPending();continue;}
+          while(!p.signal){await delay();p=await poll();guard();if(!same(p))break;}
+          if(!same(p)){clearPending();continue;}
+          remoteId=await verifyPeerIdSignal(msie,serverPublicKey,pub,pair,peerPub,p.signal);guard();
+          if(remoteId===own)throw Error("Unexpected duplicate PeerJS ID.");
+          if(expected&&remoteId!==expected)throw Error("Scanned PeerJS ID does not match the authenticated other device.");
+          if(role==="offerer"){
+            if(connection)throw Error("Unexpected inbound connection.");
+            attach(peer.connect(remoteId,{label:SCHEMA,reliable:true}),false);
+          }else ready();
+          return;
+        }
+        throw Error("Other device restarted repeatedly. Join again.");
       }catch(e){if(!closed)stop(e.message||"PeerJS device connection failed.",true);}
     }
     function expect(id){
