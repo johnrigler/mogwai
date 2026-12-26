@@ -168,7 +168,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <h3>WebRTC transport test · Cue System</h3>
 <p class="hint">Test the original two-way Cue app independently, or connect it to this isolated Mogwai diagnostic. Both use PeerJS. Test messages are unsigned, not saved or published, and cannot control Recorder, media or shell.</p>
 <div class="actions"><a href="https://johnrigler.github.io/Peer-to-Peer-Cue-System/peer.html" target="_blank" rel="noopener noreferrer">Open Cue System · QR, chat and cues ↗</a></div>
-<div class="actions"><button id="cue-test-host" type="button">Host cross-test · show QR</button><button id="cue-test-stop" type="button" disabled>Stop test</button></div>
+<div class="actions"><a href="../cue-receiver/">Run automatic rigler.org SSH sender test</a><button id="cue-test-host" type="button">Host cross-test · show QR</button><button id="cue-test-stop" type="button" disabled>Stop test</button></div>
 <form id="cue-test-join"><label for="cue-test-target">Other Cue session ID or pairing link</label><input id="cue-test-target" maxlength="2048" autocomplete="off" spellcheck="false" required><button type="submit">Connect to Cue</button></form>
 <p id="cue-test-status" role="status">Test not started.</p>
 <div id="cue-test-invite" hidden><div id="cue-test-qr" style="width:min(100%,348px);aspect-ratio:1;box-sizing:border-box;display:grid;place-items:center;padding:20px;background:white;overflow:hidden" aria-label="Cue pairing QR code"></div><p><code id="cue-test-id"></code></p><div class="actions"><button id="cue-test-copy" type="button">Copy session ID</button><a id="cue-test-link" target="_blank" rel="noopener noreferrer">Open Cue invitation ↗</a></div></div>

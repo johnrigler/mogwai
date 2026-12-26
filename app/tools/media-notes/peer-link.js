@@ -43,7 +43,7 @@
       function current(){return ticket===generation&&peer===p;}
       function attach(c,inbound){
         if(!current()||connection||target&&inbound){trace("transport-rejected");c.close();return;}
-        try{id(c.peer);if(c.peer===own||!(c.label===label||cueTest&&inbound&&typeof c.label==="string"&&/^dc_[a-z0-9]{1,64}$/i.test(c.label)))throw Error("Incompatible peer");}
+        try{id(c.peer);if(c.peer===own||!(c.label===label||cueTest&&inbound&&typeof c.label==="string"&&/^dc_[a-z0-9_-]{1,64}$/i.test(c.label)))throw Error("Incompatible peer");}
         catch{trace("transport-rejected");c.close();return;}
         trace(inbound?"transport-incoming":"transport-outgoing");connection=c;approved=!inbound;connected=false;
         const live=()=>current()&&connection===c;

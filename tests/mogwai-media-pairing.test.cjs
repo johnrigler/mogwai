@@ -146,12 +146,12 @@ test("Cue compatibility runs only inside the explicitly separate transport; sign
  const make=(factory,opts={})=>factory({crypto:makeCrypto(170),peerFactory:id=>peer=new Peer(id),onRequest:(_,cb)=>reply=cb,onOpen:()=>opened++,onMessage:m=>received.push(m),...opts});
  let ch=make(P.create);
  ch.start();peer.emit("open",A);
- const legacy=new Conn(B);legacy.label="dc_z93b";peer.emit("connection",legacy);
+ const legacy=new Conn(B);legacy.label="dc_z93b-A_B";peer.emit("connection",legacy);
  const diagnostic=new Conn(R);diagnostic.label="mogwai-cue-test-v1";peer.emit("connection",diagnostic);
  assert.equal(reply,undefined);assert.equal(opened,0);ch.stop();
  ch=make(P.createCueTest);ch.start();peer.emit("open",A);
  const ordinary=new Conn(R);peer.emit("connection",ordinary);assert.equal(reply,undefined);
- const incoming=new Conn(B);incoming.label="dc_z93b";peer.emit("connection",incoming);
+ const incoming=new Conn(B);incoming.label="dc_z93b-A_B";peer.emit("connection",incoming);
  incoming.open=true;incoming.emit("open");incoming.emit("data","Go");assert.equal(opened,0);assert.deepEqual(received,[]);
  reply(true);assert.equal(opened,1);incoming.emit("data","Go");ch.send("hello");assert.deepEqual(received,["Go"]);assert.deepEqual(incoming.sent,["hello"]);ch.stop();
  // A Cue client accepts the explicit label and uses bare strings.

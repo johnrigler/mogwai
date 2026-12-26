@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mogwai · Cue receiver</title>
+<link rel="stylesheet" href="../../app.css">
+<style>main{max-width:36rem;margin:auto;padding:1rem}button{min-height:3rem;font-size:1.1rem}#cue-id{overflow-wrap:anywhere}#cue-log{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}</style>
+<script defer src="https://unpkg.com/peerjs@1.5.0/dist/peerjs.min.js" crossorigin="anonymous"></script>
+<script defer src="../media-notes/msie.js"></script>
+<script defer src="../media-notes/ssh-signaling.js"></script>
+<script defer src="../media-notes/peer-link.js?rev=cue-ssh-v1"></script>
+<script defer src="receiver.js"></script>
+</head>
+<body>
+<main>
+<p><a href="../../">← Mogwai</a></p>
+<h1>Cue receiver</h1>
+<p>One text-only test. Mogwai opens a new receiver, then asks rigler.org to start the Python sender through its restricted SSH connection.</p>
+<button id="cue-start" type="button">Start receiver + SSH sender</button>
+<button id="cue-stop" type="button" disabled>Stop</button>
+<p id="cue-status" role="status">Ready.</p>
+<p>Receiver ID: <code id="cue-id">—</code></p>
+<pre id="cue-log" role="log" aria-live="polite"></pre>
+<p><small>The test uses your enrolled device identity to authorize the server. The Cue data channel itself is an unsigned diagnostic, not a trusted application connection. Only a fixed test message is exchanged.</small></p>
+</main>
+</body>
+</html>
