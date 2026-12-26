@@ -13,7 +13,11 @@
 <script defer src="../../qr-scan.js"></script>
 <script defer src="arcade.js"></script>
 <style>
-  main {padding-top: 18px}
+  body {display: flex; flex-direction: column; min-height: 100dvh}
+  header {margin: 0 auto}
+  main {width: min(100%, 1440px); padding: 8px 12px 12px; margin: 0 auto; flex: 1; display: flex; flex-direction: column}
+  iframe {width: 100%; flex: 1; min-height: 360px; border: 1px solid var(--line); border-radius: 8px}
+  #feed:empty {display: none}
   h1 {font-size: clamp(26px, 6vw, 36px); margin: 0}
   .controls {display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px}
   .controls a, .controls button {min-height: 44px; display: inline-flex; align-items: center; font-size: 15px}
@@ -33,10 +37,13 @@
 <main>
   <h1>ARCADE Network</h1>
   <div class="controls">
-    <a href="https://arcade-nodes.com/network.html#@arcade_v1" target="_blank" rel="noopener noreferrer">Live map · @arcade_v1 ↗</a>
+    <a href="https://arcade-nodes.com/network.html#@arcade_v1" target="_blank" rel="noopener noreferrer">Open @arcade_v1 ↗</a>
     <button id="refresh" type="button">Refresh</button>
   </div>
   <p id="feed" role="status">Loading ARCADE’s network snapshot…</p>
+  <iframe id="map" hidden title="ARCADE live network at @arcade_v1" referrerpolicy="no-referrer"
+    sandbox="allow-scripts allow-same-origin" credentialless
+    allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'"></iframe>
   <table hidden aria-label="Chains reported by ARCADE">
     <thead><tr><th scope="col">Chain</th><th scope="col">Block height</th><th scope="col">Nodes</th></tr></thead>
     <tbody></tbody>
