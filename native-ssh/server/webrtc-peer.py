@@ -22,6 +22,7 @@ MAX_SIGNAL = 65536
 SIGNAL_TIMEOUT = 15
 SESSION_TIMEOUT = 60
 HEARTBEAT_INTERVAL = 3
+HEARTBEAT_ACK_TIMEOUT = 12
 HEARTBEAT_LIMIT = 60
 HEARTBEAT_SESSION_TIMEOUT = HEARTBEAT_INTERVAL * HEARTBEAT_LIMIT + 5
 LABEL = SCHEMA
@@ -66,15 +67,25 @@ async def serve(reader, write_answer, identity=None):
     attached = False
     heartbeat_started = asyncio.Event()
     heartbeat_task = None
+    live_heartbeat = False
+    sent_sequence = 0
+    ack_sequence = 0
+    last_ack = 0.0
 
     async def heartbeat(channel):
-        # The remote host generates every value; neither client nor signaling supplies it.
+        # All values come from the remote host. Live mode has no wall-clock
+        # cap: it runs only as long as an authenticated client acknowledges
+        # the actual messages and the WebRTC channel remains open.
+        nonlocal sent_sequence
         try:
-            for seq in range(1, HEARTBEAT_LIMIT + 1):
+            while live_heartbeat or sent_sequence < HEARTBEAT_LIMIT:
                 if channel.readyState != "open" or finished.is_set():
                     return
+                if live_heartbeat and time.monotonic() - last_ack >= HEARTBEAT_ACK_TIMEOUT:
+                    return
+                sent_sequence += 1
                 value = secrets.randbelow(1_000_000)
-                channel.send(json.dumps({"schema": SCHEMA, "type": "heartbeat-result", "sequence": seq,
+                channel.send(json.dumps({"schema": SCHEMA, "type": "heartbeat-result", "sequence": sent_sequence,
                                          "value": value, "generatedAt": int(time.time())}))
                 await asyncio.sleep(HEARTBEAT_INTERVAL)
         finally:
@@ -107,9 +118,21 @@ async def serve(reader, write_answer, identity=None):
 
         @channel.on("message")
         def message(raw):
-            nonlocal count, heartbeat_task
-            count += 1
+            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack
             try:
+                if live_heartbeat:
+                    if not session or not session.authorized or not isinstance(raw,str) or len(raw)>256:
+                        raise ValueError("Invalid acknowledgment")
+                    value=json.loads(raw)
+                    if (not isinstance(value,dict) or set(value)!={"schema","type","sequence"} or
+                        value["schema"]!=SCHEMA or value["type"]!="heartbeat-ack" or
+                        type(value["sequence"]) is not int or value["sequence"]!=ack_sequence+1 or
+                        value["sequence"]>sent_sequence):
+                        raise ValueError("Invalid acknowledgment")
+                    ack_sequence=value["sequence"]
+                    last_ack=time.monotonic()
+                    return
+                count += 1
                 if session is None:
                     answer = response(raw) if count == 1 else None
                 else:
@@ -133,7 +156,9 @@ async def serve(reader, write_answer, identity=None):
                             raise ValueError("Unknown peer")
                         return
                     elif (session.authorized and count == 4 and
-                          value == {"schema": SCHEMA, "type": "heartbeat"}):
+                          value in ({"schema": SCHEMA, "type": "heartbeat"},{"schema": SCHEMA, "type": "heartbeat-live"})):
+                        live_heartbeat=value["type"]=="heartbeat-live"
+                        last_ack=time.monotonic()
                         heartbeat_started.set()
                         heartbeat_task = asyncio.create_task(heartbeat(channel))
                         return
@@ -186,7 +211,7 @@ async def serve(reader, write_answer, identity=None):
         done, _ = await asyncio.wait((eof_task, finished_task, heartbeat_wait), timeout=SESSION_TIMEOUT,
                                      return_when=asyncio.FIRST_COMPLETED)
         if heartbeat_wait in done and eof_task not in done and finished_task not in done:
-            await asyncio.wait((eof_task, finished_task), timeout=HEARTBEAT_SESSION_TIMEOUT,
+            await asyncio.wait((eof_task, finished_task), timeout=None if live_heartbeat else HEARTBEAT_SESSION_TIMEOUT,
                                return_when=asyncio.FIRST_COMPLETED)
     finally:
         for task in (eof_task, finished_task, heartbeat_wait, heartbeat_task):

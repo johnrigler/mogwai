@@ -29,7 +29,7 @@ async def run_stdio(root):
             sys.stdout.buffer.write(data+b"\n");sys.stdout.buffer.flush()
         peer=asyncio.create_task(serve_signed(raw,answer,key,pins,root))
         eof=asyncio.create_task(reader.read(1))
-        done,_=await asyncio.wait({peer,eof},timeout=265,return_when=asyncio.FIRST_COMPLETED)
+        done,_=await asyncio.wait({peer,eof},return_when=asyncio.FIRST_COMPLETED)
         if peer in done:await peer
         elif eof not in done:raise TimeoutError("Session timed out")
     finally:
