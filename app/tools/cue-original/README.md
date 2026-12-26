@@ -1,0 +1,3 @@
+# Unmodified upstream transport control
+
+Exact copies of `send.html`, `receive.html`, `style.css` and `LICENSE` from [Jack McKernan's Peer-to-Peer Cue System](https://github.com/jmcker/Peer-to-Peer-Cue-System/tree/8c4b6858d27cf34f1fd9b6b5e3d2518542e689d2) at commit 8c4b6858d27cf34f1fd9b6b5e3d2518542e689d2. MIT license included without alteration. The original PeerJS 1.5.0 client, sender and receiver logic are unchanged. This is an isolated diagnostic page served on the Mogwai origin, not the authenticated Mogwai peer connection. Only use it with your own devices and non-sensitive test cues/text. No rigler.org heartbeat, identity or diagnostic uploads occur here. Test actual cue delivery rather than relying on the receiver's early Connected status.

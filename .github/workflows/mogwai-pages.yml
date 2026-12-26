@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
       - name: Stage only reviewed public app assets
         run: |
-          mkdir -p _pages/app/tools/cue-receiver _pages/app/tools/email _pages/app/tools/remote-services _pages/app/tools/image-factory _pages/app/tools/media-notes _pages/app/recorder _pages/app/vendor
+          mkdir -p _pages/app/tools/cue-original _pages/app/tools/cue-receiver _pages/app/tools/email _pages/app/tools/remote-services _pages/app/tools/image-factory _pages/app/tools/media-notes _pages/app/recorder _pages/app/vendor
           cp app/index.html app/app.css app/app.js app/core.js app/targets.js \
              app/user-data.js app/inbox.js app/share-auth.js app/tool-registry.js app/home-launcher.js app/sw.js \
              app/manifest.webmanifest app/icon.svg app/icon-192.png \
@@ -41,6 +41,7 @@ jobs:
           cp app/tools/email/index.html app/tools/email/email.js _pages/app/tools/email/
           cp app/tools/remote-services/index.html app/tools/remote-services/remote-services.js _pages/app/tools/remote-services/
           cp app/tools/image-factory/index.html _pages/app/tools/image-factory/
+          cp app/tools/cue-original/send.html app/tools/cue-original/receive.html app/tools/cue-original/style.css app/tools/cue-original/LICENSE app/tools/cue-original/README.md _pages/app/tools/cue-original/
           cp app/tools/cue-receiver/index.html app/tools/cue-receiver/receiver.js _pages/app/tools/cue-receiver/
           cp app/tools/media-notes/index.html app/tools/media-notes/media-notes.js \
              app/tools/media-notes/peer-link.js app/tools/media-notes/pairing-core.js \
