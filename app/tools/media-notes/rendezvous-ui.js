@@ -3,7 +3,7 @@
   function bind({document,window,msie,signaling,rendezvous,fetcher}){
     const $=id=>document.getElementById("direct-"+id);
     if(!$("join")||!rendezvous||!signaling)return;
-    let active=null,generation=0,hiddenAt=null,lastShownAt=null,route="unknown";
+    let active=null,generation=0,hiddenAt=null,lastShownAt=null,route="unknown",expectedInvitation="";
     const visible=()=>document.visibilityState!=="hidden";
     const staleAfter=12000;
     function state(label,kind){
@@ -22,22 +22,45 @@
         state("LIVE · WEBRTC","live");
       }
     }
+    function showInvitation(id){
+      if(!/^[a-f0-9]{32}$/.test(id)||!window.location||!$("invite-panel"))return;
+      const url=new URL(window.location.href);url.hash="direct-peer="+id;
+      $("invite-panel").hidden=false;
+      const code=$("invite-code");if(code)code.textContent=id;
+      const link=$("invite-link");if(link){link.href=url.href;link.textContent="Open invitation";}
+      try{
+        const canvas=$("invite-qr");canvas.replaceChildren();
+        new root.QRCode(canvas,{text:url.href,width:180,height:180,correctLevel:root.QRCode.CorrectLevel.M});
+      }catch{}
+    }
+    function scanned(id){
+      if(!/^[a-f0-9]{32}$/.test(id))return false;
+      if(active?.expect){
+        const ok=active.expect(id);
+        if(ok)$("status").textContent="QR captured; checking signed introduction.";
+        return ok;
+      }
+      if(active)return false;
+      expectedInvitation=id;$("join").onclick();return true;
+    }
     function finish(message,notifyServer=true){
       generation++;const old=active;active=null;hiddenAt=null;lastShownAt=null;route="unknown";old?.stop(message,notifyServer);
+      if($("invite-panel"))$("invite-panel").hidden=true;
       $("status").textContent=message;state("NOT LIVE","stopped");
       $("join").disabled=false;$("stop").disabled=true;
     }
     $("join").onclick=()=>{
       finish("Joining device rendezvous…",false);
-      const ticket=generation;
+      const ticket=generation,wanted=expectedInvitation;expectedInvitation="";
       $("result").textContent="—";$("peer").textContent="";$("meta").textContent="Waiting for the other device.";
       $("join").disabled=true;$("stop").disabled=false;state("CONNECTING","connecting");
-      active=rendezvous.create({msie,signaling,fetcher,
+      active=(rendezvous.createPeerJS||rendezvous.create)({msie,signaling,fetcher,expectedRemoteId:wanted,
+        onInvitation:id=>{if(ticket===generation)showInvitation(id);},
         onDiagnostic:detail=>{if(window.dispatchEvent&&typeof root.CustomEvent==="function")window.dispatchEvent(new root.CustomEvent("mogwai-direct-diagnostic",{detail}));},
         onStatus:(message,phase)=>{
           if(ticket!==generation)return;
           $("status").textContent=message;
-          if(phase==="closed"){active=null;generation++;$("join").disabled=false;$("stop").disabled=true;state("NOT LIVE","stopped");}
+          if(phase==="closed"){if($("invite-panel"))$("invite-panel").hidden=true;active=null;generation++;$("join").disabled=false;$("stop").disabled=true;state("NOT LIVE","stopped");}
         },
         onPeer:pin=>{if(ticket===generation)$("peer").textContent="Enrolled peer · "+pin;},
         onTransport:value=>{if(ticket===generation){route=value;if(lastShownAt!==null&&visible())renderRoute();}},
@@ -55,7 +78,15 @@
         }});
       active.start();
     };
-    $("stop").onclick=()=>finish("Stopped by you.");
+    $("stop").onclick=()=>{expectedInvitation="";finish("Stopped by you.");};
+    window.MogwaiDirectPairFromQR=scanned;
+    const readInvite=()=>{
+      if(!window.location)return;
+      const params=new URLSearchParams(window.location.hash.slice(1));
+      const ids=params.getAll("direct-peer");if(ids.length===1&&!params.has("connect"))scanned(ids[0]);
+    };
+    window.addEventListener("hashchange",readInvite);
+    readInvite();
     document.addEventListener("visibilitychange",()=>{
       if(!active)return;
       if(!visible()){

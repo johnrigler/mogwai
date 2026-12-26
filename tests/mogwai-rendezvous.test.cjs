@@ -44,7 +44,7 @@ async function broker(){
     else if(joins.size===1)result.state="waiting";
     else{
       const peer=[...joins.keys()].find(x=>x!==client);
-      if(["offer","answer"].includes(p.op)){assert.equal(p.peer,peer);assert.equal(p.pair,pair);signals.set(client,msg);}
+      if(["offer","answer","peerjs-id"].includes(p.op)){assert.equal(p.peer,peer);assert.equal(p.pair,pair);signals.set(client,msg);}
       Object.assign(result,{state:"paired",pair,peerPublicKey:peer,role:client<peer?"offerer":"answerer",signal:signals.get(peer)||null});
     }
     const signed=await MSIE.attest(host,client,RV.REPLY,JSON.stringify(result));
@@ -127,4 +127,52 @@ test("exact PeerJS 1.5.0 default ICE servers and public TURN fallback",()=>{
  {urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}],sdpSemantics:"unified-plan"});
  c.iceServers.length=0;
  assert.equal(RV.peerJsIceConfig().iceServers.length,2);
+});
+
+test("native PeerJS example transport introduced by signed rigler IDs and mutually verified",async()=>{
+ const {EventEmitter}=require("node:events");
+ const b=await broker(),keys=await Promise.all([MSIE.keyGenerate(),MSIE.keyGenerate()]),receipts=[[],[]],peers=[],registered=new Map(),opts=[];
+ const makePC=(a,b)=>({localDescription:{sdp:SDP(a)},remoteDescription:{sdp:SDP(b)},iceConnectionState:"connected",connectionState:"connected",iceGatheringState:"complete",signalingState:"stable",addEventListener(){},
+   async getStats(){return new Map([["t",{type:"transport",selectedCandidatePairId:"p"}],["p",{type:"candidate-pair",state:"succeeded",localCandidateId:"l",remoteCandidateId:"r"}],["l",{candidateType:"host"}],["r",{candidateType:"relay"}]])}});
+ class FakePeer extends EventEmitter{
+  constructor(id,options){super();this.id=id;opts.push(options);registered.set(id,this);setTimeout(()=>this.emit("open",id),1);}
+  connect(target,options){
+   const other=registered.get(target);assert.ok(other);assert.equal(options.label,RV.SCHEMA);
+   const a=new EventEmitter(),c=new EventEmitter();
+   Object.assign(a,{peer:target,label:options.label,open:false,peerConnection:makePC("11","22")});
+   Object.assign(c,{peer:this.id,label:options.label,open:false,peerConnection:makePC("22","11")});
+   for(const [x,y] of [[a,c],[c,a]]){
+    x.send=raw=>queueMicrotask(()=>{if(y.open)y.emit("data",raw);});
+    x.close=()=>{for(const z of [x,y]){if(z.open){z.open=false;queueMicrotask(()=>z.emit("close"));}}};
+   }
+   this.c=a;other.c=c;
+   queueMicrotask(()=>{other.emit("connection",c);a.open=c.open=true;a.emit("open");c.emit("open");});
+   return a;
+  }
+  destroy(){this.c?.close();registered.delete(this.id);}
+ }
+ const routes=[[],[]],invites=[];
+ try{
+  for(let i=0;i<2;i++){
+   const c=RV.createPeerJS({msie:{...MSIE,loadOrCreateKey:async()=>keys[i]},signaling:b.signaling,fetcher:b.fetcher,loadPeer:async()=>FakePeer,
+     pollInterval:8,beatInterval:20,beatTimeout:1000,onInvitation:id=>invites[i]=id,onHeartbeat:v=>receipts[i].push(v),onTransport:v=>routes[i].push(v)});
+   peers.push(c);
+  }
+  await Promise.all(peers.map(p=>p.start()));await until(()=>receipts.every(x=>x.length>=3));
+  assert.equal(invites.length,2);assert(invites.every(x=>/^[a-f0-9]{32}$/.test(x)));assert.notEqual(invites[0],invites[1]);assert.equal(peers[1].expect(invites[0]),true);assert.equal(peers[1].expect(invites[1]),false);
+  assert.equal(opts.length,2);assert(opts.every(x=>JSON.stringify(x.config)===JSON.stringify(RV.peerJsIceConfig())));
+  assert(routes.every(x=>x.includes("relay")));
+  const n=b.count();b.stopBroker();await until(()=>receipts.every(x=>x.length>=4));assert.equal(b.count(),n);
+  peers[0].stop("Stopped.");await until(()=>peers[1].phase==="closed");
+ }finally{peers.forEach(x=>x.stop());}
+});
+test("PeerJS IDs must be signed by the introduced identity and bound to recipient",async()=>{
+ const b=await broker(),a=await MSIE.keyGenerate(),c=await MSIE.keyGenerate(),pa=await pub(a),pc=await pub(c),pair="d".repeat(64);
+ const fields={op:"peerjs-id",at:Math.floor(Date.now()/1000),join:"1".repeat(64),pair,peer:pa,sessionId:"2".repeat(32)};
+ const msg=await MSIE.attest(c,b.hostPub,RV.REQUEST,JSON.stringify(fields));
+ assert.equal(await RV.verifyPeerIdSignal(MSIE,b.hostPub,pa,pair,pc,msg),fields.sessionId);
+ for(const bad of [{peer:"0".repeat(64)},{sessionId:"https://example.invalid"},{pair:"0".repeat(64)}]){
+  const m=await MSIE.attest(c,b.hostPub,RV.REQUEST,JSON.stringify({...fields,...bad}));
+  await assert.rejects(RV.verifyPeerIdSignal(MSIE,b.hostPub,pa,pair,pc,m));
+ }
 });

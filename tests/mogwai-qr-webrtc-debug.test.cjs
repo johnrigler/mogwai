@@ -177,3 +177,14 @@ test("ICE diagnostics retain only permitted candidate classes and bounded standa
  assert.deepEqual(D.sanitize("ice-candidate-type","candidate:private"),{event:"ice-candidate-type"});
  assert.deepEqual(D.sanitize("ice-candidate-error","702"),{event:"ice-candidate-error"});
 });
+
+test("direct PeerJS QR invitation is narrowly routed and never saved as a receipt",()=>{
+ const S=require("../app/qr-scan.js"),base="https://johnrigler.github.io/mogwai/app/",id="a".repeat(32);
+ const u=base+"tools/media-notes/#direct-peer="+id;
+ assert.deepEqual(S.route(u,base),{kind:"direct-pair",id,url:u});
+ assert.equal(S.route(u+"&direct-peer="+id,base).kind,"blocked");
+ assert.equal(S.route(u+"&connect="+id,base).kind,"blocked");
+ assert.equal(S.route(u.replace(id,"bad"),base).kind,"blocked");
+ assert.equal(S.receiptFor({format:"qr_code",value:u},base),null);
+ assert.equal(S.route("https://example.org/#direct-peer="+id,base).kind,"web");
+});

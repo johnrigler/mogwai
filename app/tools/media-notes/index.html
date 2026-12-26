@@ -60,7 +60,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 </style>
 <script defer src="../../targets.js?rev=2"></script>
 <script defer src="pair-debug.js?rev=2"></script>
-<script defer src="../../qr-scan.js?rev=6"></script>
+<script defer src="../../qr-scan.js?rev=direct-peer-qr-v1"></script>
 <script defer src="media-notes.js"></script>
 <link rel="stylesheet" href="../../qr-scan.css?rev=3">
 <script defer src="qrcode.min.js"></script>
@@ -75,8 +75,8 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="ssh-signaling.js"></script>
 <script defer src="crypto-link-ui.js?rev=2"></script>
 <script defer src="ssh-peer-ui.js?rev=heartbeat-diagnostics-v1"></script>
-<script defer src="rendezvous.js?rev=direct-peer-peerjs-ice-v1"></script>
-<script defer src="rendezvous-ui.js?rev=direct-peer-peerjs-ice-v1"></script>
+<script defer src="rendezvous.js?rev=direct-peer-native-peerjs-v1"></script>
+<script defer src="rendezvous-ui.js?rev=direct-peer-native-peerjs-v1"></script>
 <link rel="stylesheet" href="pairing.css">
 </head>
 <body data-media-role="host">
@@ -152,8 +152,9 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <p id="headless-wake-status" class="hint">Display uses normal power settings.</p>
 <section id="direct-peer-panel" style="margin:1rem 0">
 <h3>Other device · WebRTC</h3>
-<p class="hint">Tap Join on both enrolled devices. Rigler.org introduces them. This uses the same public STUN/TURN servers as PeerJS 1.5.0; the selected route is shown as DIRECT or RELAYED.</p>
-<div class="actions"><button class="primary" type="button" id="direct-join">Join other device</button><button type="button" id="direct-stop" disabled>Stop direct</button></div>
+<p class="hint">Tap Join on both enrolled devices. Rigler.org exchanges signed fresh IDs. This uses PeerJS 1.5.0 itself, including its signaling and ICE servers; the selected route is shown as DIRECT or RELAYED.</p>
+<div class="actions"><button class="primary" type="button" id="direct-join">Join other device</button><button type="button" id="direct-stop" disabled>Stop direct</button><button type="button" data-mogwai-qr>Scan other device QR</button></div>
+<div id="direct-invite-panel" hidden><p class="hint">Waiting invitation · scan on the other device. The ID is checked against the signed introduction.</p><div id="direct-invite-qr" style="display:inline-block;padding:.5rem;background:white;border-radius:.4rem"></div><p class="hint"><code id="direct-invite-code"></code> · <a id="direct-invite-link">Open invitation</a></p></div>
 <style>
 #direct-box{box-sizing:border-box;margin:.6rem 0 1rem;padding:1rem;border:2px solid #5c7180;border-radius:.75rem;background:#101a23}
 #direct-box[data-state="live"]{border-color:#64bf88} #direct-box[data-state="connecting"]{border-color:#efb674}

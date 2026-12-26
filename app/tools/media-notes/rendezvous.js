@@ -55,7 +55,7 @@
     return "unknown";
   }
   async function apiRequest({msie,signaling,fetcher,keyPair,serverPublicKey,join,op,fields={},signal}){
-    if(!hex(join)||!["join","poll","offer","answer","leave"].includes(op)||
+    if(!hex(join)||!["join","poll","offer","answer","peerjs-id","leave"].includes(op)||
        await msie.fingerprint(serverPublicKey)!==signaling.RIGLER_PIN)throw Error("Unverified rigler.org identity.");
     const pub=await msie.publicHex(keyPair);
     const msg=await msie.attest(keyPair,serverPublicKey,REQUEST,JSON.stringify({op,at:now(),join,...fields}));
@@ -242,6 +242,191 @@
     }
     return {start,stop,get phase(){return phase;}};
   }
-  const api={REQUEST,REPLY,SCHEMA,apiRequest,verifyPeerSignal,create,validateBeat,sdpValid,candidateCounts,failureCode,peerJsIceConfig};
+  async function verifyPeerIdSignal(msie,serverPublicKey,pub,pair,peerPub,msg){
+    if(!msg||msg.publicKey!==peerPub||!await msie.verifyAttestation(msg,serverPublicKey,REQUEST))throw Error("Invalid PeerJS ID signature.");
+    const p=JSON.parse(msg.payload);
+    if(!exact(p,["op","at","join","pair","peer","sessionId"])||p.op!=="peerjs-id"||p.peer!==pub||p.pair!==pair||
+       !hex(p.join)||!Number.isSafeInteger(p.at)||p.at<now()-90||p.at>now()+5||!/^[a-f0-9]{32}$/.test(p.sessionId))
+      throw Error("PeerJS ID does not match this introduction.");
+    return p.sessionId;
+  }
+  function loadPeerJS(){
+    if(root.Peer)return Promise.resolve(root.Peer);
+    if(!root.document)return Promise.reject(Error("PeerJS loader unavailable."));
+    return new Promise((resolve,reject)=>{
+      const script=root.document.createElement("script");
+      const timer=setTimeout(()=>{script.remove();reject(Error("PeerJS load timed out."));},15000);
+      script.src="https://unpkg.com/peerjs@1.5.0/dist/peerjs.min.js";script.crossOrigin="anonymous";
+      script.onload=()=>{clearTimeout(timer);root.Peer?resolve(root.Peer):reject(Error("PeerJS unavailable."));};
+      script.onerror=()=>{clearTimeout(timer);reject(Error("PeerJS could not load."));};root.document.head.append(script);
+    });
+  }
+  function createPeerJS({msie,signaling,fetcher,loadPeer=loadPeerJS,peerFactory=(id,Peer)=>new Peer(id,{debug:1,config:peerJsIceConfig()}),
+      onStatus=()=>{},onPeer=()=>{},onHeartbeat=()=>{},onTransport=()=>{},onDiagnostic=()=>{},onInvitation=()=>{},expectedRemoteId="",
+      beatInterval=3000,beatTimeout=12000,pollInterval=2000}={}){
+    let peer=null,connection=null,pc=null,session=null,phase="new",closed=false,queue=Promise.resolve();
+    let keyPair=null,serverPublicKey=null,join=null,own=null,remoteId=null,peerPub=null,peerPin=null,role="unknown",pair=null;
+    let attempt="",diagSeq=0,nextSeq=0,lastSeq=0,timer=null,beats=null,stale=null,proofStarted=false;
+    let expected=expectedRemoteId;
+    const pending=[],controller=new AbortController();
+    const sendReq=(op,fields={},signal=controller.signal)=>apiRequest({msie,signaling,fetcher,keyPair,serverPublicKey,join,op,fields,signal});
+    function diag(event,state="none",counts=[0,0,0,0,0,0,0,0]){
+      if(!attempt||diagSeq>=128)return;
+      try{onDiagnostic({attempt,pair:pair?pair.slice(0,16):"",sequence:++diagSeq,role,event,state,counts});}catch{}
+    }
+    function collectStats(){
+      if(!pc?.getStats)return;
+      try{
+        Promise.resolve(pc.getStats()).then(report=>{
+          const counts=[0,0,0,0,0,0,0,0],states=["succeeded","failed","in-progress","waiting","frozen"],known=["host","srflx","prflx","relay"];let selected=null,selectedId=null;
+          for(const v of report.values()){
+            if(v.type==="transport"&&v.selectedCandidatePairId)selectedId=v.selectedCandidatePairId;
+            if(v.type!=="candidate-pair")continue;
+            counts[0]++;const idx=states.indexOf(v.state);if(idx>=0)counts[idx+1]++;
+            if(v.selected||v.nominated&&v.state==="succeeded")selected=v;
+          }
+          if(selectedId&&report.get(selectedId))selected=report.get(selectedId);
+          let kind="none",route="unknown";
+          if(selected){
+            const local=report.get(selected.localCandidateId)?.candidateType,remote=report.get(selected.remoteCandidateId)?.candidateType;
+            if(local==="relay"||remote==="relay"){kind="relay";route="relay";}
+            else if(known.includes(local)&&known.includes(remote)){kind=local;route="direct";}
+            else kind="other";
+            counts[6]=selected.bytesSent>0?1:0;counts[7]=selected.bytesReceived>0?1:0;
+          }
+          if(selected&&route!=="unknown"&&!closed)onTransport(route);
+          diag("stats",kind,counts.map(n=>Math.min(65535,n)));
+        }).catch(()=>{});
+      }catch{}
+    }
+    function candidates(){
+      if(pc?.localDescription?.sdp)diag("local-candidates","ok",candidateCounts(pc.localDescription.sdp));
+      if(pc?.remoteDescription?.sdp)diag("remote-candidates","ok",candidateCounts(pc.remoteDescription.sdp));
+    }
+    function leave(){
+      if(!join||!keyPair||!serverPublicKey)return;
+      const c=new AbortController(),t=setTimeout(()=>c.abort(),4000);
+      sendReq("leave",{},c.signal).catch(()=>{}).finally(()=>clearTimeout(t));
+    }
+    function stop(reason="Direct connection stopped.",notifyServer=false){
+      if(closed)return;
+      const code=failureCode(reason);diag(code==="user"?"stop":"failure",code);candidates();collectStats();
+      closed=true;phase="closed";controller.abort();clearTimeout(timer);clearInterval(beats);clearTimeout(stale);
+      try{connection?.close();}catch{}try{peer?.destroy();}catch{}
+      if(notifyServer)leave();onStatus(reason,phase);
+    }
+    function guard(){if(closed)throw Error("Direct connection stopped.");}
+    function status(message,next){guard();phase=next;onStatus(message,phase);}
+    function delay(){return new Promise((resolve,reject)=>{
+      const abort=()=>{clearTimeout(t);controller.signal.removeEventListener("abort",abort);reject(Error("Stopped"));};
+      const t=setTimeout(()=>{controller.signal.removeEventListener("abort",abort);resolve();},pollInterval);
+      if(controller.signal.aborted)abort();else controller.signal.addEventListener("abort",abort,{once:true});
+    });}
+    function deadline(){clearTimeout(stale);stale=setTimeout(()=>stop("Other device heartbeat timed out."),beatTimeout);}
+    function send(v){if(closed||!connection?.open)throw Error("Direct channel closed.");connection.send(JSON.stringify(v));}
+    function localBeat(){send({schema:SCHEMA,type:"beat",sequence:++nextSeq,value:root.crypto.getRandomValues(new Uint32Array(1))[0]%1000000,generatedAt:now()});}
+    function enqueue(fn){queue=queue.then(async()=>{if(!closed)await fn();}).catch(()=>stop("Direct peer proof or heartbeat failed."));}
+    async function receive(raw){
+      if(typeof raw!=="string"||raw.length>4096)throw Error("Invalid message");
+      const m=JSON.parse(raw);
+      if(phase==="proof"&&session){
+        if(m.type==="IDENTITY"){diag("proof","identity");send(await session.receiveIdentity(m));}
+        else if(m.type==="CHALLENGE"){diag("proof","challenge");send(await session.receiveChallenge(m));}
+        else if(m.type==="PROOF"){
+          if(!await session.receiveProof(m))throw Error("Unexpected device identity");
+          guard();diag("proof","verified");clearTimeout(timer);status("Device identity verified; awaiting peer heartbeat…","connected");
+          deadline();localBeat();beats=setInterval(()=>{try{localBeat();}catch{stop("Direct channel closed.");}},beatInterval);
+        }else throw Error("Unexpected proof message");
+      }else if(phase==="connected"&&session?.authorized&&validateBeat(m,lastSeq)){
+        lastSeq=m.sequence;if(lastSeq===1){diag("heartbeat","ok");collectStats();}deadline();onHeartbeat(m);
+      }else throw Error("Message before proof or malformed heartbeat");
+    }
+    function ready(){
+      if(closed||proofStarted||!connection?.open||!remoteId)return;
+      if(connection.peer!==remoteId){stop("PeerJS ID did not match authenticated introduction.",true);return;}
+      proofStarted=true;pc=connection.peerConnection;
+      enqueue(async()=>{
+        if(!pc)throw Error("No WebRTC transport");
+        diag("channel","open");candidates();collectStats();
+        session=await msie.createSession({keyPair,role,localFingerprint:msie.sdpFingerprint(pc.localDescription.sdp),
+          remoteFingerprint:msie.sdpFingerprint(pc.remoteDescription.sdp),trustedFingerprint:peerPin});
+        status("Verifying the other device over PeerJS WebRTC…","proof");send(session.identity());
+        for(const raw of pending.splice(0))await receive(raw);
+      });
+    }
+    function attach(c,inbound){
+      if(closed||connection||c.label!==SCHEMA||!/^[a-f0-9]{32}$/.test(c.peer)||c.peer===own||
+         (inbound&&role!=="answerer")||(!inbound&&role!=="offerer")||(remoteId&&c.peer!==remoteId)){
+        try{c.close();}catch{}return;
+      }
+      connection=c;pc=c.peerConnection;diag("channel","connecting");
+      if(pc){
+        const watch=(ev,fn)=>pc.addEventListener?.(ev,()=>{if(!closed)fn();});
+        const ice=()=>{if(pc.iceConnectionState)diag("ice",pc.iceConnectionState);collectStats();if(pc.iceConnectionState==="failed")stop("PeerJS ICE network failed.");};
+        const state=()=>{if(pc.connectionState)diag("connection",pc.connectionState);collectStats();if(pc.connectionState==="failed")stop("PeerJS network connection failed.");};
+        const gather=()=>{if(pc.iceGatheringState)diag("ice-gather",pc.iceGatheringState);candidates();};
+        const sig=()=>{if(pc.signalingState)diag("signaling",pc.signalingState);candidates();};
+        watch("iceconnectionstatechange",ice);watch("connectionstatechange",state);watch("icegatheringstatechange",gather);watch("signalingstatechange",sig);
+        pc.addEventListener?.("icecandidateerror",e=>{if(!closed){const kind=typeof e.url==="string"&&e.url.startsWith("turn")?2:typeof e.url==="string"&&e.url.startsWith("stun")?1:0;
+          diag("candidate-error","other",[Math.min(65535,Math.max(0,Number.isInteger(e.errorCode)?e.errorCode:0)),kind,0,0,0,0,0,0]);}});
+        ice();state();gather();sig();
+      }
+      c.on("open",ready);
+      c.on("data",raw=>{if(closed||connection!==c)return;if(proofStarted)enqueue(()=>receive(raw));
+        else if(typeof raw==="string"&&raw.length<=4096&&pending.length<4)pending.push(raw);else stop("Unexpected pre-proof data.");});
+      c.on("error",()=>stop("PeerJS data channel failed."));
+      c.on("close",()=>stop("Other device disconnected."));
+      ready();
+    }
+    async function start(){
+      if(phase!=="new")throw Error("Join once per session.");
+      if(expected&&!/^[a-f0-9]{32}$/.test(expected))throw Error("Invalid scanned PeerJS ID.");
+      attempt=random().slice(0,32);diag("start");status("Checking enrolled rigler.org identity…","joining");
+      timer=setTimeout(()=>stop("Device rendezvous expired. Join again on both devices.",true),95000);
+      try{
+        const Peer=await loadPeer();guard();
+        keyPair=await msie.loadOrCreateKey();guard();const pub=await msie.publicHex(keyPair);
+        serverPublicKey=await signaling.serverIdentity(msie,fetcher,controller.signal);guard();diag("host","ok");join=random();
+        own=random().slice(0,32);
+        status("Opening the same PeerJS signaling service as the Cue example…","joining");
+        peer=peerFactory(own,Peer);
+        peer.on("connection",c=>attach(c,true));
+        peer.on("disconnected",()=>{if(!closed)diag("signaling","disconnected");});
+        peer.on("close",()=>{if(!closed)stop("PeerJS signaling closed.");});
+        await new Promise((resolve,reject)=>{
+          const cleanup=()=>{clearTimeout(t);controller.signal.removeEventListener("abort",abort);};
+          const abort=()=>{cleanup();reject(Error("Stopped."));};
+          const t=setTimeout(()=>{cleanup();reject(Error("PeerJS signaling timed out."));},20000);
+          controller.signal.addEventListener("abort",abort,{once:true});
+          peer.on("open",actual=>{cleanup();if(actual!==own)reject(Error("Unexpected PeerJS ID."));else{diag("signaling","open");resolve();}});
+          peer.on("error",()=>{cleanup();reject(Error("PeerJS signaling or connection failed."));if(!closed)stop("PeerJS signaling or connection failed.",true);});
+        });
+        guard();onInvitation(own);
+        let p=await sendReq("join");guard();diag("join",p.state==="paired"?"paired":"waiting");
+        status("Waiting for the other enrolled device to join…","waiting");
+        while(p.state==="waiting"){await delay();p=await sendReq("poll");guard();}
+        if(p.state!=="paired")throw Error("Introduction ended.");
+        pair=p.pair;peerPub=p.peerPublicKey;role=p.role;peerPin=await msie.fingerprint(peerPub);guard();diag("pair","paired");onPeer(peerPin);
+        const verifyPair=x=>{if(x.state!=="paired"||x.pair!==pair||x.peerPublicKey!==peerPub||x.role!==role)throw Error("Introduction changed.");return x;};
+        guard();p=verifyPair(await sendReq("peerjs-id",{pair,peer:peerPub,sessionId:own}));guard();
+        while(!p.signal){await delay();p=verifyPair(await sendReq("poll"));guard();}
+        remoteId=await verifyPeerIdSignal(msie,serverPublicKey,pub,pair,peerPub,p.signal);guard();
+        if(remoteId===own)throw Error("Unexpected duplicate PeerJS ID.");
+        if(expected&&remoteId!==expected)throw Error("Scanned PeerJS ID does not match the authenticated other device.");
+        if(role==="offerer"){
+          if(connection)throw Error("Unexpected inbound connection.");
+          attach(peer.connect(remoteId,{label:SCHEMA,reliable:true}),false);
+        }else ready();
+      }catch(e){if(!closed)stop(e.message||"PeerJS device connection failed.",true);}
+    }
+    function expect(id){
+      if(!/^[a-f0-9]{32}$/.test(id)||id===own)return false;
+      expected=id;
+      if(remoteId&&remoteId!==expected){stop("Scanned PeerJS ID does not match the authenticated other device.",true);return false;}
+      return true;
+    }
+    return {start,stop,expect,get phase(){return phase;}};
+  }
+  const api={REQUEST,REPLY,SCHEMA,apiRequest,verifyPeerSignal,create,validateBeat,sdpValid,candidateCounts,failureCode,peerJsIceConfig,createPeerJS,verifyPeerIdSignal};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiRendezvous=api;
 })(globalThis);

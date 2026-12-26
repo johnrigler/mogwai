@@ -40,6 +40,11 @@
     for(const [destination,path,kind] of [[media,"tools/media-notes/","pair"],[recorder,"recorder/","recorder-pair"]]){
       if(![normal(destination),normal(new URL(path,officialBase))].includes(normal(u)))continue;
       const p=new URLSearchParams(u.hash.slice(1)),id=p.get("connect");
+      if(kind==="pair"&&p.has("direct-peer")){
+        const direct=p.get("direct-peer");
+        if(p.has("connect")||!ID.test(direct||"")||p.getAll("direct-peer").length!==1)return {kind:"blocked"};
+        destination.hash="direct-peer="+direct;return {kind:"direct-pair",id:direct,url:destination.href};
+      }
       if(p.has("connect")){
         if(!ID.test(id||"")||p.getAll("connect").length!==1)return {kind:"blocked"};
         return pair(destination,kind,id);
@@ -91,7 +96,7 @@
   }
   function receiptFor(detection,appBase){
     const action=actionFor(detection,appBase);
-    if(["blocked","key","pair","recorder-pair"].includes(action.kind))return null;
+    if(["blocked","key","pair","recorder-pair","direct-pair"].includes(action.kind))return null;
     return {text:detection.value,scan_format:detection.format};
   }
   function receiptURL(detection,appBase){
@@ -242,6 +247,7 @@
     function navigate(r){
       close();
       if(r.kind==="pair"&&root.MogwaiMediaPairFromQR){root.MogwaiMediaPairFromQR(r.id);return;}
+      if(r.kind==="direct-pair"&&root.MogwaiDirectPairFromQR){root.MogwaiDirectPairFromQR(r.id);return;}
       if(r.kind==="recorder-pair"&&root.MogwaiRecorderPairFromQR){root.MogwaiRecorderPairFromQR(r.id);return;}
       root.location.assign(r.url);
     }
@@ -253,7 +259,7 @@
       if(closed||found||!detection)return false;
       found=true;stopCamera();const r=actionFor(detection,appBase,purpose);
       if(purpose==="recorder"&&r.kind!=="recorder-pair"){result.hidden=true;note.textContent="This is not a Recorder invitation. Scan the QR shown by Host recorder.";return true;}
-      if(r.kind==="pair"||r.kind==="recorder-pair"||r.kind==="web"){navigate(r);return true;}
+      if(r.kind==="pair"||r.kind==="recorder-pair"||r.kind==="direct-pair"||r.kind==="web"){navigate(r);return true;}
       result.hidden=false;field.value=r.kind==="key"?"":detection.value;
       const format=detection.format.toUpperCase().replaceAll("_"," ");
       note.textContent=r.kind==="key"?"Possible key or key fragment. Rescan in Chisel’s dedicated key scanner; not saved.":r.kind==="confirm"?"HTTP link: review before opening.":r.kind==="blocked"?"Unsupported or unsafe QR link.":format+" detected. Save it as a private Mogwai note or copy the text.";
