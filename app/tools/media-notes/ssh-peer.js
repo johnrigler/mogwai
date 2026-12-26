@@ -24,7 +24,7 @@
   }
   function validateHeartbeat(v,last){
     return exact(v,["schema","type","sequence","value","generatedAt"])&&v.schema===schema&&v.type==="heartbeat-result"&&
-      Number.isSafeInteger(v.sequence)&&v.sequence===last+1&&v.sequence<=60&&
+      Number.isSafeInteger(v.sequence)&&v.sequence===last+1&&
       Number.isSafeInteger(v.value)&&v.value>=0&&v.value<1000000&&
       Number.isSafeInteger(v.generatedAt)&&v.generatedAt>=0&&v.generatedAt<=253402300799;
   }
@@ -69,12 +69,12 @@
           phase=heartbeat?"heartbeat":"hostname";
           onStatus(heartbeat?"Peer proof and pin verified; waiting for remote heartbeat.":"Peer proof and pin verified; requesting hostname.");
           if(heartbeat)heartbeatDeadline();
-          reply=heartbeat?{schema,type:"heartbeat"}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
+          reply=heartbeat?{schema,type:"heartbeat-live"}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
         }else return stop();
         if(phase!=="closed")channel.send(JSON.stringify(reply));
       }else if(phase==="heartbeat"){
         if(!session.authorized||!validateHeartbeat(value,lastBeat))return stop("Invalid or out-of-order remote heartbeat.");
-        lastBeat=value.sequence;heartbeatDeadline();onStatus("Live · remote heartbeat received.");onHeartbeat(value);
+        lastBeat=value.sequence;channel.send(JSON.stringify({schema,type:"heartbeat-ack",sequence:lastBeat}));heartbeatDeadline();onStatus("Live · remote heartbeat received.");onHeartbeat(value);
       }else if(phase==="hostname"){
         if(!session.authorized||!exact(value,cryptoIdentity?["schema","type","hostname","cryptoAddress"]:["schema","type","hostname"])||value.schema!==schema||
            value.type!=="hostname-result"||typeof value.hostname!=="string"||!value.hostname.length||value.hostname.length>255||cryptoIdentity&&value.cryptoAddress!==cryptoIdentity.payload.address)return stop();

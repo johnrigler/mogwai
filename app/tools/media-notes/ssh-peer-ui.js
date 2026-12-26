@@ -3,13 +3,14 @@
   function bind({document,MSIE,peer,window,signaling,fetcher,cryptoLink}){
     const $=id=>document.getElementById("headless-"+id);
     let active=null,generation=0,aborter=null;
-    const heartbeatButton=$("heartbeat"), heartbeatMeta=$("heartbeat-meta");
+    const heartbeatButton=$("heartbeat"), heartbeatMeta=$("heartbeat-meta"), liveBox=$("live-box"), liveBadge=$("live-badge");
+    function liveState(state,label){if(liveBox)liveBox.dataset.state=state;if(liveBadge)liveBadge.textContent=label;}
     function enableHeartbeat(enabled){if(heartbeatButton)heartbeatButton.disabled=!enabled;}
-    function clearResult(){ $("result").textContent=""; if(heartbeatMeta)heartbeatMeta.textContent=""; }
+    function clearResult(){ $("result").textContent="—"; if(heartbeatMeta)heartbeatMeta.textContent="Waiting for the first remote value."; }
     function close(status="Session closed."){
       generation++;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
       $("start").disabled=false;$("stop").disabled=true;$("connect").disabled=true;if($("auto"))$("auto").disabled=false;enableHeartbeat(true);
-      $("offer").value="";$("answer").value="";$("status").textContent=status;
+      $("offer").value="";$("answer").value="";$("status").textContent=status;liveState("stopped","NOT LIVE");
     }
     $("start").onclick=async()=>{
       close("Creating local offer…");
@@ -36,7 +37,7 @@
     if($("auto")&&signaling){
       const connect=async(useCrypto=false,heartbeat=false)=>{
         close("Checking rigler.org’s public identity…");
-        clearResult();
+        clearResult();liveState("connecting","CONNECTING");
         const ticket=generation;
         $("auto").disabled=true;$("start").disabled=true;$("stop").disabled=false;enableHeartbeat(false);
         const controller=new AbortController();aborter=controller;
@@ -57,7 +58,7 @@
             },
             onHeartbeat:beat=>{
               if(ticket!==generation)return;
-              $("result").textContent=String(beat.value).padStart(6,"0");
+              liveState("live","LIVE");$("result").textContent=String(beat.value).padStart(6,"0");
               if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
             },
             onHostname:(hostname,address)=>{
@@ -89,7 +90,7 @@
       try{await active.answer($("answer").value.trim());}
       catch{if(ticket===generation)close("Answer rejected or connection failed.");}
     };
-    $("stop").onclick=()=>close();
+    $("stop").onclick=()=>close("Stopped by you. No further remote values.");
     window.addEventListener("pagehide",()=>close());
   }
   if(typeof module==="object"&&module.exports)module.exports={bind};

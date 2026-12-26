@@ -86,11 +86,12 @@ test("heartbeat stays on authenticated channel; rejects duplicate and never gene
   const remote=await msie.createSession({keyPair:server,role:"answerer",localFingerprint:"22".repeat(32),remoteFingerprint:"11".repeat(32),trustedFingerprint:await msie.fingerprint(await msie.publicHex(client))});
   const challenge=await remote.receiveIdentity(sent[0]);dc.onmessage({data:JSON.stringify(remote.identity())});await waitFor(2);dc.onmessage({data:JSON.stringify(challenge)});await waitFor(3);
   const proof=await remote.receiveChallenge(sent[1]);assert.equal(await remote.receiveProof(sent[2]),true);dc.onmessage({data:JSON.stringify(proof)});await waitFor(4);
-  assert.deepEqual(sent[3],{schema:peer.schema,type:"heartbeat"});
+  assert.deepEqual(sent[3],{schema:peer.schema,type:"heartbeat-live"});
   assert.deepEqual(beats,[]);
   const frame=(sequence,value)=>({schema:peer.schema,type:"heartbeat-result",sequence,value,generatedAt:1234567890});
   for(const [n,v] of [[1,123456],[2,7],[3,999999]]){dc.onmessage({data:JSON.stringify(frame(n,v))});await new Promise(setImmediate);}
-  assert.deepEqual(beats.map(b=>b.value),[123456,7,999999]);assert.equal(p.phase,"heartbeat");assert.equal(sent.length,4);
+  assert.deepEqual(beats.map(b=>b.value),[123456,7,999999]);assert.equal(p.phase,"heartbeat");assert.equal(sent.length,7);assert.deepEqual(sent.slice(4),[1,2,3].map(sequence=>({schema:peer.schema,type:"heartbeat-ack",sequence})));
+  assert(peer.validateHeartbeat(frame(61,42),60));
   dc.onmessage({data:JSON.stringify(frame(3,2))});await new Promise(setImmediate);assert.equal(p.phase,"closed");assert.equal(beats.length,3);
  }finally{p.stop();}
 });

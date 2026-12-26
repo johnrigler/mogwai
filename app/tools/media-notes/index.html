@@ -70,11 +70,11 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="dialogue-core.js?rev=1"></script>
 <script defer src="pairing.js?rev=3"></script>
 <script defer src="cue-test.js?rev=1"></script>
-<script defer src="ssh-peer.js"></script>
+<script defer src="ssh-peer.js?rev=heartbeat-live-v2"></script>
 <script defer src="peer-identity-ui.js"></script>
 <script defer src="ssh-signaling.js"></script>
 <script defer src="crypto-link-ui.js?rev=2"></script>
-<script defer src="ssh-peer-ui.js?rev=20261225-link-v1"></script>
+<script defer src="ssh-peer-ui.js?rev=heartbeat-live-v2"></script>
 <link rel="stylesheet" href="pairing.css">
 </head>
 <body data-media-role="host">
@@ -129,12 +129,27 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 </details>
 <section id="headless-peer" style="margin:1rem 0">
 <h3>Rigler.org · WebRTC</h3>
-<p class="hint">Use this device's enrolled identity to connect directly. No Termux, SSH window or copying codes. Choose a one-time hostname check or a live heartbeat generated on rigler.org every three seconds for up to three minutes.</p>
-<div class="actions"><button class="primary" type="button" id="headless-auto">Connect to rigler.org</button><button class="primary" type="button" id="headless-heartbeat">Live heartbeat</button><button type="button" id="headless-stop" disabled>Cancel / close</button></div>
-<div class="panel" id="crypto-link-panel"><h4>Cryptocurrency identity · Litecoin</h4><p class="hint">Link this device using Chisel’s local key signing. Seven-day identity proof, no funds or new access. Only the explicit linked connection shares your public proof with rigler.org.</p><button type="button" id="crypto-link-start">Link Litecoin identity</button> <button type="button" id="crypto-link-connect" disabled>Connect with Litecoin identity</button><button type="button" id="crypto-link-forget" hidden>Forget link</button><button type="button" id="crypto-link-export" hidden>Export public proof</button><p id="crypto-link-status" role="status" class="hint">No verified link on this device.</p></div>
-<p id="headless-status" class="hint" role="status">Not connected. No camera, shell or file permissions.</p>
-<output id="headless-result" style="display:block;overflow-wrap:anywhere;font-size:2rem;font-variant-numeric:tabular-nums" aria-live="polite"></output><p id="headless-heartbeat-meta" class="hint" aria-live="polite"></p>
-<details><summary>Advanced · manual signaling</summary>
+<p class="hint">Use this device's enrolled identity to connect directly. No Termux, SSH window or copying codes. Connect to rigler.org and watch the real remote value update every three seconds. It keeps going until you stop it or the connection is lost.</p>
+<div class="actions"><button class="primary" type="button" id="headless-heartbeat">Connect live to rigler.org</button><button type="button" id="headless-stop" disabled>Stop</button></div>
+<style>
+#headless-live-box{box-sizing:border-box;margin:.6rem 0 1rem;padding:1rem;border:2px solid #5c7180;border-radius:.75rem;background:#101a23}
+#headless-live-box[data-state="live"]{border-color:#64bf88}
+#headless-live-box[data-state="connecting"]{border-color:#efb674}
+#headless-result{display:block;font:700 clamp(2.2rem,8vw,4rem)/1.2 ui-monospace,monospace;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#f4f8fb}
+#headless-live-badge{font-size:.85rem;font-weight:700;color:#c8d5df}
+#headless-live-box[data-state="live"] #headless-live-badge{color:#8ce2a8}
+#headless-heartbeat-meta,#headless-status{margin:.35rem 0}
+</style>
+<div id="headless-live-box" data-state="stopped" aria-label="Live remote heartbeat">
+<strong id="headless-live-badge">NOT LIVE</strong>
+<output id="headless-result" aria-live="polite">—</output>
+<p id="headless-status" class="hint" role="status">Ready. Tap Connect live.</p>
+<p id="headless-heartbeat-meta" class="hint">Remote value and generation time appear here.</p>
+</div>
+<details class="panel" id="crypto-link-panel"><summary>Optional · Litecoin identity</summary><p class="hint">Link this device using Chisel’s local key signing. Seven-day identity proof, no funds or new access. Only the explicit linked connection shares your public proof with rigler.org.</p><button type="button" id="crypto-link-start">Link Litecoin identity</button> <button type="button" id="crypto-link-connect" disabled>Connect with Litecoin identity</button><button type="button" id="crypto-link-forget" hidden>Forget link</button><button type="button" id="crypto-link-export" hidden>Export public proof</button><p id="crypto-link-status" role="status" class="hint">No verified link on this device.</p></details>
+
+<details><summary>Advanced · one-time hostname and manual signaling</summary>
+<button type="button" id="headless-auto">One-time hostname check</button>
 <p class="hint">Optional diagnostic path for an independently trusted SSH peer. The normal connection does not use this.</p>
 <label for="headless-pin">Trusted remote public fingerprint</label><input id="headless-pin" autocomplete="off" spellcheck="false" maxlength="72" placeholder="msie:v0:…">
 <div class="actions"><button type="button" id="headless-start">Create session offer</button></div>

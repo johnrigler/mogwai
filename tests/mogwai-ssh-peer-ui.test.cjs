@@ -46,13 +46,20 @@ test("cancel during automatic exchange prevents stale answer application",async(
 });
 
 test("live heartbeat keeps the channel open, displays server values and stops explicitly",async()=>{
- const fields=Object.fromEntries(["pin","start","stop","connect","offer","answer","status","result","auto","heartbeat","heartbeat-meta"].map(id=>["headless-"+id,{value:"",textContent:""}]));
+ const fields=Object.fromEntries(["pin","start","stop","connect","offer","answer","status","result","auto","heartbeat","heartbeat-meta","live-box","live-badge"].map(id=>["headless-"+id,{value:"",textContent:"",dataset:{}}]));
  let callbacks,stopped=0;
  bind({document:{getElementById:id=>fields[id]},window:{addEventListener(){}},MSIE:{loadOrCreateKey:async()=>"key"},
   signaling:{RIGLER_PIN:"pinned",serverIdentity:async()=>"server",exchange:async()=>"answer"},
   peer:{create:o=>{callbacks=o;assert.equal(o.heartbeat,true);return {offer:async()=>"offer",answer:async()=>{},stop(){stopped++;}};}}});
- await fields["headless-heartbeat"].onclick();assert.equal(fields["headless-heartbeat"].disabled,true);
- callbacks.onHeartbeat({value:42,sequence:1,generatedAt:1234567890});assert.equal(fields["headless-result"].textContent,"000042");
+ await fields["headless-heartbeat"].onclick();assert.equal(fields["headless-heartbeat"].disabled,true);assert.equal(fields["headless-live-badge"].textContent,"CONNECTING");
+ callbacks.onHeartbeat({value:42,sequence:1,generatedAt:1234567890});assert.equal(fields["headless-result"].textContent,"000042");assert.equal(fields["headless-live-badge"].textContent,"LIVE");
  callbacks.onHeartbeat({value:654321,sequence:2,generatedAt:1234567893});assert.equal(fields["headless-result"].textContent,"654321");assert.match(fields["headless-heartbeat-meta"].textContent,/#2/);assert.equal(stopped,0);
- fields["headless-stop"].onclick();assert.equal(stopped,1);callbacks.onHeartbeat({value:7,sequence:3,generatedAt:1234567896});assert.equal(fields["headless-result"].textContent,"654321");
+ fields["headless-stop"].onclick();assert.equal(stopped,1);assert.equal(fields["headless-live-badge"].textContent,"NOT LIVE");callbacks.onHeartbeat({value:7,sequence:3,generatedAt:1234567896});assert.equal(fields["headless-result"].textContent,"654321");
+});
+
+test("live receiver box is immediately below the single main connection button; old check is advanced",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../app/tools/media-notes/index.html"),"utf8");
+ const main=html.indexOf('id="headless-heartbeat"'),box=html.indexOf('id="headless-live-box"'),optional=html.indexOf('id="crypto-link-panel"'),advanced=html.indexOf('Advanced · one-time hostname');
+ assert(main>=0&&main<box&&box<optional&&optional<advanced&&advanced<html.indexOf('id="headless-auto"'));
+ assert.match(html,/ssh-peer\.js\?rev=heartbeat-live-v2/);assert.match(html,/ssh-peer-ui\.js\?rev=heartbeat-live-v2/);
 });
