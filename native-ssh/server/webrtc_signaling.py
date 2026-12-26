@@ -241,6 +241,28 @@ def diagnostic_record(root, device, value, now=None):
     return True
 
 
+NOTICE_SCHEMA="mogwai-rendezvous-notice-v1"
+NOTICE_TTL=8
+
+
+def pending_join_until(root, device, pins, now):
+    """Read only a short-lived, private notice for the authenticated slot."""
+    try:
+        if type(device) is not int or device not in (1,2) or len(pins)!=2 or type(now) is not int:
+            return None
+        private_root(root)
+        if root.resolve()!=root or read_trusted_peers(root)!=frozenset(pins):
+            return None
+        notice=parse_json(private_file(root/"rendezvous-notice-v1.json",256))
+        if (not isinstance(notice,dict) or set(notice)!={"schema","slot","expiresAt"} or
+            notice["schema"]!=NOTICE_SCHEMA or type(notice["slot"]) is not int or notice["slot"]!=device or
+            type(notice["expiresAt"]) is not int or not now < notice["expiresAt"] <= now+NOTICE_TTL):
+            return None
+        return notice["expiresAt"]
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        return None
+
+
 async def serve_signed(raw, write_answer, key, pins, root):
     """Authenticate and lease before ICE, then maintain original peer lifetime.
 
@@ -256,6 +278,7 @@ async def serve_signed(raw, write_answer, key, pins, root):
         try:
             device=sorted(pins).index(pin)+1
             await _peer.serve(reader,lambda answer:write_answer(signed_answer(key,recipient,request_id,answer)),(key,{pin}),
-                              diagnostics=lambda event: diagnostic_record(root,device,event))
+                              diagnostics=lambda event: diagnostic_record(root,device,event),
+                              join_notice=lambda now: pending_join_until(root,device,pins,now))
         finally:
             reader.feed_eof()

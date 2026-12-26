@@ -25,6 +25,7 @@ HEARTBEAT_INTERVAL = 3
 HEARTBEAT_ACK_TIMEOUT = 12
 HEARTBEAT_RESUME_GRACE = 120
 HEARTBEAT_MAX_PENDING = 4
+JOIN_NOTICE_TTL = 8
 HEARTBEAT_LIMIT = 60
 HEARTBEAT_SESSION_TIMEOUT = HEARTBEAT_INTERVAL * HEARTBEAT_LIMIT + 5
 LABEL = SCHEMA
@@ -61,7 +62,7 @@ def response(raw):
     return None
 
 
-async def serve(reader, write_answer, identity=None, diagnostics=None):
+async def serve(reader, write_answer, identity=None, diagnostics=None, join_notice=None):
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
     peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
@@ -71,6 +72,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None):
     heartbeat_task = None
     live_heartbeat = False
     diagnostic_mode = False
+    notice_mode = False
     diagnostic_count = 0
     sent_sequence = 0
     ack_sequence = 0
@@ -103,8 +105,19 @@ async def serve(reader, write_answer, identity=None, diagnostics=None):
                         continue
                 sent_sequence += 1
                 value = secrets.randbelow(1_000_000)
-                channel.send(json.dumps({"schema": SCHEMA, "type": "heartbeat-result", "sequence": sent_sequence,
-                                         "value": value, "generatedAt": int(time.time())}))
+                generated_at = int(time.time())
+                frame={"schema": SCHEMA, "type": "heartbeat-result", "sequence": sent_sequence,
+                       "value": value, "generatedAt": generated_at}
+                if notice_mode:
+                    pending=None
+                    try:
+                        expiry=join_notice(generated_at)
+                        if type(expiry) is int and generated_at < expiry <= generated_at+JOIN_NOTICE_TTL:
+                            pending=expiry
+                    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+                        pass
+                    frame["pendingJoinUntil"]=pending
+                channel.send(json.dumps(frame))
                 await asyncio.sleep(HEARTBEAT_INTERVAL)
         finally:
             finished.set()
@@ -136,7 +149,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None):
 
         @channel.on("message")
         def message(raw):
-            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count
+            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count, notice_mode
             try:
                 if live_heartbeat:
                     if not session or not session.authorized or not isinstance(raw,str) or len(raw)>1024:
@@ -188,8 +201,13 @@ async def serve(reader, write_answer, identity=None, diagnostics=None):
                             raise ValueError("Unknown peer")
                         return
                     elif (session.authorized and count == 4 and
-                          value in ({"schema": SCHEMA, "type": "heartbeat"},{"schema": SCHEMA, "type": "heartbeat-live"},{"schema": SCHEMA, "type": "heartbeat-live-diagnostic"})):
-                        diagnostic_mode=value["type"]=="heartbeat-live-diagnostic"
+                          value in ({"schema": SCHEMA, "type": "heartbeat"},{"schema": SCHEMA, "type": "heartbeat-live"},
+                                    {"schema": SCHEMA, "type": "heartbeat-live-diagnostic"},{"schema": SCHEMA, "type": "heartbeat-live-notice"},
+                                    {"schema": SCHEMA, "type": "heartbeat-live-diagnostic-notice"})):
+                        diagnostic_mode=value["type"] in ("heartbeat-live-diagnostic","heartbeat-live-diagnostic-notice")
+                        notice_mode=value["type"] in ("heartbeat-live-notice","heartbeat-live-diagnostic-notice")
+                        if notice_mode and join_notice is None:
+                            raise ValueError("Join notice unavailable")
                         if diagnostic_mode and diagnostics is None:
                             raise ValueError("Diagnostics unavailable")
                         live_heartbeat=value["type"]!="heartbeat"

@@ -104,11 +104,16 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
         got_answer = asyncio.get_running_loop().create_future()
         with patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):
             reports=[]
+            notice_calls=[]
+            def notice_handler(now):
+                notice_calls.append(now)
+                return now+8 if len(notice_calls)==1 else None
             def diagnostic_handler(event):
                 import webrtc_signaling
                 reports.append(webrtc_signaling.validate_diagnostic(event))
                 return True
-            task = asyncio.create_task(module.serve(reader, got_answer.set_result, (server, server_pin),diagnostics=diagnostic_handler if mode=="diagnostic" else None))
+            task = asyncio.create_task(module.serve(reader, got_answer.set_result, (server, server_pin),diagnostics=diagnostic_handler if mode in ("diagnostic","diagnostic-notice") else None,
+                 join_notice=notice_handler if mode in ("early-notice","notice","diagnostic-notice") else None))
             peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
             channel = peer.createDataChannel(module.LABEL)
             result = asyncio.get_running_loop().create_future()
@@ -120,8 +125,8 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
             @channel.on("open")
             def opened():
                 nonlocal session
-                if mode in ("early", "early-heartbeat", "early-live", "early-diagnostic"):
-                    channel.send(json.dumps({"schema": module.SCHEMA, "type": "heartbeat-live-diagnostic" if mode=="early-diagnostic" else "heartbeat-live" if mode=="early-live" else "heartbeat" if mode == "early-heartbeat" else "hostname"}))
+                if mode in ("early", "early-heartbeat", "early-live", "early-diagnostic", "early-notice"):
+                    channel.send(json.dumps({"schema": module.SCHEMA, "type": "heartbeat-live-notice" if mode=="early-notice" else "heartbeat-live-diagnostic" if mode=="early-diagnostic" else "heartbeat-live" if mode=="early-live" else "heartbeat" if mode == "early-heartbeat" else "hostname"}))
                 else:
                     session = msie.Session(client, "offerer", msie.sdp_fingerprint(peer.localDescription.sdp),
                                            msie.sdp_fingerprint(peer.remoteDescription.sdp), fp(server))
@@ -129,7 +134,7 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
             @channel.on("message")
             def message(raw):
                 nonlocal suspended_task
-                if mode in ("early", "early-heartbeat", "early-live", "early-diagnostic"):
+                if mode in ("early", "early-heartbeat", "early-live", "early-diagnostic", "early-notice"):
                     if json.loads(raw).get("type") in ("hostname-result","heartbeat-result","diagnostic-ready") and not result.done():
                         result.set_result(raw)
                     return
@@ -140,24 +145,27 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                     channel.send(json.dumps(session.receive_challenge(data)))
                 elif data["type"] == "PROOF":
                     if session.receive_proof(data):
-                        request={"schema":module.SCHEMA,"type":"heartbeat-live-diagnostic" if mode=="diagnostic" else "heartbeat-live" if mode in ("heartbeat-live","heartbeat-no-ack","heartbeat-bad-ack","heartbeat-suspended") else "heartbeat" if mode=="heartbeat" else "hostname"}
+                        request={"schema":module.SCHEMA,"type":"heartbeat-live-diagnostic-notice" if mode=="diagnostic-notice" else "heartbeat-live-notice" if mode=="notice" else "heartbeat-live-diagnostic" if mode=="diagnostic" else "heartbeat-live" if mode in ("heartbeat-live","heartbeat-no-ack","heartbeat-bad-ack","heartbeat-suspended") else "heartbeat" if mode=="heartbeat" else "hostname"}
                         if mode in ("crypto", "crypto-wrong-device"):
                             from test_crypto_identity import fixture
                             device=client.public_key().public_bytes_raw().hex() if mode=="crypto" else other.public_key().public_bytes_raw().hex()
                             request["cryptoIdentity"]=fixture(device,server.public_key().public_bytes_raw().hex())
                         channel.send(json.dumps(request))
-                elif data["type"]=="diagnostic-ready" and mode=="diagnostic":
+                elif data["type"]=="diagnostic-ready" and mode in ("diagnostic","diagnostic-notice"):
                     event={"schema":module.SCHEMA,"type":"direct-diagnostic","sequence":1,"attempt":"a"*32,
                         "pair":"b"*16,"role":"offerer","event":"ice","state":"failed","counts":[0]*8}
                     channel.send(json.dumps(event))
                     channel.send(json.dumps({**event,"sequence":2,"raw":"192.0.2.1"}))
-                elif data["type"]=="diagnostic-result" and mode=="diagnostic":
+                elif data["type"]=="diagnostic-result" and mode in ("diagnostic","diagnostic-notice"):
                     diagnostic_acks.append(data["stored"])
                 elif data["type"] == "heartbeat-result" and not result.done():
                     beats.append(data)
-                    if mode=="diagnostic":
+                    if mode in ("diagnostic","diagnostic-notice"):
                         channel.send(json.dumps({"schema":module.SCHEMA,"type":"heartbeat-ack","sequence":data["sequence"]}))
                         if len(beats)==3:result.set_result((beats,reports,diagnostic_acks))
+                    elif mode=="notice":
+                        channel.send(json.dumps({"schema":module.SCHEMA,"type":"heartbeat-ack","sequence":data["sequence"]}))
+                        if len(beats)==3:result.set_result(beats)
                     elif mode=="heartbeat-live":
                         channel.send(json.dumps({"schema":module.SCHEMA,"type":"heartbeat-ack","sequence":data["sequence"]}))
                         if len(beats)==4:result.set_result(beats)
@@ -207,6 +215,7 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                     reader.feed_eof()
                     await peer.close()
                     await asyncio.wait_for(task, 5)
+                    if mode=="early-notice":self.assertEqual(notice_calls,[])
 
     async def test_real_mutual_hostname(self):
         import socket
@@ -239,6 +248,24 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
         with patch.object(module,"HEARTBEAT_ACK_TIMEOUT",0.20),patch.object(module,"HEARTBEAT_RESUME_GRACE",0.8),patch.object(module,"HEARTBEAT_INTERVAL",0.05):
             beats=await self.run_peer("heartbeat-suspended")
         self.assertEqual([b["sequence"] for b in beats],list(range(1,7)))
+    async def test_join_notice_mode_rejects_before_proof(self):
+        self.assertIsNone(await self.run_peer("early-notice"))
+    async def test_live_join_notice_and_clear_preserve_ack_sequence(self):
+        with patch.object(module,"HEARTBEAT_INTERVAL",0.05):
+            beats=await self.run_peer("notice")
+        self.assertEqual([b["sequence"] for b in beats],[1,2,3])
+        self.assertEqual(beats[0]["pendingJoinUntil"],beats[0]["generatedAt"]+8)
+        self.assertIsNone(beats[1]["pendingJoinUntil"])
+        self.assertIsNone(beats[2]["pendingJoinUntil"])
+        self.assertEqual(set(beats[0]),{"schema","type","sequence","value","generatedAt","pendingJoinUntil"})
+    async def test_join_notice_coexists_with_authenticated_diagnostics(self):
+        with patch.object(module,"HEARTBEAT_INTERVAL",0.08):
+            beats,reports,acks=await self.run_peer("diagnostic-notice")
+        self.assertEqual([b["sequence"] for b in beats],[1,2,3])
+        self.assertEqual(beats[0]["pendingJoinUntil"],beats[0]["generatedAt"]+8)
+        self.assertIsNone(beats[1]["pendingJoinUntil"])
+        self.assertEqual(len(reports),1)
+        self.assertEqual(acks,[True,False])
     async def test_diagnostic_mode_rejects_before_proof(self):
         self.assertIsNone(await self.run_peer("early-diagnostic"))
 

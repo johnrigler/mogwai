@@ -70,6 +70,35 @@ class SignalTests(unittest.TestCase):
             with sig.signal_lease(p,"f"*64,161,pin=first):pass
             self.assertEqual((p/"signaling-replay.json").stat().st_mode&0o777,0o600)
 
+    def test_join_notice_reader_checks_recipient_membership_expiry_and_exact_fields(self):
+        root=Path("/tmp/synthetic-notice-state")
+        pins=frozenset([pin(generate()),pin(generate())])
+        good={"schema":sig.NOTICE_SCHEMA,"slot":2,"expiresAt":108}
+        with patch.object(sig,"private_root"),patch.object(sig,"read_trusted_peers",return_value=pins),patch.object(sig,"private_file") as read:
+            read.return_value=json.dumps(good).encode()
+            self.assertEqual(sig.pending_join_until(root,2,pins,100),108)
+            self.assertIsNone(sig.pending_join_until(root,1,pins,100))
+            self.assertIsNone(sig.pending_join_until(root,2,pins,108))
+            for bad in ({**good,"expiresAt":109},{**good,"slot":True},{**good,"raw":"not allowed"},{**good,"schema":"wrong"}):
+                read.return_value=json.dumps(bad).encode()
+                self.assertIsNone(sig.pending_join_until(root,2,pins,100))
+            read.return_value=json.dumps(good).encode()
+            with patch.object(sig,"read_trusted_peers",return_value=frozenset([pin(generate()),pin(generate())])):
+                self.assertIsNone(sig.pending_join_until(root,2,pins,100))
+    def test_private_join_notice_rejects_symlink_permissions_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve()
+            a,b=pin(generate()),pin(generate())
+            pins=frozenset([a,b])
+            trust=root/"trusted-peers.json";trust.write_text(json.dumps({"a":a,"b":b}));trust.chmod(0o600)
+            path=root/"rendezvous-notice-v1.json"
+            self.assertIsNone(sig.pending_join_until(root,1,pins,100))
+            path.write_text(json.dumps({"schema":sig.NOTICE_SCHEMA,"slot":1,"expiresAt":108}));path.chmod(0o600)
+            self.assertEqual(sig.pending_join_until(root,1,pins,100),108)
+            path.chmod(0o644)
+            self.assertIsNone(sig.pending_join_until(root,1,pins,100))
+            path.unlink();path.symlink_to("/dev/null")
+            self.assertIsNone(sig.pending_join_until(root,1,pins,100))
     def test_diagnostic_records_are_private_bounded_and_reject_raw_fields(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)

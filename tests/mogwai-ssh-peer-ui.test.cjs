@@ -61,7 +61,7 @@ test("live receiver box is immediately below the single main connection button; 
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../app/tools/media-notes/index.html"),"utf8");
  const main=html.indexOf('id="headless-heartbeat"'),box=html.indexOf('id="headless-live-box"'),optional=html.indexOf('id="crypto-link-panel"'),advanced=html.indexOf('Advanced · one-time hostname');
  assert(main>=0&&main<box&&box<optional&&optional<advanced&&advanced<html.indexOf('id="headless-auto"'));
- assert.match(html,/ssh-peer\.js\?rev=heartbeat-diagnostics-v1/);assert.match(html,/ssh-peer-ui\.js\?rev=heartbeat-diagnostics-v1/);
+ assert.match(html,/ssh-peer\.js\?rev=heartbeat-join-notice-v1/);assert.match(html,/ssh-peer-ui\.js\?rev=heartbeat-join-notice-v1/);
 });
 
 function lifecycleFixture({wakeLock,now=()=>100000}={}){
@@ -135,4 +135,47 @@ test("without a visible time reference resumed backlog cannot be called live",as
  await f.run(3000);f.beat(f.sessions[1],42,1,110);
  assert.equal(f.fields["headless-live-badge"].textContent,"LIVE");
  f.fields["headless-stop"].onclick();
+});
+
+function noticeFixture(enabled=true){
+ const ids=["pin","start","stop","connect","offer","answer","status","result","auto","heartbeat","heartbeat-meta","live-box","live-badge","join-notice","join-other"];
+ const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{value:"",textContent:"",dataset:{},hidden:true,disabled:false}]));
+ let joins=0,tick=100000;const timers=new Map(),events={};let seq=0,callbacks;
+ fields["direct-join"]={disabled:false,click(){joins++;this.disabled=true;}};
+ const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(event,fn)=>events[event]=fn};
+ bind({document,window:{addEventListener(){}},now:()=>tick,schedule:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq;},cancel:id=>timers.delete(id),MSIE:{loadOrCreateKey:async()=>"key"},
+   signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},
+   fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCJoinNotices:enabled}})}),
+   peer:{create:o=>{callbacks=o;return {phase:"heartbeat",offer:async()=>"offer",answer:async()=>{},stop(){},refreshHeartbeatDeadline(){}};}}});
+ return {fields,timers,events,document,joins:()=>joins,advance:ms=>tick+=ms,opts:()=>callbacks,
+  beat:(sequence,pendingJoinUntil,generatedAt=100)=>callbacks.onHeartbeat({value:7,sequence,pendingJoinUntil,generatedAt})};
+}
+test("incoming authenticated pending Join appears alongside numbers but never joins automatically",async()=>{
+ const f=noticeFixture();
+ await f.fields["headless-heartbeat"].onclick();assert.equal(f.opts().notices,true);
+ f.beat(1,108);
+ assert.equal(f.fields["headless-result"].textContent,"000007");
+ assert.equal(f.fields["headless-join-notice"].hidden,false);assert.equal(f.joins(),0);
+ f.fields["headless-join-other"].onclick();assert.equal(f.joins(),1);
+ assert.equal(f.fields["headless-join-notice"].hidden,true);
+ f.beat(2,108);assert.equal(f.fields["headless-join-notice"].hidden,true);
+ f.fields["headless-stop"].onclick();
+});
+test("notice expires, clears with null, hide, Stop and disabled capability",async()=>{
+ const f=noticeFixture();await f.fields["headless-heartbeat"].onclick();
+ f.beat(1,108);f.beat(2,null);assert.equal(f.fields["headless-join-notice"].hidden,true);
+ f.beat(3,108);assert.equal(f.fields["headless-join-notice"].hidden,false);
+ f.advance(9000);f.fields["headless-join-other"].onclick();assert.equal(f.joins(),0);
+ f.beat(4,118,110);assert.equal(f.fields["headless-join-notice"].hidden,false);
+ f.document.visibilityState="hidden";f.events.visibilitychange();assert.equal(f.fields["headless-join-notice"].hidden,true);
+ f.fields["headless-stop"].onclick();assert.equal(f.timers.size,0);
+ const old=noticeFixture(false);await old.fields["headless-heartbeat"].onclick();
+ assert.equal(old.opts().notices,false);old.beat(1,108);assert.equal(old.fields["headless-join-notice"].hidden,true);
+ old.fields["headless-stop"].onclick();
+});
+test("Join notice banner is inside the existing live heartbeat box",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../app/tools/media-notes/index.html"),"utf8");
+ const box=html.indexOf('id="headless-live-box"'),count=html.indexOf('id="headless-result"'),notice=html.indexOf('id="headless-join-notice"'),wake=html.indexOf('id="headless-keep-awake"');
+ assert(box>=0&&box<count&&count<notice&&notice<wake);
+ assert.match(html,/id="headless-join-notice" hidden/);
 });

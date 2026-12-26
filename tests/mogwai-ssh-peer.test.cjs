@@ -124,3 +124,41 @@ test("diagnostics require the negotiated authenticated heartbeat channel",async(
   assert.equal(beats[0].value,22);assert.deepEqual(sent.at(-1),{schema:peer.schema,type:"heartbeat-ack",sequence:1});
  }finally{p.stop();}
 });
+
+test("join notice extension is exact, opt-in, short-lived and contains no remote IDs",()=>{
+ const base={schema:peer.schema,type:"heartbeat-result",sequence:1,value:42,generatedAt:100};
+ assert.equal(peer.validateHeartbeat(base,0),true);
+ assert.equal(peer.validateHeartbeat(base,0,true),false);
+ for(const until of [null,101,108]){
+   const frame={...base,pendingJoinUntil:until};
+   assert.equal(peer.validateHeartbeat(frame,0,false),false);
+   assert.equal(peer.validateHeartbeat(frame,0,true),true);
+ }
+ for(const bad of [100,99,109,"108",true,{id:"secret"}]){
+   assert.equal(peer.validateHeartbeat({...base,pendingJoinUntil:bad},0,true),false);
+ }
+ assert.equal(peer.validateHeartbeat({...base,pendingJoinUntil:108,peerId:"secret"},0,true),false);
+});
+test("notice feature negotiates only after pinned verification and ACKs normal sequence",async()=>{
+ const msie=require("../app/tools/media-notes/msie.js"),client=await msie.keyGenerate(),server=await msie.keyGenerate();
+ const serverPin=await msie.fingerprint(await msie.publicHex(server));
+ const line=byte=>"a=fingerprint:sha-256 "+Array(32).fill(byte).join(":")+"\r\n";
+ const a=line("11"),b=line("22"),sent=[],beats=[];
+ const dc={send:v=>sent.push(JSON.parse(v)),close(){}};
+ const pc={createDataChannel:()=>dc,createOffer:async()=>({type:"offer",sdp:a}),setLocalDescription:async v=>pc.localDescription=v,iceGatheringState:"complete",setRemoteDescription:async v=>pc.remoteDescription=v,close(){}};
+ const p=peer.create({peerFactory:()=>pc,msie,identity:{keyPair:client,trustedFingerprint:serverPin},heartbeat:true,diagnostics:true,notices:true,onHeartbeat:v=>beats.push(v)});
+ const waitFor=async n=>{for(let i=0;i<100&&sent.length<n;i++)await new Promise(r=>setTimeout(r,2));assert.equal(sent.length,n);};
+ try{
+  await p.offer();await p.answer(JSON.stringify({schema:peer.schema,type:"answer",sdp:"v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"+b}));dc.onopen();await waitFor(1);
+  const remote=await msie.createSession({keyPair:server,role:"answerer",localFingerprint:"22".repeat(32),remoteFingerprint:"11".repeat(32),trustedFingerprint:await msie.fingerprint(await msie.publicHex(client))});
+  const challenge=await remote.receiveIdentity(sent[0]);dc.onmessage({data:JSON.stringify(remote.identity())});await waitFor(2);dc.onmessage({data:JSON.stringify(challenge)});await waitFor(3);
+  assert(!sent.some(m=>m.type==="heartbeat-live-diagnostic-notice"));
+  const proof=await remote.receiveChallenge(sent[1]);assert.equal(await remote.receiveProof(sent[2]),true);dc.onmessage({data:JSON.stringify(proof)});await waitFor(4);
+  assert.deepEqual(sent[3],{schema:peer.schema,type:"heartbeat-live-diagnostic-notice"});
+  const frame=(sequence,pendingJoinUntil)=>({schema:peer.schema,type:"heartbeat-result",sequence,value:7,generatedAt:100,pendingJoinUntil});
+  for(const [n,until] of [[1,108],[2,null]]){dc.onmessage({data:JSON.stringify(frame(n,until))});await new Promise(setImmediate);}
+  assert.deepEqual(beats.map(v=>v.pendingJoinUntil),[108,null]);
+  assert.deepEqual(sent.slice(4),[1,2].map(sequence=>({schema:peer.schema,type:"heartbeat-ack",sequence})));
+  dc.onmessage({data:JSON.stringify(frame(3,200))});await new Promise(setImmediate);assert.equal(p.phase,"closed");assert.equal(beats.length,2);
+ }finally{p.stop();}
+});

@@ -12,6 +12,32 @@
     const transientStatus=new Set(["No remote heartbeat received; connection closed.","Peer disconnected.","Network connection failed (ICE).",
       "Data channel failed.","Session expired; create a new offer.","Another connection is active. Wait briefly, then retry.",
       "Rigler.org signaling is unavailable. Try again shortly.","ICE gathering timed out.","Connection attempt cancelled or timed out. Retry when ready.","No fresh heartbeat after resume."]);
+    const noticePanel=$("join-notice"),noticeButton=$("join-other"),directJoin=document.getElementById("direct-join");
+    let noticeTimer=null,noticeDeadline=0;
+    function clearNotice(){
+      if(noticeTimer!==null)cancel(noticeTimer);
+      noticeTimer=null;noticeDeadline=0;
+      if(noticePanel)noticePanel.hidden=true;
+      if(noticeButton)noticeButton.disabled=true;
+    }
+    function renderNotice(beat){
+      if(!noticePanel||!noticeButton||!directJoin)return;
+      const estimatedRemoteTime=lastVisibleBeat?lastVisibleBeat.generatedAt+Math.max(0,Math.floor((now()-lastVisibleBeat.receivedAt)/1000)):beat.generatedAt;
+      const ttl=Number.isSafeInteger(beat.pendingJoinUntil)?beat.pendingJoinUntil-Math.max(beat.generatedAt,estimatedRemoteTime):0;
+      if(!visible()||directJoin.disabled||ttl<=0||ttl>8){clearNotice();return;}
+      if(noticeTimer!==null)cancel(noticeTimer);
+      const deadline=now()+ttl*1000;noticeDeadline=deadline;
+      noticePanel.hidden=false;noticeButton.disabled=false;
+      noticeTimer=schedule(()=>{if(noticeDeadline===deadline)clearNotice();},ttl*1000);
+    }
+    if(noticeButton)noticeButton.onclick=()=>{
+      // A notice only points to the existing explicit Join action. A
+      // click still starts the normal signed rendezvous and mutual proof.
+      const permitted=liveWanted&&active&&visible()&&noticeDeadline>now()&&!noticePanel?.hidden&&directJoin&&!directJoin.disabled;
+      clearNotice();
+      if(permitted)directJoin.click();
+    };
+    directJoin?.addEventListener?.("click",clearNotice);
     let diagnosticQueue=[],diagnosticStored=0;
     function diagnosticStatus(message){const el=document.getElementById("direct-diag-status");if(el)el.textContent=message;}
     function flushDiagnostics(){
@@ -24,13 +50,14 @@
       flushDiagnostics();
       if(diagnosticQueue.length)diagnosticStatus("Diagnostics waiting for the authenticated rigler.org connection.");
     });
-    async function diagnosticCapability(signal){
-      if(!signaling?.RIGLER_URL)return false;
+    async function heartbeatCapabilities(signal){
+      if(!signaling?.RIGLER_URL)return {};
       try{
         const response=await fetcher(new URL("../../health",signaling.RIGLER_URL+"/").href,{signal,credentials:"omit",cache:"no-store",redirect:"error"});
-        if(!response.ok)return false;
-        return (await response.json())?.capabilities?.mogwaiWebRTCDiagnostics===true;
-      }catch{return false;}
+        if(!response.ok)return {};
+        const capabilities=(await response.json())?.capabilities;
+        return {diagnostics:capabilities?.mogwaiWebRTCDiagnostics===true,notices:capabilities?.mogwaiWebRTCJoinNotices===true};
+      }catch{return {};}
     }
     function liveState(state,label){if(liveBox)liveBox.dataset.state=state;if(liveBadge)liveBadge.textContent=label;}
     function enableHeartbeat(enabled){if(heartbeatButton)heartbeatButton.disabled=!enabled;}
@@ -68,7 +95,7 @@
     }
     function resetTransport(status,keepLive=false){
       generation++;connecting=false;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
-      clearRetry();clearFresh();lastVisibleBeat=null;
+      clearRetry();clearFresh();clearNotice();lastVisibleBeat=null;
       $("start").disabled=keepLive;$("stop").disabled=!keepLive;$("connect").disabled=true;if($("auto"))$("auto").disabled=keepLive;enableHeartbeat(!keepLive);
       $("offer").value="";$("answer").value="";$("status").textContent=status;
       liveState(keepLive?"connecting":"stopped",keepLive?"CONNECTING":"NOT LIVE");
@@ -138,10 +165,11 @@
         if(ticket!==generation)return;
         const cryptoIdentity=useCrypto?await cryptoLink.forConnection(keyPair):null;
         const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
-        const diagnosticEnabled=heartbeat&&await diagnosticCapability(controller.signal);
+        const capabilities=heartbeat?await heartbeatCapabilities(controller.signal):{};
+        const diagnosticEnabled=capabilities.diagnostics===true,noticesEnabled=capabilities.notices===true;
         if(ticket!==generation)return;
         $("status").textContent="Creating secure WebRTC offer…";
-        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,
+        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,
           onDiagnosticReady:()=>{if(ticket===generation){diagnosticStatus("Authenticated diagnostic channel ready.");flushDiagnostics();}},
           onDiagnosticResult:ack=>{if(ticket===generation){if(ack.stored)diagnosticStored++;diagnosticStatus(ack.stored?"Private diagnostics saved by rigler.org: "+diagnosticStored:"Diagnostic sample rejected or storage unavailable.");}},
           onStatus:status=>{
@@ -155,7 +183,7 @@
             // transport, but do not label them live until the remote time
             // approaches where our last visible reading would now be.
             if(minFreshTime!==null&&beat.generatedAt<minFreshTime)return;
-            flushDiagnostics();clearFresh();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
+            flushDiagnostics();clearFresh();if(noticesEnabled)renderNotice(beat);else clearNotice();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
             liveState("live","LIVE");$("status").textContent="Live · remote heartbeat received.";$("result").textContent=String(beat.value).padStart(6,"0");
             if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
           },
@@ -190,7 +218,7 @@
       if(!liveWanted)return;
       active?.refreshHeartbeatDeadline?.();
       if(!visible()){
-        clearRetry();clearFresh();releaseWake();
+        clearRetry();clearFresh();clearNotice();releaseWake();
         liveState("connecting","BACKGROUND");
         $("status").textContent="Browser may pause WebRTC while the screen is off. It will resume or reconnect when visible.";
         return;
@@ -198,7 +226,7 @@
       requestWake();
       if(!active){scheduleRetry();return;}
       if(active.phase==="heartbeat"){
-        clearFresh();liveState("connecting","RESUMING");
+        clearFresh();clearNotice();liveState("connecting","RESUMING");
         $("status").textContent="Checking for a fresh remote reading…";
         if(heartbeatMeta)heartbeatMeta.textContent="Previous value retained; waiting for a fresh reading.";
         // If the screen went off before any reading was displayed, there

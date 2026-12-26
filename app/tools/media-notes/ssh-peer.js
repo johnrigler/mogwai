@@ -22,13 +22,14 @@
     if(msie.sdpFingerprint(selected)!==expected)throw Error("Invalid SHA-256 peer fingerprint.");
     return selected;
   }
-  function validateHeartbeat(v,last){
-    return exact(v,["schema","type","sequence","value","generatedAt"])&&v.schema===schema&&v.type==="heartbeat-result"&&
+  function validateHeartbeat(v,last,notices=false){
+    return exact(v,["schema","type","sequence","value","generatedAt",...(notices?["pendingJoinUntil"]:[])])&&v.schema===schema&&v.type==="heartbeat-result"&&
       Number.isSafeInteger(v.sequence)&&v.sequence===last+1&&
       Number.isSafeInteger(v.value)&&v.value>=0&&v.value<1000000&&
-      Number.isSafeInteger(v.generatedAt)&&v.generatedAt>=0&&v.generatedAt<=253402300799;
+      Number.isSafeInteger(v.generatedAt)&&v.generatedAt>=0&&v.generatedAt<=253402300799&&
+      (!notices||v.pendingJoinUntil===null||Number.isSafeInteger(v.pendingJoinUntil)&&v.generatedAt<v.pendingJoinUntil&&v.pendingJoinUntil<=v.generatedAt+8);
   }
-  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
+  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,notices=false,onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
     if(heartbeat&&(!identity||cryptoIdentity))throw Error("Heartbeat requires the enrolled device identity.");
     const pc=peerFactory(),channel=pc.createDataChannel(schema);
     let phase="new",timer=null,session=null,queue=Promise.resolve();
@@ -74,7 +75,7 @@
           phase=heartbeat?"heartbeat":"hostname";
           onStatus(heartbeat?"Peer proof and pin verified; waiting for remote heartbeat.":"Peer proof and pin verified; requesting hostname.");
           if(heartbeat)heartbeatDeadline();
-          reply=heartbeat?{schema,type:diagnostics?"heartbeat-live-diagnostic":"heartbeat-live"}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
+          reply=heartbeat?{schema,type:"heartbeat-live"+(diagnostics?"-diagnostic":"")+(notices?"-notice":"")}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
         }else return stop();
         if(phase!=="closed")channel.send(JSON.stringify(reply));
       }else if(phase==="heartbeat"){
@@ -85,7 +86,7 @@
            Number.isSafeInteger(value.sequence)&&value.sequence>=1&&value.sequence<=128&&typeof value.stored==="boolean"){
           onDiagnosticResult(value);return;
         }
-        if(!session.authorized||!validateHeartbeat(value,lastBeat))return stop("Invalid or out-of-order remote heartbeat.");
+        if(!session.authorized||!validateHeartbeat(value,lastBeat,notices))return stop("Invalid or out-of-order remote heartbeat.");
         lastBeat=value.sequence;channel.send(JSON.stringify({schema,type:"heartbeat-ack",sequence:lastBeat}));heartbeatDeadline();onStatus("Live · remote heartbeat received.");onHeartbeat(value);
       }else if(phase==="hostname"){
         if(!session.authorized||!exact(value,cryptoIdentity?["schema","type","hostname","cryptoAddress"]:["schema","type","hostname"])||value.schema!==schema||

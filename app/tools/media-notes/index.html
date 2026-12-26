@@ -70,11 +70,11 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="dialogue-core.js?rev=1"></script>
 <script defer src="pairing.js?rev=3"></script>
 <script defer src="cue-test.js?rev=1"></script>
-<script defer src="ssh-peer.js?rev=heartbeat-diagnostics-v1"></script>
+<script defer src="ssh-peer.js?rev=heartbeat-join-notice-v1"></script>
 <script defer src="peer-identity-ui.js"></script>
 <script defer src="ssh-signaling.js"></script>
 <script defer src="crypto-link-ui.js?rev=2"></script>
-<script defer src="ssh-peer-ui.js?rev=heartbeat-diagnostics-v1"></script>
+<script defer src="ssh-peer-ui.js?rev=heartbeat-join-notice-v1"></script>
 <script defer src="rendezvous.js?rev=direct-peer-restart-v1"></script>
 <script defer src="rendezvous-ui.js?rev=direct-peer-restart-v1"></script>
 <link rel="stylesheet" href="pairing.css">
@@ -147,6 +147,10 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <output id="headless-result" aria-live="polite">—</output>
 <p id="headless-status" class="hint" role="status">Ready. Tap Connect live.</p>
 <p id="headless-heartbeat-meta" class="hint">Remote value and generation time appear here.</p>
+<div id="headless-join-notice" hidden style="margin-top:.75rem;padding:.65rem;border:1px solid #efb674;border-radius:.5rem">
+<p class="hint" role="status">Your other enrolled device wants to connect. Join only if you intended this request.</p>
+<button class="primary" type="button" id="headless-join-other" disabled>Join other device</button>
+</div>
 </div>
 <label><input type="checkbox" id="headless-keep-awake"> Keep screen awake while live (uses more battery)</label>
 <p id="headless-wake-status" class="hint">Display uses normal power settings.</p>
