@@ -117,3 +117,14 @@ input[type=checkbox],#daisy-remember-token,#remember{display:inline-block;flex:0
 .mail-header{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}
 .mail-header p{margin:3px 0}
 #mail-remember{display:inline-block;flex:0 0 18px;width:18px;height:18px;padding:0;margin:0;accent-color:var(--accent)}
+
+@media(max-width:760px) {
+  .launcher .tool-tile strong {font-size:21px}
+  .launcher .tool-tile small {font-size:16px}
+  .launcher .tool-tile a, .launcher .tile-action {font-size:17px}
+  .launcher .tool-tile a {min-height:46px; margin-top:2px}
+  .target-bar, .target-bar button, #fileproxy-state {font-size:16px}
+  .target-bar button {min-height:48px}
+  .target-settings select, .target-settings input, .target-settings label {font-size:17px}
+  .target-settings button, .target-settings summary {font-size:17px; min-height:48px}
+}

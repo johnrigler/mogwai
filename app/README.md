@@ -57,8 +57,13 @@ the original item in Mogwai.
 
 The launcher groups Chisel (using the saved Chisel address), Recorder, Image
 Factory and Lantern. The homepage link returns to the Mogwai launcher.
-Mogwai checks the selected profile's Lantern `/health` and FileProxy
-`/ping` on launch and when Check servers is selected. Lantern's launch link
+Mogwai checks the selected profile's Lantern `/health` on Home and when
+Check servers is selected. The menu's Ping row checks FileProxy `/ping`
+every 30 seconds while the page is visible. Tap it for an immediate check.
+The number is the HTTPS request and JSON response time, not ICMP, SSH or
+WebRTC. A short-lived per-tab result carries across screens. A hidden page
+pauses polling, then refreshes an expired result on return. No background
+service, token or response payload is used. Lantern's launch link
 appears only after a valid Lantern response. A reachable API does not prove
 that game files or Frotz are installed.
 

@@ -6,9 +6,11 @@ const vm = require("node:vm");
 const read = path => fs.readFileSync(require("node:path").join(__dirname, "..", path), "utf8");
 const source = read("app/menu.js");
 
-function fixture(home = true, matches = true) {
+function fixture(home = true, matches = true, targets) {
   class Element extends EventTarget {
     attrs = new Map();
+    dataset = {};
+    append(...children) { this.children = children; }
     setAttribute(k, v) { this.attrs.set(k, v); }
     getAttribute(k) { return this.attrs.get(k); }
     hasAttribute(k) { return this.attrs.has(k); }
@@ -26,6 +28,8 @@ function fixture(home = true, matches = true) {
   document.querySelector = () => header;
   header.querySelector = () => actions;
   header.prepend = button => { header.button = button; };
+  header.insertBefore = el => { header.ping = el; };
+  window.MogwaiTargets = targets;
   header.contains = el => el === header.button || el === actions;
   actions.querySelector = selector => ({"#update-app": home, "#tools": home && tools, a: link})[selector];
   actions.insertBefore = el => { actions.update = el; };
@@ -107,6 +111,28 @@ test("the menu ships offline and its version follows the share receiver", () => 
     const html = read("app/" + path + "index.html");
     assert.match(html, /class="(?:toolbar )?mogwai-menu"/);
     assert.match(html, /class="header-actions"/);
+    assert.ok(html.indexOf("targets.js") >= 0 && html.indexOf("targets.js") < html.indexOf("menu.js"));
     assert.ok(html.indexOf("menu.js") >= 0 && html.indexOf("menu.js") < html.indexOf("qr-scan.js"));
   }
+});
+
+test("the network row remains outside the menu and a tap checks the current host", () => {
+  let publish, taps = 0;
+  const ui = fixture(false, true, {watchPing: fn => { publish = fn; }, ping: () => taps++});
+  const row = ui.header.ping;
+  const base = "https://rigler.org/fileproxy/";
+  publish({base, ok:true, ms:87, at:100000});
+  assert.equal(row.children[0].textContent, "rigler.org");
+  assert.equal(row.children[1].textContent, "87 ms");
+  assert.match(row.getAttribute("aria-label"), /FileProxy/);
+  ui.swipe(1, 45);
+  ui.swipe(1, -45);
+  assert.equal(ui.open(), false);
+  row.emit("click");
+  assert.equal(taps, 1);
+  publish({base, message:"Not verified · timeout", at:100001});
+  assert.equal(row.children[1].textContent, "Unverified");
+  publish({base, message:"Offline"});
+  assert.equal(row.children[1].textContent, "Offline");
+  assert.match(read("app/menu.css"), /:not\(\.menu-toggle, \.header-actions, \.network-ping\)/);
 });

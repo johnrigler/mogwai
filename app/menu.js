@@ -32,6 +32,31 @@
   toggle.setAttribute("aria-controls", actions.id);
   header.prepend(toggle);
 
+  const targets = window.MogwaiTargets;
+  if (targets?.watchPing) {
+    const ping = document.createElement("button");
+    ping.type = "button";
+    ping.className = "network-ping";
+    const host = document.createElement("span");
+    const result = document.createElement("span");
+    result.setAttribute("role", "status");
+    const action = document.createElement("span");
+    action.textContent = "Ping";
+    ping.append(host, result, action);
+    header.insertBefore(ping, actions);
+    ping.addEventListener("click", targets.ping);
+    targets.watchPing(({base, message, ok, ms, at}) => {
+      const name = base ? new URL(base).host : "FileProxy";
+      const text = ok ? ms + " ms" : message.startsWith("Not verified") ? "Unverified" : message;
+      host.textContent = name;
+      result.textContent = text;
+      ping.dataset.state = ok ? "ok" : message === "Checking…" ? "pending" : "failed";
+      const time = at ? " · Checked " + new Date(at).toLocaleTimeString() : "";
+      ping.title = name + " · FileProxy · " + text + time + " · Tap to check";
+      ping.setAttribute("aria-label", ping.title);
+    });
+  }
+
   function show(open) {
     if (toggle.getAttribute("aria-expanded") === String(open)) return;
     toggle.setAttribute("aria-expanded", String(open));

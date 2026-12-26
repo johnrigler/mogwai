@@ -171,6 +171,7 @@ $("start").addEventListener("click",start);$("stop").addEventListener("click",st
 window.addEventListener("beforeunload",()=>{if(cameraRecorder&&cameraRecorder.state!=="inactive")cameraRecorder.stop();if(recorder&&recorder.state!=="inactive")recorder.stop();reset();if(downloadUrl)URL.revokeObjectURL(downloadUrl);if(cameraDownloadUrl)URL.revokeObjectURL(cameraDownloadUrl)});
 })();
 </script>
+<script defer src="../targets.js"></script>
 <script defer src="../menu.js"></script>
 <script defer src="../qr-scan.js?rev=6"></script>
 <script defer src="../tools/media-notes/qrcode.min.js"></script>

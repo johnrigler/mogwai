@@ -35,3 +35,92 @@ test("Lantern previews use the selected server's game catalogue, including addit
   assert.equal(healthy.games[0].mark,"III");
   assert.equal(healthy.games.length,1);
 });
+
+function monitor(session = new Map(), profile = null, start = 100000) {
+  const events = new EventTarget(), document = new EventTarget();
+  document.hidden = false;
+  document.getElementById = () => null;
+  const timers = new Map(), results = [], calls = [];
+  let now = start, serial = 0;
+  const navigator = {onLine:true};
+  const state = vm.createContext({document, navigator, URL, AbortController,
+    Date: {now: () => now},
+    addEventListener: events.addEventListener.bind(events),
+    localStorage: {getItem: () => profile && JSON.stringify({profiles:[profile], active:0})},
+    sessionStorage: {getItem: k => session.get(k), setItem: (k,v) => session.set(k,v)},
+    setTimeout: (fn, ms) => {timers.set(++serial,{fn, due:now+ms}); return serial;},
+    clearTimeout: id => timers.delete(id),
+    fetch: async (url, options) => {
+      calls.push({url,options});
+      now += 53;
+      return {ok:true, json:async () => ({ok:true, ignored:"not for storage"})};
+    }});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../app/targets.js"),"utf8"),state);
+  const targets = state.MogwaiTargets;
+  targets.watchPing(result => results.push(result));
+  function advance(ms) {
+    now += ms;
+    for (const [id,t] of [...timers]) if (t.due <= now) {timers.delete(id); t.fn();}
+  }
+  function hide(hidden) {
+    document.hidden = hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+  return {events, targets, session, calls, results, advance, hide, navigator, timers};
+}
+const settle = () => new Promise(setImmediate);
+
+test("same-tab navigation carries the last result and the next check's deadline", async () => {
+  const first = monitor();
+  first.targets.ping();
+  await settle();
+  assert.equal(first.calls.length, 1);
+  assert.equal(first.calls[0].url, "https://rigler.org/fileproxy/ping");
+  assert.equal(first.calls[0].options.credentials, "omit");
+  assert.equal(first.calls[0].options.cache, "no-store");
+  assert.equal(first.results.at(-1).ms, 53);
+  assert.ok(!JSON.stringify([...first.session]).includes("not for storage"));
+  first.events.dispatchEvent(new Event("pagehide"));
+  assert.equal(first.timers.size, 0);
+  const next = monitor(first.session, null, first.results.at(-1).at);
+  assert.equal(next.calls.length, 0);
+  assert.equal(next.results.at(-1).ms, 53);
+  next.advance(30053);
+  await settle();
+  assert.equal(next.calls.length, 1);
+  next.targets.ping();
+  await settle();
+  assert.equal(next.calls.length, 2);
+});
+
+test("hidden tabs pause, waking checks stale data and reconnecting checks immediately", async () => {
+  const ui = monitor();
+  await settle();
+  ui.hide(true);
+  ui.advance(120000);
+  assert.equal(ui.calls.length, 1);
+  ui.hide(false);
+  await settle();
+  assert.equal(ui.calls.length, 2);
+  ui.navigator.onLine = false;
+  ui.events.dispatchEvent(new Event("offline"));
+  assert.equal(ui.results.at(-1).message, "Offline");
+  ui.advance(60000);
+  assert.equal(ui.calls.length, 2);
+  ui.navigator.onLine = true;
+  ui.events.dispatchEvent(new Event("online"));
+  await settle();
+  assert.equal(ui.calls.length, 3);
+  assert.equal(ui.results.at(-1).ok, true);
+});
+
+test("a different profile cannot inherit a successful ping from rigler.org", async () => {
+  const ui = monitor();
+  await settle();
+  const next = monitor(ui.session, {name:"New",fileproxy:"https://example.test/api/"});
+  assert.equal(next.calls[0].url, "https://example.test/api/ping");
+  await settle();
+  const none = monitor(next.session, {name:"Lantern only",lantern:"https://example.test/lantern/"});
+  assert.equal(none.calls.length, 0);
+  assert.equal(none.results.at(-1).message, "Not configured");
+});

@@ -2,7 +2,6 @@
   "use strict";
   const refresh = document.getElementById("refresh");
   const status = document.getElementById("feed");
-  const map = document.getElementById("map");
   const table = document.querySelector("table");
   const body = table.querySelector("tbody");
   const count = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString() : "—";
@@ -47,20 +46,10 @@
       });
       if (!response.ok) throw Error("Feed unavailable");
       snapshot = render(await response.json());
-      map.hidden = true;
-      map.removeAttribute("src");
       status.textContent = snapshot;
     } catch {
-      if (snapshot) {
-        status.textContent = "Refresh failed. Last snapshot: " + snapshot;
-      } else if (navigator.onLine === false) {
-        status.textContent = "Offline. Reconnect and refresh to see the network.";
-      } else {
-        // The site's own map can read its feed even if a cross-origin fetch fails.
-        status.textContent = "";
-        map.hidden = false;
-        map.src = "https://arcade-nodes.com/network.html#@arcade_v1";
-      }
+      status.textContent = snapshot ? "Refresh failed. Last snapshot: " + snapshot :
+        "Open the live map to view this network directly.";
     } finally {
       clearTimeout(timeout);
       refresh.disabled = false;

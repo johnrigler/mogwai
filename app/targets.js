@@ -66,6 +66,7 @@
   async function health(base, service, fetcher = root.fetch.bind(root)) {
     if (!base) return {ok:false,message:"Not configured"};
     const url = new URL(service === "lantern" ? "health" : "ping", endpoint(base));
+    const started = Date.now();
     const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 8000);
     try {
       const response = await fetcher(url.href,{signal:controller.signal,cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",...fetchOptions(url)});
@@ -76,7 +77,7 @@
         const previews=gamePreviews(body.games||{}), games=previews.filter(g=>g.present===true).length;
         return {ok:true,games:previews,message:body.dfrotz && games ? "Available · " + games + " game(s)" : "Server online · game runtime/files not confirmed"};
       }
-      return {ok:true,message:"Available"};
+      return {ok:true,ms:Math.max(0, Date.now() - started),message:"Available"};
     } catch(error) {
       return {ok:false,message:"Not verified · " + (error.name === "AbortError" ? "timeout" : error.message)};
     } finally { clearTimeout(timeout); }
@@ -88,7 +89,81 @@
     if (!active().fileproxy) throw Error("No FileProxy configured for this target");
     return new URL("youtube-metadata", active().fileproxy).href;
   }
-  root.MogwaiTargets = {endpoint, profile, config, defaults, fetchOptions, lanternURL, health, active, metadataURL, gamePreviews, renderLanternPreview};
+  // One foreground probe shared by the menu and Home. Only a short-lived
+  // result, never a credential or response body, crosses page navigation.
+  const interval = 30000, pingKey = "mogwai.ping.v1";
+  let last, pending, timer, listener;
+  function publish(result) {
+    const output = root.document.getElementById("fileproxy-state");
+    if (output) output.textContent = "FileProxy · " + result.message;
+    listener?.(result);
+  }
+  function resumePing(force = false) {
+    clearTimeout(timer);
+    const base = active().fileproxy;
+    if (root.document.hidden) return;
+    if (!base || root.navigator.onLine === false) {
+      pending = null;
+      publish({base, message:base ? "Offline" : "Not configured"});
+      return;
+    }
+    if (pending?.base === base) return;
+    if (!force && last?.base === base) {
+      const age = Date.now() - last.at;
+      if (age >= 0 && age < interval) {
+        publish(last);
+        timer = setTimeout(resumePing, interval - age);
+        return;
+      }
+    }
+    const request = pending = {base};
+    publish({base, message:"Checking…"});
+    health(base, "fileproxy").then(result => {
+      if (pending !== request || active().fileproxy !== base) return;
+      pending = null;
+      last = {...result, base, at:Date.now()};
+      try {
+        root.sessionStorage.setItem(pingKey, JSON.stringify({base, at:last.at, ms:last.ms}));
+      } catch {}
+      if (!root.document.hidden) {
+        publish(last);
+        timer = setTimeout(resumePing, interval);
+      }
+    });
+  }
+  function watchPing(callback) {
+    listener = callback;
+    try {
+      const cached = JSON.parse(root.sessionStorage.getItem(pingKey));
+      if (cached?.base === active().fileproxy && Number.isSafeInteger(cached.at) && (!last || last.at < cached.at)) {
+        const ok = Number.isSafeInteger(cached.ms) && cached.ms >= 0 && cached.ms <= 8000;
+        last = {base:cached.base, at:cached.at, ok, ms:ok ? cached.ms : undefined,
+          message:ok ? "Available" : "Not verified"};
+      }
+    } catch {}
+    root.document.addEventListener("visibilitychange", () => {
+      if (root.document.hidden) { clearTimeout(timer); pending = null; }
+      else resumePing();
+    });
+    root.addEventListener("pagehide", () => { clearTimeout(timer); pending = null; });
+    root.addEventListener("pageshow", event => {
+      if (event.persisted) {
+        try {
+          const saved = root.localStorage.getItem(KEY);
+          const restored = saved ? config(JSON.parse(saved)) : defaults();
+          if (JSON.stringify(restored) !== JSON.stringify(state)) {
+            state = restored;
+            if (root.document.getElementById("target-select")) { render(); check(); }
+          }
+        } catch {}
+      }
+      resumePing();
+    });
+    root.addEventListener("offline", () => { last = null; resumePing(); });
+    root.addEventListener("online", () => resumePing(true));
+    resumePing();
+  }
+  root.MogwaiTargets = {watchPing, ping:() => resumePing(true), endpoint, profile, config, defaults, fetchOptions, lanternURL, health, active, metadataURL, gamePreviews, renderLanternPreview};
   if (!root.document) return;
   const $ = id => root.document.getElementById(id);
   if (!$("target-select")) return;
@@ -107,15 +182,13 @@
     updateLanternPreviews(gamePreviews());
     $("lantern-launch").hidden=true; $("lantern-launch").removeAttribute("href");
     $("lantern-state").textContent=p.lantern?"Checking…":"Not configured";
-    $("fileproxy-state").textContent=p.fileproxy?"FileProxy · Checking…":"FileProxy · Not configured";
-    await Promise.all([health(p.lantern,"lantern").then(result=>{
+    resumePing(true);
+    await health(p.lantern,"lantern").then(result=>{
       if(token!==serial)return;
       $("lantern-state").textContent=result.message;
       if(result.ok)updateLanternPreviews(result.games);
       if(result.ok){$("lantern-launch").href=lanternURL(p.lantern);$("lantern-launch").hidden=false;}
-    }),health(p.fileproxy,"fileproxy").then(result=>{
-      if(token===serial)$("fileproxy-state").textContent="FileProxy · "+result.message;
-    })]);
+    });
   }
   function apply(next) {
     state=config(next);
