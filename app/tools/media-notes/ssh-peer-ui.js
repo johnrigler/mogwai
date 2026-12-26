@@ -3,26 +3,29 @@
   function bind({document,MSIE,peer,window,signaling,fetcher,cryptoLink}){
     const $=id=>document.getElementById("headless-"+id);
     let active=null,generation=0,aborter=null;
+    const heartbeatButton=$("heartbeat"), heartbeatMeta=$("heartbeat-meta");
+    function enableHeartbeat(enabled){if(heartbeatButton)heartbeatButton.disabled=!enabled;}
+    function clearResult(){ $("result").textContent=""; if(heartbeatMeta)heartbeatMeta.textContent=""; }
     function close(status="Session closed."){
       generation++;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
-      $("start").disabled=false;$("stop").disabled=true;$("connect").disabled=true;if($("auto"))$("auto").disabled=false;
+      $("start").disabled=false;$("stop").disabled=true;$("connect").disabled=true;if($("auto"))$("auto").disabled=false;enableHeartbeat(true);
       $("offer").value="";$("answer").value="";$("status").textContent=status;
     }
     $("start").onclick=async()=>{
       close("Creating local offer…");
-      $("result").textContent="";
+      clearResult();
       const pin=$("pin").value.trim();
       if(!/^msie:v0:[a-f0-9]{64}$/.test(pin)){
         $("status").textContent="Enter an independently verified remote fingerprint first.";
         return;
       }
       const ticket=generation;
-      $("start").disabled=true;$("stop").disabled=false;if($("auto"))$("auto").disabled=true;
+      $("start").disabled=true;$("stop").disabled=false;if($("auto"))$("auto").disabled=true;enableHeartbeat(false);
       try{
         const keyPair=await MSIE.loadOrCreateKey();
         if(ticket!==generation)return;
         active=peer.create({identity:{keyPair,trustedFingerprint:pin},
-          onStatus:status=>{if(ticket===generation){$("status").textContent=status;if(active?.phase==="closed"){$("start").disabled=false;$("connect").disabled=true;$("stop").disabled=true;if($("auto"))$("auto").disabled=false;}}},
+          onStatus:status=>{if(ticket===generation){$("status").textContent=status;if(active?.phase==="closed"){$("start").disabled=false;$("connect").disabled=true;$("stop").disabled=true;if($("auto"))$("auto").disabled=false;enableHeartbeat(true);}}},
           onHostname:hostname=>{if(ticket===generation)$("result").textContent=hostname;}});
         const offer=await active.offer();
         if(ticket!==generation)return;
@@ -31,11 +34,11 @@
       }catch{if(ticket===generation)close("Offer unavailable; Web Crypto, storage or WebRTC failed.");}
     };
     if($("auto")&&signaling){
-      const connect=async(useCrypto=false)=>{
+      const connect=async(useCrypto=false,heartbeat=false)=>{
         close("Checking rigler.org’s public identity…");
-        $("result").textContent="";
+        clearResult();
         const ticket=generation;
-        $("auto").disabled=true;$("start").disabled=true;$("stop").disabled=false;
+        $("auto").disabled=true;$("start").disabled=true;$("stop").disabled=false;enableHeartbeat(false);
         const controller=new AbortController();aborter=controller;
         const timeout=setTimeout(()=>controller.abort(),45000);
         try{
@@ -45,12 +48,17 @@
           const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
           if(ticket!==generation)return;
           $("status").textContent="Creating secure WebRTC offer…";
-          active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,
+          active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,
             onStatus:status=>{
               if(ticket===generation){
                 $("status").textContent=status;
                 if(active?.phase==="closed")close(status);
               }
+            },
+            onHeartbeat:beat=>{
+              if(ticket!==generation)return;
+              $("result").textContent=String(beat.value).padStart(6,"0");
+              if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
             },
             onHostname:(hostname,address)=>{
               if(ticket===generation){
@@ -70,6 +78,7 @@
         }finally{clearTimeout(timeout);}
       };
       $("auto").onclick=()=>connect(false);
+      if(heartbeatButton)heartbeatButton.onclick=()=>connect(false,true);
       const linked=document.getElementById("crypto-link-connect");if(linked&&cryptoLink)linked.onclick=()=>connect(true);
     }
     $("connect").onclick=async()=>{
