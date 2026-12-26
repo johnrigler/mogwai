@@ -3,15 +3,27 @@
   function bind({document,window,msie,signaling,rendezvous,fetcher}){
     const $=id=>document.getElementById("direct-"+id);
     if(!$("join")||!rendezvous||!signaling)return;
-    let active=null,generation=0,hiddenAt=null,lastShownAt=null;
+    let active=null,generation=0,hiddenAt=null,lastShownAt=null,route="unknown";
     const visible=()=>document.visibilityState!=="hidden";
     const staleAfter=12000;
     function state(label,kind){
       $("box").dataset.state=kind;
       $("badge").textContent=label;
     }
+    function renderRoute(){
+      if(route==="relay"){
+        $("status").textContent="Authenticated device WebRTC through a PeerJS TURN relay.";
+        state("LIVE · RELAYED","live");
+      }else if(route==="direct"){
+        $("status").textContent="Direct device-to-device WebRTC · peer identity verified.";
+        state("LIVE · DIRECT","live");
+      }else{
+        $("status").textContent="Verified device WebRTC · determining selected network route.";
+        state("LIVE · WEBRTC","live");
+      }
+    }
     function finish(message,notifyServer=true){
-      generation++;const old=active;active=null;hiddenAt=null;lastShownAt=null;old?.stop(message,notifyServer);
+      generation++;const old=active;active=null;hiddenAt=null;lastShownAt=null;route="unknown";old?.stop(message,notifyServer);
       $("status").textContent=message;state("NOT LIVE","stopped");
       $("join").disabled=false;$("stop").disabled=true;
     }
@@ -28,6 +40,7 @@
           if(phase==="closed"){active=null;generation++;$("join").disabled=false;$("stop").disabled=true;state("NOT LIVE","stopped");}
         },
         onPeer:pin=>{if(ticket===generation)$("peer").textContent="Enrolled peer · "+pin;},
+        onTransport:value=>{if(ticket===generation){route=value;if(lastShownAt!==null&&visible())renderRoute();}},
         onHeartbeat:beat=>{
           if(ticket!==generation)return;
           if(!visible())return;
@@ -38,8 +51,7 @@
           hiddenAt=null;lastShownAt=now;
           $("result").textContent=String(beat.value).padStart(6,"0");
           $("meta").textContent="Peer message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
-          $("status").textContent="Direct device-to-device WebRTC · peer identity verified.";
-          state("LIVE · DIRECT","live");
+          renderRoute();
         }});
       active.start();
     };

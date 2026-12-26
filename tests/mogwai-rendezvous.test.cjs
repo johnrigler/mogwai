@@ -55,14 +55,20 @@ async function broker(){
 }
 test("actual signed introduction and both roles produce independent peer heartbeats",async()=>{
   const b=await broker(),keys=await Promise.all([MSIE.keyGenerate(),MSIE.keyGenerate()]),factory=fakePeers();
-  const received=[[],[]],peers=[],statuses=[[],[]];
+  const received=[[],[]],peers=[],statuses=[[],[]],configs=[],routes=[[],[]];
   try{
     for(let i=0;i<2;i++){
-      let c=RV.create({msie:{...MSIE,loadOrCreateKey:async()=>keys[i]},signaling:b.signaling,fetcher:b.fetcher,peerFactory:factory,
+      let c=RV.create({msie:{...MSIE,loadOrCreateKey:async()=>keys[i]},signaling:b.signaling,fetcher:b.fetcher,peerFactory:config=>{configs.push(config);const p=factory();p.getStats=async()=>new Map([
+          ["t",{type:"transport",selectedCandidatePairId:"p"}],
+          ["p",{type:"candidate-pair",state:"succeeded",localCandidateId:"l",remoteCandidateId:"r",bytesSent:12,bytesReceived:12}],
+          ["l",{type:"local-candidate",candidateType:i===0?"relay":"host"}],
+          ["r",{type:"remote-candidate",candidateType:"host"}]
+        ]);return p;},onTransport:v=>routes[i].push(v),
        pollInterval:8,beatInterval:20,beatTimeout:1000,onHeartbeat:v=>received[i].push(v),onStatus:(m,s)=>statuses[i].push([m,s])});peers.push(c);
     }
     await Promise.all(peers.map(x=>x.start()));
     await until(()=>received.every(x=>x.length>=3));
+    assert.deepEqual(configs,[RV.peerJsIceConfig(),RV.peerJsIceConfig()]);assert.deepEqual(routes,[["relay"],["direct"]]);
     const n=b.count(),before=received.map(x=>x.length);b.stopBroker();
     await until(()=>received.every((x,i)=>x.length>before[i]));
     assert.equal(b.count(),n);
@@ -94,7 +100,9 @@ test("backgrounded direct panel is never LIVE on an old heartbeat and needs expl
   }});
   elements["direct-join"].onclick();
   options.onHeartbeat({value:123,sequence:1,generatedAt:1});
-  assert.equal(elements["direct-badge"].textContent,"LIVE · DIRECT");
+  assert.equal(elements["direct-badge"].textContent,"LIVE · WEBRTC");
+  options.onTransport("direct");assert.equal(elements["direct-badge"].textContent,"LIVE · DIRECT");
+  options.onTransport("relay");assert.equal(elements["direct-badge"].textContent,"LIVE · RELAYED");
   doc.visibilityState="hidden";events.visibilitychange();
   assert.equal(elements["direct-badge"].textContent,"WAITING · BACKGROUND");
   options.onHeartbeat({value:456,sequence:2,generatedAt:2});
@@ -110,5 +118,13 @@ test("candidate summaries contain counts only, not addresses or credentials",()=
          "a=candidate:2 1 tcp 12 random.local 9 typ host\r\n"+
          "a=candidate:3 1 udp 11 203.0.113.9 1000 typ srflx raddr 192.0.2.5\r\n";
  assert.deepEqual(RV.candidateCounts(s),[2,1,0,0,1,2,1,0]);
- assert.equal(RV.failureCode("Direct network failed. Try both devices on same Wi-Fi."),"network");
+ assert.equal(RV.failureCode("WebRTC network path failed with PeerJS ICE servers."),"network");
+});
+
+test("exact PeerJS 1.5.0 default ICE servers and public TURN fallback",()=>{
+ const c=RV.peerJsIceConfig();
+ assert.deepEqual(c,{iceServers:[{urls:"stun:stun.l.google.com:19302"},
+ {urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}],sdpSemantics:"unified-plan"});
+ c.iceServers.length=0;
+ assert.equal(RV.peerJsIceConfig().iceServers.length,2);
 });

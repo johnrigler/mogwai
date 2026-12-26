@@ -18,6 +18,15 @@
   }
   // Return aggregate ICE metadata only, never candidate addresses, SDP,
   // network URL, credentials or free-form browser error messages.
+  // Exact default ICE configuration in PeerJS v1.5.0 lib/util.ts.
+  // The authenticated rigler.org signaling broker remains independent.
+  // TURN is an encrypted transport fallback, not a direct network path.
+  function peerJsIceConfig(){
+    return {iceServers:[
+      {urls:"stun:stun.l.google.com:19302"},
+      {urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}
+    ],sdpSemantics:"unified-plan"};
+  }
   function candidateCounts(sdp){
     const c=[0,0,0,0,0,0,0,0],kinds=["host","srflx","prflx","relay"];
     if(typeof sdp!=="string")return c;
@@ -78,7 +87,7 @@
       throw Error("Peer description does not match this introduction.");
     return sdpValid(p.sdp,msie);
   }
-  function create({msie,signaling,fetcher,peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},onPeer=()=>{},onHeartbeat=()=>{},
+  function create({msie,signaling,fetcher,peerFactory=config=>new RTCPeerConnection(config),onStatus=()=>{},onPeer=()=>{},onHeartbeat=()=>{},onTransport=()=>{},
       beatInterval=3000,beatTimeout=12000,pollInterval=2000,onDiagnostic=()=>{}}={}){
     let pc=null,channel=null,session=null,phase="new",queue=Promise.resolve(),join=null,keyPair=null,serverPublicKey=null;
     let timer=null,beats=null,stale=null,nextBeat=0,lastBeat=0,closed=false;
@@ -102,12 +111,16 @@
             if(v.selected||v.nominated&&v.state==="succeeded")selected=v;
           }
           if(selectedId&&report.get(selectedId))selected=report.get(selectedId);
-          let kind="none";
+          let kind="none",route="unknown";
           if(selected){
-            const value=report.get(selected.localCandidateId)?.candidateType;
-            kind=["host","srflx","prflx","relay"].includes(value)?value:"other";
+            const local=report.get(selected.localCandidateId)?.candidateType,remote=report.get(selected.remoteCandidateId)?.candidateType;
+            const known=["host","srflx","prflx","relay"];
+            if(local==="relay"||remote==="relay"){kind="relay";route="relay";}
+            else if(known.includes(local)&&known.includes(remote)){kind=local;route="direct";}
+            else kind="other";
             counts[6]=selected.bytesSent>0?1:0;counts[7]=selected.bytesReceived>0?1:0;
           }
+          if(selected&&route!=="unknown")onTransport(route);
           diag("stats",kind,counts.map(n=>Math.min(65535,n)));
         }).catch(()=>{});
       }catch{}
@@ -170,7 +183,7 @@
             deadline();localBeat();beats=setInterval(()=>{try{localBeat();}catch{stop("Direct channel closed.");}},beatInterval);
           }else throw Error("Unexpected proof message.");
         }else if(phase==="connected"&&session?.authorized&&validateBeat(m,lastBeat)){
-          lastBeat=m.sequence;if(lastBeat===1)diag("heartbeat","ok");deadline();onHeartbeat(m);
+          lastBeat=m.sequence;if(lastBeat===1){diag("heartbeat","ok");collectStats();}deadline();onHeartbeat(m);
         }else throw Error("Message before verified proof or malformed heartbeat.");
       });
       c.onerror=()=>stop("Direct data channel error.");
@@ -183,7 +196,7 @@
         const cleanup=()=>{clearTimeout(t);pc.removeEventListener("icegatheringstatechange",change);controller.signal.removeEventListener("abort",abort);};
         const change=()=>{if(pc?.iceGatheringState==="complete"){cleanup();resolve();}};
         const abort=()=>{cleanup();reject(Error("Stopped."));};
-        const t=setTimeout(()=>{cleanup();reject(Error("ICE gathering timed out."));},15000);
+        const t=setTimeout(()=>{cleanup();const current=pc?.localDescription?.sdp||"";diag("local-candidates","timeout",candidateCounts(current));reject(Error("ICE gathering timed out."));},30000);
         pc.addEventListener("icegatheringstatechange",change);
         controller.signal.addEventListener("abort",abort,{once:true});change();
       });
@@ -203,12 +216,12 @@
         if(p.state!=="paired")throw Error("Introduction ended.");
         const pair=p.pair,peerPub=p.peerPublicKey,role=p.role,pin=await msie.fingerprint(peerPub);
         guard();pairTag=pair.slice(0,16);diagRole=role;diag("pair","paired");onPeer(pin);status("Both devices opted in. Opening direct WebRTC…","negotiating");
-        pc=peerFactory();
+        pc=peerFactory(peerJsIceConfig());
         pc.onicegatheringstatechange=()=>diag("ice-gather",pc.iceGatheringState);
         pc.onsignalingstatechange=()=>diag("signaling",pc.signalingState);
         pc.onicecandidateerror=e=>diag("candidate-error","other",[Math.min(65535,Math.max(0,Number.isInteger(e.errorCode)?e.errorCode:0)),0,0,0,0,0,0,0]);
-        pc.oniceconnectionstatechange=()=>{diag("ice",pc.iceConnectionState);collectStats();if(pc?.iceConnectionState==="failed")stop("Direct network failed. Try both devices on the same Wi-Fi.");};
-        pc.onconnectionstatechange=()=>{diag("connection",pc.connectionState);collectStats();if(pc?.connectionState==="failed")stop("Direct network failed. Try both devices on the same Wi-Fi.");};
+        pc.oniceconnectionstatechange=()=>{diag("ice",pc.iceConnectionState);collectStats();if(pc?.iceConnectionState==="failed")stop("WebRTC network path failed with PeerJS ICE servers.");};
+        pc.onconnectionstatechange=()=>{diag("connection",pc.connectionState);collectStats();if(pc?.connectionState==="failed")stop("WebRTC network path failed with PeerJS ICE servers.");};
         const verifyPair=result=>{if(result.state!=="paired"||result.peerPublicKey!==peerPub||result.pair!==pair||result.role!==role)throw Error("Introduction changed.");return result;};
         async function awaitSignal(){
           while(!p.signal){await delay();p=verifyPair(await sendReq("poll"));guard();}
@@ -229,6 +242,6 @@
     }
     return {start,stop,get phase(){return phase;}};
   }
-  const api={REQUEST,REPLY,SCHEMA,apiRequest,verifyPeerSignal,create,validateBeat,sdpValid,candidateCounts,failureCode};
+  const api={REQUEST,REPLY,SCHEMA,apiRequest,verifyPeerSignal,create,validateBeat,sdpValid,candidateCounts,failureCode,peerJsIceConfig};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiRendezvous=api;
 })(globalThis);
