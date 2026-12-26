@@ -12,6 +12,26 @@
     const transientStatus=new Set(["No remote heartbeat received; connection closed.","Peer disconnected.","Network connection failed (ICE).",
       "Data channel failed.","Session expired; create a new offer.","Another connection is active. Wait briefly, then retry.",
       "Rigler.org signaling is unavailable. Try again shortly.","ICE gathering timed out.","Connection attempt cancelled or timed out. Retry when ready.","No fresh heartbeat after resume."]);
+    let diagnosticQueue=[],diagnosticStored=0;
+    function diagnosticStatus(message){const el=document.getElementById("direct-diag-status");if(el)el.textContent=message;}
+    function flushDiagnostics(){
+      while(diagnosticQueue.length&&active?.reportDiagnostic?.(diagnosticQueue[0]))diagnosticQueue.shift();
+    }
+    window.addEventListener("mogwai-direct-diagnostic",event=>{
+      if(!event.detail||typeof event.detail!=="object")return;
+      if(diagnosticQueue.length>=64)diagnosticQueue.shift();
+      diagnosticQueue.push(event.detail);
+      flushDiagnostics();
+      if(diagnosticQueue.length)diagnosticStatus("Diagnostics waiting for the authenticated rigler.org connection.");
+    });
+    async function diagnosticCapability(signal){
+      if(!signaling?.RIGLER_URL)return false;
+      try{
+        const response=await fetcher(new URL("../../health",signaling.RIGLER_URL+"/").href,{signal,credentials:"omit",cache:"no-store",redirect:"error"});
+        if(!response.ok)return false;
+        return (await response.json())?.capabilities?.mogwaiWebRTCDiagnostics===true;
+      }catch{return false;}
+    }
     function liveState(state,label){if(liveBox)liveBox.dataset.state=state;if(liveBadge)liveBadge.textContent=label;}
     function enableHeartbeat(enabled){if(heartbeatButton)heartbeatButton.disabled=!enabled;}
     function clearResult(){ $("result").textContent="—";if(heartbeatMeta)heartbeatMeta.textContent="Waiting for the first remote value."; }
@@ -118,9 +138,12 @@
         if(ticket!==generation)return;
         const cryptoIdentity=useCrypto?await cryptoLink.forConnection(keyPair):null;
         const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
+        const diagnosticEnabled=heartbeat&&await diagnosticCapability(controller.signal);
         if(ticket!==generation)return;
         $("status").textContent="Creating secure WebRTC offer…";
-        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,
+        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,
+          onDiagnosticReady:()=>{if(ticket===generation){diagnosticStatus("Authenticated diagnostic channel ready.");flushDiagnostics();}},
+          onDiagnosticResult:ack=>{if(ticket===generation){if(ack.stored)diagnosticStored++;diagnosticStatus(ack.stored?"Private diagnostics saved by rigler.org: "+diagnosticStored:"Diagnostic sample rejected or storage unavailable.");}},
           onStatus:status=>{
             if(ticket!==generation)return;
             if(active?.phase==="closed"){failed(status);return;}
@@ -132,7 +155,7 @@
             // transport, but do not label them live until the remote time
             // approaches where our last visible reading would now be.
             if(minFreshTime!==null&&beat.generatedAt<minFreshTime)return;
-            clearFresh();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
+            flushDiagnostics();clearFresh();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
             liveState("live","LIVE");$("status").textContent="Live · remote heartbeat received.";$("result").textContent=String(beat.value).padStart(6,"0");
             if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
           },

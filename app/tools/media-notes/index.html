@@ -70,13 +70,13 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="dialogue-core.js?rev=1"></script>
 <script defer src="pairing.js?rev=3"></script>
 <script defer src="cue-test.js?rev=1"></script>
-<script defer src="ssh-peer.js?rev=heartbeat-resume-v1"></script>
+<script defer src="ssh-peer.js?rev=heartbeat-diagnostics-v1"></script>
 <script defer src="peer-identity-ui.js"></script>
 <script defer src="ssh-signaling.js"></script>
 <script defer src="crypto-link-ui.js?rev=2"></script>
-<script defer src="ssh-peer-ui.js?rev=heartbeat-resume-v1"></script>
-<script defer src="rendezvous.js?rev=direct-peer-v1"></script>
-<script defer src="rendezvous-ui.js?rev=direct-peer-v1"></script>
+<script defer src="ssh-peer-ui.js?rev=heartbeat-diagnostics-v1"></script>
+<script defer src="rendezvous.js?rev=direct-peer-diagnostics-v1"></script>
+<script defer src="rendezvous-ui.js?rev=direct-peer-diagnostics-v1"></script>
 <link rel="stylesheet" href="pairing.css">
 </head>
 <body data-media-role="host">
@@ -167,6 +167,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <p id="direct-status" class="hint" role="status">Ready. Join on both devices.</p>
 <p id="direct-meta" class="hint">Other device's value and generation time appear here.</p>
 <p id="direct-peer" class="hint" style="overflow-wrap:anywhere"></p>
+<p id="direct-diag-status" class="hint" role="status">Connect live to rigler.org to privately report direct connection diagnostics.</p>
 </div>
 </section>
 

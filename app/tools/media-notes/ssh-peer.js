@@ -28,11 +28,11 @@
       Number.isSafeInteger(v.value)&&v.value>=0&&v.value<1000000&&
       Number.isSafeInteger(v.generatedAt)&&v.generatedAt>=0&&v.generatedAt<=253402300799;
   }
-  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true}={}){
+  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
     if(heartbeat&&(!identity||cryptoIdentity))throw Error("Heartbeat requires the enrolled device identity.");
     const pc=peerFactory(),channel=pc.createDataChannel(schema);
     let phase="new",timer=null,session=null,queue=Promise.resolve();
-    let proofStep="data-channel setup",lastBeat=0;
+    let proofStep="data-channel setup",lastBeat=0,diagnosticReady=false;
     function heartbeatDeadline(){
       clearTimeout(timer);timer=null;
       if(!heartbeatVisible())return;
@@ -74,10 +74,17 @@
           phase=heartbeat?"heartbeat":"hostname";
           onStatus(heartbeat?"Peer proof and pin verified; waiting for remote heartbeat.":"Peer proof and pin verified; requesting hostname.");
           if(heartbeat)heartbeatDeadline();
-          reply=heartbeat?{schema,type:"heartbeat-live"}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
+          reply=heartbeat?{schema,type:diagnostics?"heartbeat-live-diagnostic":"heartbeat-live"}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
         }else return stop();
         if(phase!=="closed")channel.send(JSON.stringify(reply));
       }else if(phase==="heartbeat"){
+        if(diagnostics&&session.authorized&&exact(value,["schema","type"])&&value.schema===schema&&value.type==="diagnostic-ready"){
+          diagnosticReady=true;onDiagnosticReady();return;
+        }
+        if(diagnostics&&session.authorized&&exact(value,["schema","type","sequence","stored"])&&value.schema===schema&&value.type==="diagnostic-result"&&
+           Number.isSafeInteger(value.sequence)&&value.sequence>=1&&value.sequence<=128&&typeof value.stored==="boolean"){
+          onDiagnosticResult(value);return;
+        }
         if(!session.authorized||!validateHeartbeat(value,lastBeat))return stop("Invalid or out-of-order remote heartbeat.");
         lastBeat=value.sequence;channel.send(JSON.stringify({schema,type:"heartbeat-ack",sequence:lastBeat}));heartbeatDeadline();onStatus("Live · remote heartbeat received.");onHeartbeat(value);
       }else if(phase==="hostname"){
@@ -116,7 +123,15 @@
       try{const value=parseAnswer(raw);const sdp=identity?selectSha256Answer(value.sdp,msie):value.sdp;phase="answer";await pc.setRemoteDescription({type:value.type,sdp});}
       catch(e){abort(e.message);}
     }
-    return {offer,answer,stop,refreshHeartbeatDeadline,get phase(){return phase;}};
+    function reportDiagnostic(event){
+      if(!diagnosticReady||phase!=="heartbeat"||channel.readyState!=="open"||(channel.bufferedAmount||0)>8192)return false;
+      try{
+        const raw=JSON.stringify({schema,type:"direct-diagnostic",...event});
+        if(raw.length>1024)return false;
+        channel.send(raw);return true;
+      }catch{return false;}
+    }
+    return {offer,answer,stop,refreshHeartbeatDeadline,reportDiagnostic,get phase(){return phase;}};
   }
   const api={schema,parseAnswer,selectSha256Answer,validateHeartbeat,create};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiSSHPeer=api;

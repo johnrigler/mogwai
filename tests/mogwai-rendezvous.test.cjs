@@ -104,3 +104,11 @@ test("backgrounded direct panel is never LIVE on an old heartbeat and needs expl
   assert.equal(elements["direct-join"].disabled,false);
   assert.equal(stops,1);
 });
+
+test("candidate summaries contain counts only, not addresses or credentials",()=>{
+ const s="a=candidate:1 1 udp 99 192.0.2.5 49152 typ host\r\n"+
+         "a=candidate:2 1 tcp 12 random.local 9 typ host\r\n"+
+         "a=candidate:3 1 udp 11 203.0.113.9 1000 typ srflx raddr 192.0.2.5\r\n";
+ assert.deepEqual(RV.candidateCounts(s),[2,1,0,0,1,2,1,0]);
+ assert.equal(RV.failureCode("Direct network failed. Try both devices on same Wi-Fi."),"network");
+});

@@ -96,3 +96,31 @@ test("heartbeat stays on authenticated channel; rejects duplicate and never gene
   dc.onmessage({data:JSON.stringify(frame(3,2))});await new Promise(setImmediate);assert.equal(p.phase,"closed");assert.equal(beats.length,3);
  }finally{p.stop();}
 });
+
+test("diagnostics require the negotiated authenticated heartbeat channel",async()=>{
+ const msie=require("../app/tools/media-notes/msie.js"),client=await msie.keyGenerate(),server=await msie.keyGenerate();
+ const serverPin=await msie.fingerprint(await msie.publicHex(server));
+ const line=byte=>"a=fingerprint:sha-256 "+Array(32).fill(byte).join(":")+"\r\n";
+ const a=line("11"),b=line("22"),sent=[],beats=[];let visible=true,ready=0,acks=[];
+ const dc={readyState:"open",bufferedAmount:0,send:v=>sent.push(JSON.parse(v)),close(){}};
+ const pc={createDataChannel:()=>dc,createOffer:async()=>({type:"offer",sdp:a}),setLocalDescription:async v=>pc.localDescription=v,iceGatheringState:"complete",setRemoteDescription:async v=>pc.remoteDescription=v,close(){}};
+ assert.throws(()=>peer.create({peerFactory:()=>pc,heartbeat:true}));
+ const p=peer.create({peerFactory:()=>pc,msie,identity:{keyPair:client,trustedFingerprint:serverPin},heartbeat:true,diagnostics:true,onDiagnosticReady:()=>ready++,onDiagnosticResult:v=>acks.push(v),heartbeatTimeoutMs:200,heartbeatVisible:()=>visible,onHeartbeat:beat=>beats.push(beat)});
+ const waitFor=async n=>{for(let i=0;i<100&&sent.length<n;i++)await new Promise(r=>setTimeout(r,2));assert.equal(sent.length,n);};
+ try{
+  await p.offer();await p.answer(JSON.stringify({schema:peer.schema,type:"answer",sdp:"v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"+b}));dc.onopen();await waitFor(1);
+  const remote=await msie.createSession({keyPair:server,role:"answerer",localFingerprint:"22".repeat(32),remoteFingerprint:"11".repeat(32),trustedFingerprint:await msie.fingerprint(await msie.publicHex(client))});
+  const challenge=await remote.receiveIdentity(sent[0]);dc.onmessage({data:JSON.stringify(remote.identity())});await waitFor(2);dc.onmessage({data:JSON.stringify(challenge)});await waitFor(3);
+  const proof=await remote.receiveChallenge(sent[1]);assert.equal(await remote.receiveProof(sent[2]),true);dc.onmessage({data:JSON.stringify(proof)});await waitFor(4);
+  assert.deepEqual(sent[3],{schema:peer.schema,type:"heartbeat-live-diagnostic"});
+  const event={sequence:1,attempt:"1".repeat(32),pair:"2".repeat(16),role:"offerer",event:"ice",state:"failed",counts:Array(8).fill(0)};
+  assert.equal(p.reportDiagnostic(event),false);
+  dc.onmessage({data:JSON.stringify({schema:peer.schema,type:"diagnostic-ready"})});await new Promise(setImmediate);
+  assert.equal(ready,1);assert.equal(p.reportDiagnostic(event),true);
+  assert.deepEqual(sent.at(-1),{schema:peer.schema,type:"direct-diagnostic",...event});
+  dc.onmessage({data:JSON.stringify({schema:peer.schema,type:"diagnostic-result",sequence:1,stored:true})});await new Promise(setImmediate);
+  assert.equal(acks[0].stored,true);
+  dc.onmessage({data:JSON.stringify({schema:peer.schema,type:"heartbeat-result",sequence:1,value:22,generatedAt:1234567890})});await new Promise(setImmediate);
+  assert.equal(beats[0].value,22);assert.deepEqual(sent.at(-1),{schema:peer.schema,type:"heartbeat-ack",sequence:1});
+ }finally{p.stop();}
+});

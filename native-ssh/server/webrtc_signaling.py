@@ -167,6 +167,79 @@ def signal_lease(root: Path, request_id: str, now=None, *, pin: str):
             admit_request(root, request_id, now)
             yield
 
+# Diagnostic events carry only bounded codes, negotiation role, random
+# correlation tags and candidate counts. No SDP, addresses, URLs, keys,
+# raw errors or user text are accepted or written.
+DIAG_SCHEMA="mogwai-direct-diagnostics-v1"
+DIAG_EVENTS=frozenset(("start","host","join","pair","offer-local","offer-sent","offer-remote",
+    "answer-local","answer-sent","answer-remote","ice-gather","ice","connection","signaling",
+    "local-candidates","remote-candidates","candidate-error","stats","channel","proof","heartbeat","stop","failure"))
+DIAG_STATES=frozenset(("none","ok","waiting","paired","new","checking","connected","completed","disconnected",
+    "failed","closed","gathering","complete","stable","have-local-offer","have-remote-offer","have-local-pranswer",
+    "have-remote-pranswer","connecting","open","closing","identity","challenge","verified","timeout","network",
+    "broker","pin","sdp","proof","channel","expired","unknown","user","background","host","srflx","prflx","relay",
+    "succeeded","in-progress","frozen","other"))
+DIAG_ROLES=frozenset(("unknown","offerer","answerer"))
+
+
+def validate_diagnostic(value):
+    import re
+    keys={"schema","type","sequence","attempt","pair","role","event","state","counts"}
+    if not isinstance(value,dict) or set(value)!=keys or value["schema"]!="mogwai-ssh-peer-v1" or value["type"]!="direct-diagnostic":
+        raise ValueError("Invalid diagnostics envelope")
+    if (type(value["sequence"]) is not int or not 1<=value["sequence"]<=128 or
+        not isinstance(value["attempt"],str) or not re.fullmatch(r"[a-f0-9]{32}",value["attempt"]) or
+        not isinstance(value["pair"],str) or not re.fullmatch(r"(?:[a-f0-9]{16})?",value["pair"]) or
+        value["role"] not in DIAG_ROLES or value["event"] not in DIAG_EVENTS or value["state"] not in DIAG_STATES or
+        not isinstance(value["counts"],list) or len(value["counts"])!=8 or
+        not all(type(n) is int and 0<=n<=65535 for n in value["counts"])):
+        raise ValueError("Invalid diagnostics fields")
+    return {k:value[k] for k in ("sequence","attempt","pair","role","event","state","counts")}
+
+
+def diagnostic_record(root, device, value, now=None):
+    """Keep one bounded, owner-only report per enrolled device; never serve it."""
+    if type(device) is not int or not 1<=device<=8:
+        raise ValueError("Invalid device slot")
+    event=validate_diagnostic(value)
+    private_root(root)
+    target=root/"direct-diagnostics-v1"
+    try:target.mkdir(mode=0o700)
+    except FileExistsError:pass
+    private_root(target)
+    if target.resolve()!=target:raise ValueError("Unsafe diagnostic directory")
+    path=target/f"device-{device}.json"
+    now=int(time.time()) if now is None else now
+    try:
+        prior=parse_json(private_file(path,MAX_BODY))
+    except FileNotFoundError:
+        prior=None
+    if prior is not None:
+        if (not isinstance(prior,dict) or set(prior)!={"schema","device","events"} or
+            prior["schema"]!=DIAG_SCHEMA or prior["device"]!=device or not isinstance(prior["events"],list) or len(prior["events"])>64):
+            raise ValueError("Invalid diagnostic state")
+        records=prior["events"]
+        # Don't carry previous attempts indefinitely; every record is validated again.
+        for old in records:
+            if not isinstance(old,dict) or type(old.get("receivedAt")) is not int:
+                raise ValueError("Invalid diagnostic state")
+            validate_diagnostic({"schema":"mogwai-ssh-peer-v1","type":"direct-diagnostic",**{k:v for k,v in old.items() if k!="receivedAt"}})
+        records=[r for r in records if r["attempt"]==event["attempt"] and r["receivedAt"]>=now-86400]
+        if records and event["sequence"]<=records[-1]["sequence"]:
+            return False
+    else:records=[]
+    records.append({**event,"receivedAt":now})
+    data=json.dumps({"schema":DIAG_SCHEMA,"device":device,"events":records[-64:]},sort_keys=True,separators=(",",":")).encode("ascii")
+    if len(data)>MAX_BODY:raise ValueError("Diagnostic state oversized")
+    fd,tmp=tempfile.mkstemp(prefix=".direct-diagnostics-",dir=target)
+    try:
+        with os.fdopen(fd,"wb") as out:
+            out.write(data);out.flush();os.fsync(out.fileno())
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+    return True
+
 
 async def serve_signed(raw, write_answer, key, pins, root):
     """Authenticate and lease before ICE, then maintain original peer lifetime.
@@ -181,6 +254,8 @@ async def serve_signed(raw, write_answer, key, pins, root):
         reader=asyncio.StreamReader(limit=_peer.MAX_SIGNAL)
         reader.feed_data(offer+b"\n")
         try:
-            await _peer.serve(reader,lambda answer:write_answer(signed_answer(key,recipient,request_id,answer)),(key,{pin}))
+            device=sorted(pins).index(pin)+1
+            await _peer.serve(reader,lambda answer:write_answer(signed_answer(key,recipient,request_id,answer)),(key,{pin}),
+                              diagnostics=lambda event: diagnostic_record(root,device,event))
         finally:
             reader.feed_eof()

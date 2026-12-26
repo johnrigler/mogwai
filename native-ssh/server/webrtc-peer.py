@@ -61,7 +61,7 @@ def response(raw):
     return None
 
 
-async def serve(reader, write_answer, identity=None):
+async def serve(reader, write_answer, identity=None, diagnostics=None):
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
     peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
@@ -70,6 +70,8 @@ async def serve(reader, write_answer, identity=None):
     heartbeat_started = asyncio.Event()
     heartbeat_task = None
     live_heartbeat = False
+    diagnostic_mode = False
+    diagnostic_count = 0
     sent_sequence = 0
     ack_sequence = 0
     last_ack = 0.0
@@ -134,13 +136,26 @@ async def serve(reader, write_answer, identity=None):
 
         @channel.on("message")
         def message(raw):
-            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack
+            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count
             try:
                 if live_heartbeat:
-                    if not session or not session.authorized or not isinstance(raw,str) or len(raw)>256:
+                    if not session or not session.authorized or not isinstance(raw,str) or len(raw)>1024:
                         raise ValueError("Invalid acknowledgment")
                     value=json.loads(raw)
-                    if (not isinstance(value,dict) or set(value)!={"schema","type","sequence"} or
+                    if diagnostic_mode and isinstance(value,dict) and value.get("type")=="direct-diagnostic":
+                        diagnostic_count+=1
+                        stored=False
+                        if diagnostic_count<=128:
+                            try:
+                                stored=bool(diagnostics(value))
+                            except (OSError,ValueError,TypeError,KeyError,RecursionError):
+                                pass
+                        # Telemetry failure must not interfere with heartbeat ACKs.
+                        seq=value.get("sequence")
+                        if type(seq) is int and 1<=seq<=128:
+                            channel.send(json.dumps({"schema":SCHEMA,"type":"diagnostic-result","sequence":seq,"stored":stored}))
+                        return
+                    if (len(raw)>256 or not isinstance(value,dict) or set(value)!={"schema","type","sequence"} or
                         value["schema"]!=SCHEMA or value["type"]!="heartbeat-ack" or
                         type(value["sequence"]) is not int or value["sequence"]!=ack_sequence+1 or
                         value["sequence"]>sent_sequence):
@@ -173,8 +188,13 @@ async def serve(reader, write_answer, identity=None):
                             raise ValueError("Unknown peer")
                         return
                     elif (session.authorized and count == 4 and
-                          value in ({"schema": SCHEMA, "type": "heartbeat"},{"schema": SCHEMA, "type": "heartbeat-live"})):
-                        live_heartbeat=value["type"]=="heartbeat-live"
+                          value in ({"schema": SCHEMA, "type": "heartbeat"},{"schema": SCHEMA, "type": "heartbeat-live"},{"schema": SCHEMA, "type": "heartbeat-live-diagnostic"})):
+                        diagnostic_mode=value["type"]=="heartbeat-live-diagnostic"
+                        if diagnostic_mode and diagnostics is None:
+                            raise ValueError("Diagnostics unavailable")
+                        live_heartbeat=value["type"]!="heartbeat"
+                        if diagnostic_mode:
+                            channel.send(json.dumps({"schema":SCHEMA,"type":"diagnostic-ready"}))
                         last_ack=time.monotonic()
                         heartbeat_started.set()
                         heartbeat_task = asyncio.create_task(heartbeat(channel))

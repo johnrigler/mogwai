@@ -61,7 +61,7 @@ test("live receiver box is immediately below the single main connection button; 
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../app/tools/media-notes/index.html"),"utf8");
  const main=html.indexOf('id="headless-heartbeat"'),box=html.indexOf('id="headless-live-box"'),optional=html.indexOf('id="crypto-link-panel"'),advanced=html.indexOf('Advanced · one-time hostname');
  assert(main>=0&&main<box&&box<optional&&optional<advanced&&advanced<html.indexOf('id="headless-auto"'));
- assert.match(html,/ssh-peer\.js\?rev=heartbeat-resume-v1/);assert.match(html,/ssh-peer-ui\.js\?rev=heartbeat-resume-v1/);
+ assert.match(html,/ssh-peer\.js\?rev=heartbeat-diagnostics-v1/);assert.match(html,/ssh-peer-ui\.js\?rev=heartbeat-diagnostics-v1/);
 });
 
 function lifecycleFixture({wakeLock,now=()=>100000}={}){

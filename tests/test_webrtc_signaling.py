@@ -70,6 +70,29 @@ class SignalTests(unittest.TestCase):
             with sig.signal_lease(p,"f"*64,161,pin=first):pass
             self.assertEqual((p/"signaling-replay.json").stat().st_mode&0o777,0o600)
 
+    def test_diagnostic_records_are_private_bounded_and_reject_raw_fields(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            v={"schema":"mogwai-ssh-peer-v1","type":"direct-diagnostic","sequence":1,
+               "attempt":"a"*32,"pair":"b"*16,"role":"offerer","event":"ice","state":"failed","counts":[0]*8}
+            self.assertTrue(sig.diagnostic_record(root,1,v,100))
+            self.assertFalse(sig.diagnostic_record(root,1,v,100))
+            for bad in ({**v,"address":"192.0.2.1"},{**v,"state":"raw error 192.0.2.1"},
+                        {**v,"counts":[-1]*8},{**v,"attempt":"bad"}):
+                with self.assertRaises(ValueError):sig.diagnostic_record(root,1,bad,100)
+            for i in range(2,70):
+                self.assertTrue(sig.diagnostic_record(root,1,{**v,"sequence":i},100))
+            target=root/"direct-diagnostics-v1";path=target/"device-1.json"
+            self.assertEqual(target.stat().st_mode&0o777,0o700)
+            self.assertEqual(path.stat().st_mode&0o777,0o600)
+            data=json.loads(path.read_text());self.assertEqual(len(data["events"]),64)
+            self.assertNotIn("address",path.read_text())
+            self.assertTrue(sig.diagnostic_record(root,2,{**v,"role":"answerer"},100))
+            self.assertTrue(sig.diagnostic_record(root,1,{**v,"attempt":"c"*32},101))
+            self.assertEqual(len(json.loads(path.read_text())["events"]),1)
+            path.unlink();path.symlink_to("/dev/null")
+            with self.assertRaises(OSError):sig.diagnostic_record(root,1,v,101)
+
     def test_symlink_and_no_creation(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)

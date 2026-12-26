@@ -21,6 +21,7 @@
       $("result").textContent="—";$("peer").textContent="";$("meta").textContent="Waiting for the other device.";
       $("join").disabled=true;$("stop").disabled=false;state("CONNECTING","connecting");
       active=rendezvous.create({msie,signaling,fetcher,
+        onDiagnostic:detail=>{if(window.dispatchEvent&&typeof root.CustomEvent==="function")window.dispatchEvent(new root.CustomEvent("mogwai-direct-diagnostic",{detail}));},
         onStatus:(message,phase)=>{
           if(ticket!==generation)return;
           $("status").textContent=message;
