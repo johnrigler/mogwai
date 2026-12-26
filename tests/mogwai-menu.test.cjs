@@ -103,7 +103,7 @@ test("the menu ships offline and its version follows the share receiver", () => 
     assert.ok(read(".github/workflows/mogwai-pages.yml").includes("app/" + asset));
   }
   assert.ok(read("tools/bump_mogwai_version.py").includes('"menu.js"'));
-  for (const path of ["", "recorder/", "tools/email/", "tools/remote-services/", "tools/media-notes/", "tools/cue-receiver/", "tools/image-factory/"]) {
+  for (const path of ["", "recorder/", "tools/email/", "tools/arcade/", "tools/remote-services/", "tools/media-notes/", "tools/cue-receiver/", "tools/image-factory/"]) {
     const html = read("app/" + path + "index.html");
     assert.match(html, /class="(?:toolbar )?mogwai-menu"/);
     assert.match(html, /class="header-actions"/);

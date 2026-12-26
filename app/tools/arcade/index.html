@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#141b22">
+<title>Mogwai · ARCADE Network</title>
+<link rel="icon" href="../../icon.svg">
+<link rel="stylesheet" href="../../app.css">
+<link rel="stylesheet" href="../../qr-scan.css">
+<script defer src="../../menu.js"></script>
+<script defer src="../../qr-scan.js"></script>
+<script defer src="arcade.js"></script>
+<style>
+  main {padding-top: 18px}
+  h1 {font-size: clamp(26px, 6vw, 36px); margin: 0}
+  .controls {display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px}
+  .controls a, .controls button {min-height: 44px; display: inline-flex; align-items: center; font-size: 15px}
+  .controls button {margin-left: auto}
+  table {width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums}
+  th, td {padding: 11px 0 11px 8px; text-align: right; border-bottom: 1px solid var(--line)}
+  th:first-child {padding-left: 0; text-align: left; overflow-wrap: anywhere}
+  thead th, small {color: var(--muted); font-size: 13px; font-weight: 500}
+  tbody th {font-weight: 600; font-size: 15px}
+  tbody small {display: block}
+  #feed {font-size: 14px}
+  @media (max-width: 400px) {td {font-size: 14px} .controls {gap: 4px 10px}}
+</style>
+</head>
+<body>
+<header class="mogwai-menu"><div class="brand"><img src="../../icon.svg" width="36" height="36" alt=""><span>Mogwai</span></div><div class="header-actions"><a href="../../">← Mogwai Home</a></div></header>
+<main>
+  <h1>ARCADE Network</h1>
+  <div class="controls">
+    <a href="https://arcade-nodes.com/network.html#@arcade_v1" target="_blank" rel="noopener noreferrer">Live map · @arcade_v1 ↗</a>
+    <button id="refresh" type="button">Refresh</button>
+  </div>
+  <p id="feed" role="status">Loading ARCADE’s network snapshot…</p>
+  <table hidden aria-label="Chains reported by ARCADE">
+    <thead><tr><th scope="col">Chain</th><th scope="col">Block height</th><th scope="col">Nodes</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <noscript>JavaScript is needed for the snapshot. Use the live map link above.</noscript>
+</main>
+</body>
+</html>

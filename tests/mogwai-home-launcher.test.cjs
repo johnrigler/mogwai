@@ -68,6 +68,7 @@ test("one home launcher retains built-ins and routes local-only services through
   assert.equal((home.match(/class="tool-grid"/g)||[]).length, 1);
   assert.doesNotMatch(home, /content-guard\.html|Content Guard|Mogwai tools|127\.0\.0\.1:(1132|39692|39693)|Peer-to-Peer-Cue-System/);
   assert.match(home, /href="\.\/tools\/remote-services\/">Remote Services/);
+  assert.match(home, /<strong>Connections<\/strong>[^]*?href="\.\/tools\/arcade\/">ARCADE Network/);
   assert.match(home, /href="\.\/tools\/email\/"><strong>Email/);
   assert.match(home, /href="\.\/tools\/media-notes\/#media-pairing">Connect devices/);
   assert.match(home, /href="\.\/tools\/media-notes\/"><strong>Media Notes/);
@@ -83,7 +84,7 @@ test("one home launcher retains built-ins and routes local-only services through
 test("only equivalent builtin destinations are deduplicated; custom links and deep links survive", () => {
   const {isBuiltInHomeLink} = require("../app/home-launcher.js");
   const here = "https://johnrigler.github.io/mogwai/app/?x=1";
-  for (const path of ["/chisel/", "/chisel/content-guard.html", "/chisel-v1/", "/chisel-v1/index.html", "/lantern/lantern.html", "/Peer-to-Peer-Cue-System/", "/mogwai/app/recorder/index.html", "/mogwai/app/tools/image-factory/", "/mogwai/app/tools/media-notes/"])
+  for (const path of ["/chisel/", "/chisel/content-guard.html", "/chisel-v1/", "/chisel-v1/index.html", "/lantern/lantern.html", "/Peer-to-Peer-Cue-System/", "/mogwai/app/recorder/index.html", "/mogwai/app/tools/arcade/", "/mogwai/app/tools/image-factory/", "/mogwai/app/tools/media-notes/"])
     assert.equal(isBuiltInHomeLink("https://johnrigler.github.io"+path,here),true);
   assert.equal(isBuiltInHomeLink("https://orthoverse.land/play/",here),true);
   for (const value of ["https://example.org/chisel/", "https://example.org/chisel-v1/", "https://johnrigler.github.io/chisel-v1/?record=example", "https://johnrigler.github.io/chisel/?coin=bsv", "https://johnrigler.github.io/mogwai/app/tools/media-notes/?v=abcdefghijk", "https://johnrigler.github.io/darkStar/"])

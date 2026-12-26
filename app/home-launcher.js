@@ -57,7 +57,7 @@
         "/chisel", "/chisel/content-guard.html", "/lantern", "/lantern/lantern.html",
         "/Peer-to-Peer-Cue-System", "/mogwai/app/recorder",
         "/mogwai/app/tools/image-factory", "/mogwai/app/tools/email",
-        "/mogwai/app/tools/remote-services", "/mogwai/app/tools/media-notes"
+        "/mogwai/app/tools/arcade", "/mogwai/app/tools/remote-services", "/mogwai/app/tools/media-notes"
       ].includes(path)) return true;
       if (url.origin === "https://orthoverse.land" && path === "/play" && !url.search && !url.hash) return true;
       if (current && !url.search && !url.hash) {
@@ -65,7 +65,7 @@
         const base = new URL(".", here);
         if (url.origin === base.origin) {
           const root = base.pathname.replace(/\/+$/, "");
-          if (["/recorder", "/tools/image-factory", "/tools/email", "/tools/remote-services",
+          if (["/recorder", "/tools/image-factory", "/tools/email", "/tools/remote-services", "/tools/arcade",
             "/tools/media-notes"].some(t => path === root + t)) return true;
         }
       }
