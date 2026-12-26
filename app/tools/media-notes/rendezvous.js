@@ -4,6 +4,7 @@
   const SCHEMA="mogwai-direct-heartbeat-v1",HEX=/^[a-f0-9]{64}$/;
   const exact=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).sort().join(",")===keys.slice().sort().join(",");
   const hex=s=>typeof s==="string"&&HEX.test(s);
+  const peerId=s=>typeof s==="string"&&(s.length===32||s.length===36)&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(s);
   const now=()=>Math.floor(Date.now()/1000);
   const random=()=>Array.from(root.crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,"0")).join("");
   function sdpValid(sdp,msie){
@@ -245,7 +246,7 @@
     if(!msg||msg.publicKey!==peerPub||!await msie.verifyAttestation(msg,serverPublicKey,REQUEST))throw Error("Invalid PeerJS ID signature.");
     const p=JSON.parse(msg.payload);
     if(!exact(p,["op","at","join","pair","peer","sessionId"])||p.op!=="peerjs-id"||p.peer!==pub||p.pair!==pair||
-       !hex(p.join)||!Number.isSafeInteger(p.at)||p.at<now()-90||p.at>now()+5||!/^[a-f0-9]{32}$/.test(p.sessionId))
+       !hex(p.join)||!Number.isSafeInteger(p.at)||p.at<now()-90||p.at>now()+5||!peerId(p.sessionId))
       throw Error("PeerJS ID does not match this introduction.");
     return p.sessionId;
   }
@@ -260,7 +261,7 @@
       script.onerror=()=>{clearTimeout(timer);reject(Error("PeerJS could not load."));};root.document.head.append(script);
     });
   }
-  function createPeerJS({msie,signaling,fetcher,loadPeer=loadPeerJS,peerFactory=(id,Peer)=>new Peer(id,{debug:1,config:peerJsIceConfig()}),
+  function createPeerJS({msie,signaling,fetcher,loadPeer=loadPeerJS,peerFactory=(_id,Peer)=>new Peer(null,{debug:2}),
       onStatus=()=>{},onPeer=()=>{},onHeartbeat=()=>{},onTransport=()=>{},onDiagnostic=()=>{},onInvitation=()=>{},expectedRemoteId="",
       beatInterval=3000,beatTimeout=12000,pollInterval=2000}={}){
     let peer=null,connection=null,pc=null,session=null,phase="new",closed=false,queue=Promise.resolve();
@@ -354,7 +355,7 @@
       });
     }
     function attach(c,inbound){
-      if(closed||connection||c.label!==SCHEMA||!/^[a-f0-9]{32}$/.test(c.peer)||c.peer===own||
+      if(closed||connection||!peerId(c.peer)||c.peer===own||
          (inbound&&role!=="answerer")||(!inbound&&role!=="offerer")||(remoteId&&c.peer!==remoteId)){
         try{c.close();}catch{}return;
       }
@@ -379,16 +380,17 @@
     }
     async function start(){
       if(phase!=="new")throw Error("Join once per session.");
-      if(expected&&!/^[a-f0-9]{32}$/.test(expected))throw Error("Invalid scanned PeerJS ID.");
+      if(expected&&!peerId(expected))throw Error("Invalid scanned PeerJS ID.");
       attempt=random().slice(0,32);diag("start");status("Checking enrolled rigler.org identity…","joining");
       timer=setTimeout(()=>stop("Device rendezvous expired. Join again on both devices.",true),95000);
       try{
         const Peer=await loadPeer();guard();
         keyPair=await msie.loadOrCreateKey();guard();const pub=await msie.publicHex(keyPair);
         serverPublicKey=await signaling.serverIdentity(msie,fetcher,controller.signal);guard();diag("host","ok");join=random();
-        own=random().slice(0,32);
-        status("Opening the same PeerJS signaling service as the Cue example…","joining");
-        peer=peerFactory(own,Peer);
+        // Exact upstream Cue PeerJS 1.5.0 transport: cloud assigns the
+        // opaque ID and the library owns all ICE/default options.
+        status("Opening the original Cue PeerJS signaling service…","joining");
+        peer=peerFactory(null,Peer);
         peer.on("connection",c=>attach(c,true));
         peer.on("disconnected",()=>{if(!closed)diag("signaling","disconnected");});
         peer.on("close",()=>{if(!closed)stop("PeerJS signaling closed.");});
@@ -397,7 +399,7 @@
           const abort=()=>{cleanup();reject(Error("Stopped."));};
           const t=setTimeout(()=>{cleanup();reject(Error("PeerJS signaling timed out."));},20000);
           controller.signal.addEventListener("abort",abort,{once:true});
-          peer.on("open",actual=>{cleanup();if(actual!==own)reject(Error("Unexpected PeerJS ID."));else{diag("signaling","open");resolve();}});
+          peer.on("open",actual=>{cleanup();if(!peerId(actual)||own&&actual!==own)reject(Error("Unexpected PeerJS ID."));else{own=actual;diag("signaling","open");resolve();}});
           peer.on("error",()=>{cleanup();reject(Error("PeerJS signaling or connection failed."));if(!closed)stop("PeerJS signaling or connection failed.",true);});
         });
         guard();onInvitation(own);
@@ -438,7 +440,7 @@
           if(expected&&remoteId!==expected)throw Error("Scanned PeerJS ID does not match the authenticated other device.");
           if(role==="offerer"){
             if(connection)throw Error("Unexpected inbound connection.");
-            attach(peer.connect(remoteId,{label:SCHEMA,reliable:true}),false);
+            attach(peer.connect(remoteId,{reliable:true}),false);
           }else ready();
           return;
         }
@@ -446,13 +448,13 @@
       }catch(e){if(!closed)stop(e.message||"PeerJS device connection failed.",true);}
     }
     function expect(id){
-      if(!/^[a-f0-9]{32}$/.test(id)||id===own)return false;
+      if(!peerId(id)||id===own)return false;
       expected=id;
       if(remoteId&&remoteId!==expected){stop("Scanned PeerJS ID does not match the authenticated other device.",true);return false;}
       return true;
     }
     return {start,stop,expect,get phase(){return phase;}};
   }
-  const api={REQUEST,REPLY,SCHEMA,apiRequest,verifyPeerSignal,create,validateBeat,sdpValid,candidateCounts,failureCode,peerJsIceConfig,createPeerJS,verifyPeerIdSignal};
+  const api={REQUEST,REPLY,SCHEMA,apiRequest,verifyPeerSignal,create,validateBeat,sdpValid,candidateCounts,failureCode,peerJsIceConfig,createPeerJS,verifyPeerIdSignal,peerId};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiRendezvous=api;
 })(globalThis);

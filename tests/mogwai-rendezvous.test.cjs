@@ -101,7 +101,7 @@ test("backgrounded direct panel is never LIVE on an old heartbeat and needs expl
   let fakeNow=1000,options,stops=0; t.mock.method(Date,"now",()=>fakeNow);
   const events={};const doc={visibilityState:"visible",getElementById:id=>elements[id],addEventListener:(k,cb)=>events[k]=cb};
   bind({document:doc,window:{addEventListener(){}},msie:{},signaling:{},fetcher:()=>{},rendezvous:{
-    create:o=>{options=o;return {start(){},stop(){stops++;}};}
+    createPeerJS:o=>{options=o;return {start(){},stop(){stops++;}};}
   }});
   elements["direct-join"].onclick();
   options.onHeartbeat({value:123,sequence:1,generatedAt:1});
@@ -140,14 +140,14 @@ test("native PeerJS signed IDs recover when the other device restarts the pair",
  const makePC=(a,b)=>({localDescription:{sdp:SDP(a)},remoteDescription:{sdp:SDP(b)},iceConnectionState:"connected",connectionState:"connected",iceGatheringState:"complete",signalingState:"stable",addEventListener(){},
    async getStats(){return new Map([["t",{type:"transport",selectedCandidatePairId:"p"}],["p",{type:"candidate-pair",state:"succeeded",localCandidateId:"l",remoteCandidateId:"r"}],["l",{candidateType:"host"}],["r",{candidateType:"relay"}]])}});
  class FakePeer extends EventEmitter{
-  constructor(id,options){super();this.id=id;opts.push(options);registered.set(id,this);setTimeout(()=>this.emit("open",id),1);}
+  constructor(id,options){super();assert.equal(id,null);assert.deepEqual(options,{debug:2});this.id="12345678-1234-4abc-8def-"+String(registered.size+1).padStart(12,"0");opts.push(options);registered.set(this.id,this);setTimeout(()=>this.emit("open",this.id),1);}
   connect(target,options){
-   const other=registered.get(target);assert.ok(other);assert.equal(options.label,RV.SCHEMA);
+   const other=registered.get(target);assert.ok(other);assert.deepEqual(options,{reliable:true});
    const a=new EventEmitter(),c=new EventEmitter();
-   Object.assign(a,{peer:target,label:options.label,open:false,peerConnection:makePC("11","22")});
-   Object.assign(c,{peer:this.id,label:options.label,open:false,peerConnection:makePC("22","11")});
+   Object.assign(a,{peer:target,label:"dc_original_default",open:false,peerConnection:makePC("11","22")});
+   Object.assign(c,{peer:this.id,label:"dc_original_default",open:false,peerConnection:makePC("22","11")});
    for(const [x,y] of [[a,c],[c,a]]){
-    x.send=raw=>queueMicrotask(()=>{if(y.open)y.emit("data",raw);});
+    x.send=raw=>{assert.equal(x.open,true,"proof only after real data channel open");queueMicrotask(()=>{if(y.open)y.emit("data",raw);});};
     x.close=()=>{for(const z of [x,y]){if(z.open){z.open=false;queueMicrotask(()=>z.emit("close"));}}};
    }
    this.c=a;other.c=c;
@@ -164,8 +164,8 @@ test("native PeerJS signed IDs recover when the other device restarts the pair",
    peers.push(c);
   }
   await Promise.all(peers.map(p=>p.start()));await until(()=>receipts.every(x=>x.length>=3));
-  assert.equal(b.rotated(),true);assert.equal(invites.length,2);assert(invites.every(x=>/^[a-f0-9]{32}$/.test(x)));assert.notEqual(invites[0],invites[1]);assert.equal(peers[1].expect(invites[0]),true);assert.equal(peers[1].expect(invites[1]),false);
-  assert.equal(opts.length,2);assert(opts.every(x=>JSON.stringify(x.config)===JSON.stringify(RV.peerJsIceConfig())));
+  assert.equal(b.rotated(),true);assert.equal(invites.length,2);assert(invites.every(x=>RV.peerId(x)));assert.notEqual(invites[0],invites[1]);assert.equal(peers[1].expect(invites[0]),true);assert.equal(peers[1].expect(invites[1]),false);
+  assert.equal(opts.length,2);assert(opts.every(x=>JSON.stringify(x)===JSON.stringify({debug:2})));
   assert(routes.every(x=>x.includes("relay")));
   const n=b.count();b.stopBroker();await until(()=>receipts.every(x=>x.length>=4));assert.equal(b.count(),n);
   peers[0].stop("Stopped.");await until(()=>peers[1].phase==="closed");
@@ -176,7 +176,10 @@ test("PeerJS IDs must be signed by the introduced identity and bound to recipien
  const fields={op:"peerjs-id",at:Math.floor(Date.now()/1000),join:"1".repeat(64),pair,peer:pa,sessionId:"2".repeat(32)};
  const msg=await MSIE.attest(c,b.hostPub,RV.REQUEST,JSON.stringify(fields));
  assert.equal(await RV.verifyPeerIdSignal(MSIE,b.hostPub,pa,pair,pc,msg),fields.sessionId);
- for(const bad of [{peer:"0".repeat(64)},{sessionId:"https://example.invalid"},{pair:"0".repeat(64)}]){
+ const uuid="12345678-1234-4abc-8def-000000000001";
+ const signedUUID=await MSIE.attest(c,b.hostPub,RV.REQUEST,JSON.stringify({...fields,sessionId:uuid}));
+ assert.equal(await RV.verifyPeerIdSignal(MSIE,b.hostPub,pa,pair,pc,signedUUID),uuid);
+ for(const bad of [{peer:"0".repeat(64)},{sessionId:"https://example.invalid"},{sessionId:"12345678-1234-4ABC-8DEF-000000000001"},{sessionId:"12345678-1234-4abc-8def-00000000001"},{pair:"0".repeat(64)}]){
   const m=await MSIE.attest(c,b.hostPub,RV.REQUEST,JSON.stringify({...fields,...bad}));
   await assert.rejects(RV.verifyPeerIdSignal(MSIE,b.hostPub,pa,pair,pc,m));
  }
@@ -192,4 +195,23 @@ test("Join remains available and immediately replaces a waiting local attempt",(
  assert.equal(elements["direct-join"].textContent,"Restart Join");
  elements["direct-join"].onclick();assert.equal(instances.length,2);assert.equal(stops,1);
  assert.equal(elements["direct-join"].disabled,false);
+});
+
+test("canonical PeerJS IDs only; direct QR accepts UUID without widening legacy scans",()=>{
+ const qr=require("../app/qr-scan.js"),base="https://johnrigler.github.io/mogwai/app/";
+ const uuid="4b128391-9f63-4b8a-a2d5-f2c464efd1c1",legacy="2".repeat(32);
+ for(const id of [uuid,legacy]){
+  assert.equal(RV.peerId(id),true);
+  const link=base+"tools/media-notes/#direct-peer="+id;
+  assert.equal(qr.route(link,base).kind,"direct-pair");assert.equal(qr.route(link,base).id,id);
+  assert.equal(qr.route(id,base,"direct").kind,"direct-pair");
+ }
+ assert.equal(qr.route(uuid,base).kind,"text");assert.equal(qr.route(legacy,base).kind,"pair");
+ for(const id of [uuid.toUpperCase(),uuid+"x",uuid+"\n","https://example.invalid","a-b-c-d",legacy+"0"]){
+  assert.equal(RV.peerId(id),false);
+  const link=base+"tools/media-notes/#direct-peer="+encodeURIComponent(id);
+  assert.equal(qr.route(link,base).kind,"blocked");
+ }
+ assert.equal(qr.route(base+"recorder/#connect="+uuid,base).kind,"blocked");
+ assert.equal(qr.route(base+"tools/media-notes/#direct-peer="+uuid+"&direct-peer="+legacy,base).kind,"blocked");
 });

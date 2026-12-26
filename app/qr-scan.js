@@ -1,6 +1,7 @@
 (function(root){
   "use strict";
   const ID=/^[a-f0-9]{32}$/;
+  const directId=s=>typeof s==="string"&&(s.length===32||s.length===36)&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(s);
   // Keep the 128-bit signaling ID unchanged. This is standard Bitcoin Base58,
   // including leading zero bytes; R: identifies the Recorder rather than a key.
   const BASE58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -25,6 +26,9 @@
   function route(value,appBase,purpose="general"){
     const raw=String(value||"").trim(), media=new URL("tools/media-notes/",appBase), recorder=new URL("recorder/",appBase);
     const pair=(destination,kind,id)=>{destination.hash="connect="+id;return {kind,id,url:destination.href};};
+    // Only the explicit direct-peer scanner treats a bare UUID as a
+    // direct ID; general scans keep legacy and unrelated UUID handling.
+    if(purpose==="direct"&&directId(raw)){media.hash="direct-peer="+raw;return {kind:"direct-pair",id:raw,url:media.href};}
     if(raw.startsWith("R:")){
       const id=recorderId(raw);
       return id?pair(recorder,"recorder-pair",id):{kind:"blocked"};
@@ -42,7 +46,7 @@
       const p=new URLSearchParams(u.hash.slice(1)),id=p.get("connect");
       if(kind==="pair"&&p.has("direct-peer")){
         const direct=p.get("direct-peer");
-        if(p.has("connect")||!ID.test(direct||"")||p.getAll("direct-peer").length!==1)return {kind:"blocked"};
+        if(p.has("connect")||!directId(direct)||p.getAll("direct-peer").length!==1)return {kind:"blocked"};
         destination.hash="direct-peer="+direct;return {kind:"direct-pair",id:direct,url:destination.href};
       }
       if(p.has("connect")){
@@ -259,6 +263,7 @@
       if(closed||found||!detection)return false;
       found=true;stopCamera();const r=actionFor(detection,appBase,purpose);
       if(purpose==="recorder"&&r.kind!=="recorder-pair"){result.hidden=true;note.textContent="This is not a Recorder invitation. Scan the QR shown by Host recorder.";return true;}
+      if(purpose==="direct"&&r.kind!=="direct-pair"){result.hidden=true;note.textContent="Scan the other enrolled device’s direct-peer invitation.";return true;}
       if(r.kind==="pair"||r.kind==="recorder-pair"||r.kind==="direct-pair"||r.kind==="web"){navigate(r);return true;}
       result.hidden=false;field.value=r.kind==="key"?"":detection.value;
       const format=detection.format.toUpperCase().replaceAll("_"," ");
@@ -287,7 +292,7 @@
         if(closed||ticket!==epoch){camera.getTracks().forEach(t=>t.stop());return;}
         stream=camera;video.srcObject=stream;await video.play();
         if(closed||ticket!==epoch)return;
-        note.textContent=purpose==="recorder"?"Place the Recorder invitation inside the box.":"Place one code inside the box. QR links open automatically.";scan(ticket);
+        note.textContent=purpose==="recorder"?"Place the Recorder invitation inside the box.":purpose==="direct"?"Place the other device’s invitation inside the box.":"Place one code inside the box. QR links open automatically.";scan(ticket);
       }catch{if(!closed&&ticket===epoch){stopCamera();note.textContent="Camera or code decoder unavailable. Allow camera access, or scan an image.";}}
     }
     d.querySelector("[data-close]").onclick=close;d.addEventListener("cancel",e=>{e.preventDefault();close();});
@@ -303,5 +308,5 @@
     document.body.append(d);active=d;d.showModal();root.addEventListener("pagehide",close);document.addEventListener("visibilitychange",visibility);start();
   }
   root.MogwaiQR={recorderCode,recorderId,route,open,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,chiselAddressLink};
-  document.querySelectorAll("[data-mogwai-qr]").forEach(b=>b.addEventListener("click",()=>open(b.dataset.mogwaiQr==="recorder"?"recorder":"general")));
+  document.querySelectorAll("[data-mogwai-qr]").forEach(b=>b.addEventListener("click",()=>open(["recorder","direct"].includes(b.dataset.mogwaiQr)?b.dataset.mogwaiQr:"general")));
 })(typeof window!=="undefined"?window:globalThis);

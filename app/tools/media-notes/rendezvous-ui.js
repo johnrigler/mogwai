@@ -3,6 +3,8 @@
   function bind({document,window,msie,signaling,rendezvous,fetcher}){
     const $=id=>document.getElementById("direct-"+id);
     if(!$("join")||!rendezvous||!signaling)return;
+    if(typeof rendezvous.createPeerJS!=="function"){ $("status").textContent="PeerJS transport unavailable. Refresh Mogwai."; $("join").disabled=true;return; }
+    const validId=id=>typeof id==="string"&&(id.length===32||id.length===36)&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(id);
     let active=null,generation=0,hiddenAt=null,lastShownAt=null,route="unknown",expectedInvitation="";
     const visible=()=>document.visibilityState!=="hidden";
     const staleAfter=12000;
@@ -23,7 +25,7 @@
       }
     }
     function showInvitation(id){
-      if(!/^[a-f0-9]{32}$/.test(id)||!window.location||!$("invite-panel"))return;
+      if(!validId(id)||!window.location||!$("invite-panel"))return;
       const url=new URL(window.location.href);url.hash="direct-peer="+id;
       $("invite-panel").hidden=false;
       const code=$("invite-code");if(code)code.textContent=id;
@@ -34,7 +36,7 @@
       }catch{}
     }
     function scanned(id){
-      if(!/^[a-f0-9]{32}$/.test(id))return false;
+      if(!validId(id))return false;
       if(active?.expect){
         const ok=active.expect(id);
         if(ok)$("status").textContent="QR captured; checking signed introduction.";
@@ -54,7 +56,7 @@
       const ticket=generation,wanted=expectedInvitation;expectedInvitation="";
       $("result").textContent="—";$("peer").textContent="";$("meta").textContent="Waiting for the other device.";
       $("join").disabled=false;$("join").textContent="Restart Join";$("stop").disabled=false;state("CONNECTING","connecting");
-      active=(rendezvous.createPeerJS||rendezvous.create)({msie,signaling,fetcher,expectedRemoteId:wanted,
+      active=rendezvous.createPeerJS({msie,signaling,fetcher,expectedRemoteId:wanted,
         onInvitation:id=>{if(ticket===generation)showInvitation(id);},
         onDiagnostic:detail=>{if(window.dispatchEvent&&typeof root.CustomEvent==="function")window.dispatchEvent(new root.CustomEvent("mogwai-direct-diagnostic",{detail}));},
         onStatus:(message,phase)=>{
