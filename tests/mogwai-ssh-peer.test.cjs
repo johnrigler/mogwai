@@ -75,11 +75,11 @@ test("heartbeat stays on authenticated channel; rejects duplicate and never gene
  const msie=require("../app/tools/media-notes/msie.js"),client=await msie.keyGenerate(),server=await msie.keyGenerate();
  const serverPin=await msie.fingerprint(await msie.publicHex(server));
  const line=byte=>"a=fingerprint:sha-256 "+Array(32).fill(byte).join(":")+"\r\n";
- const a=line("11"),b=line("22"),sent=[],beats=[];
+ const a=line("11"),b=line("22"),sent=[],beats=[];let visible=true;
  const dc={send:v=>sent.push(JSON.parse(v)),close(){}};
  const pc={createDataChannel:()=>dc,createOffer:async()=>({type:"offer",sdp:a}),setLocalDescription:async v=>pc.localDescription=v,iceGatheringState:"complete",setRemoteDescription:async v=>pc.remoteDescription=v,close(){}};
  assert.throws(()=>peer.create({peerFactory:()=>pc,heartbeat:true}));
- const p=peer.create({peerFactory:()=>pc,msie,identity:{keyPair:client,trustedFingerprint:serverPin},heartbeat:true,onHeartbeat:beat=>beats.push(beat)});
+ const p=peer.create({peerFactory:()=>pc,msie,identity:{keyPair:client,trustedFingerprint:serverPin},heartbeat:true,heartbeatTimeoutMs:200,heartbeatVisible:()=>visible,onHeartbeat:beat=>beats.push(beat)});
  const waitFor=async n=>{for(let i=0;i<100&&sent.length<n;i++)await new Promise(r=>setTimeout(r,2));assert.equal(sent.length,n);};
  try{
   await p.offer();await p.answer(JSON.stringify({schema:peer.schema,type:"answer",sdp:"v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"+b}));dc.onopen();await waitFor(1);
@@ -91,7 +91,8 @@ test("heartbeat stays on authenticated channel; rejects duplicate and never gene
   const frame=(sequence,value)=>({schema:peer.schema,type:"heartbeat-result",sequence,value,generatedAt:1234567890});
   for(const [n,v] of [[1,123456],[2,7],[3,999999]]){dc.onmessage({data:JSON.stringify(frame(n,v))});await new Promise(setImmediate);}
   assert.deepEqual(beats.map(b=>b.value),[123456,7,999999]);assert.equal(p.phase,"heartbeat");assert.equal(sent.length,7);assert.deepEqual(sent.slice(4),[1,2,3].map(sequence=>({schema:peer.schema,type:"heartbeat-ack",sequence})));
-  assert(peer.validateHeartbeat(frame(61,42),60));
+  visible=false;p.refreshHeartbeatDeadline();await new Promise(r=>setTimeout(r,250));assert.equal(p.phase,"heartbeat");
+  visible=true;p.refreshHeartbeatDeadline();assert(peer.validateHeartbeat(frame(61,42),60));
   dc.onmessage({data:JSON.stringify(frame(3,2))});await new Promise(setImmediate);assert.equal(p.phase,"closed");assert.equal(beats.length,3);
  }finally{p.stop();}
 });

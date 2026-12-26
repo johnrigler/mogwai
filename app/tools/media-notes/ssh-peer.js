@@ -28,12 +28,17 @@
       Number.isSafeInteger(v.value)&&v.value>=0&&v.value<1000000&&
       Number.isSafeInteger(v.generatedAt)&&v.generatedAt>=0&&v.generatedAt<=253402300799;
   }
-  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000}={}){
+  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true}={}){
     if(heartbeat&&(!identity||cryptoIdentity))throw Error("Heartbeat requires the enrolled device identity.");
     const pc=peerFactory(),channel=pc.createDataChannel(schema);
     let phase="new",timer=null,session=null,queue=Promise.resolve();
     let proofStep="data-channel setup",lastBeat=0;
-    function heartbeatDeadline(){clearTimeout(timer);timer=setTimeout(()=>stop("No remote heartbeat received; connection closed."),heartbeatTimeoutMs);}
+    function heartbeatDeadline(){
+      clearTimeout(timer);timer=null;
+      if(!heartbeatVisible())return;
+      timer=setTimeout(()=>{if(heartbeatVisible())stop("No remote heartbeat received; connection closed.");},heartbeatTimeoutMs);
+    }
+    function refreshHeartbeatDeadline(){if(phase==="heartbeat")heartbeatDeadline();}
     const stop=(reason="Session closed.")=>{if(phase==="closed")return;phase="closed";clearTimeout(timer);channel.close();pc.close();onStatus(reason);};
     function abort(message){stop();throw Error(message);}
     function enqueue(fn){queue=queue.then(fn).catch(()=>stop("Peer verification failed ("+proofStep+")."));}
@@ -104,14 +109,14 @@
         const raw=JSON.stringify({schema,type:"offer",sdp:pc.localDescription.sdp});
         if(new TextEncoder().encode(raw).length>max)throw Error("Offer too large.");
         phase="offer";timer=setTimeout(()=>stop("Session expired; create a new offer."),60000);return raw;
-      }catch(e){stop();throw e;}
+      }catch(e){stop(e?.message||"Session closed.");throw e;}
     }
     async function answer(raw){
       if(phase!=="offer")throw Error("No outstanding offer.");
       try{const value=parseAnswer(raw);const sdp=identity?selectSha256Answer(value.sdp,msie):value.sdp;phase="answer";await pc.setRemoteDescription({type:value.type,sdp});}
       catch(e){abort(e.message);}
     }
-    return {offer,answer,stop,get phase(){return phase;}};
+    return {offer,answer,stop,refreshHeartbeatDeadline,get phase(){return phase;}};
   }
   const api={schema,parseAnswer,selectSha256Answer,validateHeartbeat,create};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiSSHPeer=api;

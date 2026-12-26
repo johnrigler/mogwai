@@ -23,6 +23,8 @@ SIGNAL_TIMEOUT = 15
 SESSION_TIMEOUT = 60
 HEARTBEAT_INTERVAL = 3
 HEARTBEAT_ACK_TIMEOUT = 12
+HEARTBEAT_RESUME_GRACE = 120
+HEARTBEAT_MAX_PENDING = 4
 HEARTBEAT_LIMIT = 60
 HEARTBEAT_SESSION_TIMEOUT = HEARTBEAT_INTERVAL * HEARTBEAT_LIMIT + 5
 LABEL = SCHEMA
@@ -71,6 +73,7 @@ async def serve(reader, write_answer, identity=None):
     sent_sequence = 0
     ack_sequence = 0
     last_ack = 0.0
+    ack_event = asyncio.Event()
 
     async def heartbeat(channel):
         # All values come from the remote host. Live mode has no wall-clock
@@ -81,8 +84,21 @@ async def serve(reader, write_answer, identity=None):
             while live_heartbeat or sent_sequence < HEARTBEAT_LIMIT:
                 if channel.readyState != "open" or finished.is_set():
                     return
-                if live_heartbeat and time.monotonic() - last_ack >= HEARTBEAT_ACK_TIMEOUT:
-                    return
+                if live_heartbeat:
+                    elapsed = time.monotonic() - last_ack
+                    if elapsed >= HEARTBEAT_RESUME_GRACE:
+                        return
+                    if elapsed >= HEARTBEAT_ACK_TIMEOUT or sent_sequence - ack_sequence >= HEARTBEAT_MAX_PENDING:
+                        # Android may suspend JavaScript while SCTP survives.
+                        # Keep the authenticated channel for a bounded grace,
+                        # but never enqueue more than four unacknowledged
+                        # readings. A genuine next ACK wakes it immediately.
+                        ack_event.clear()
+                        try:
+                            await asyncio.wait_for(ack_event.wait(), HEARTBEAT_RESUME_GRACE - elapsed)
+                        except asyncio.TimeoutError:
+                            return
+                        continue
                 sent_sequence += 1
                 value = secrets.randbelow(1_000_000)
                 channel.send(json.dumps({"schema": SCHEMA, "type": "heartbeat-result", "sequence": sent_sequence,
@@ -131,6 +147,7 @@ async def serve(reader, write_answer, identity=None):
                         raise ValueError("Invalid acknowledgment")
                     ack_sequence=value["sequence"]
                     last_ack=time.monotonic()
+                    ack_event.set()
                     return
                 count += 1
                 if session is None:

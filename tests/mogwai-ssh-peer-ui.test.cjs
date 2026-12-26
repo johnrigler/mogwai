@@ -61,5 +61,78 @@ test("live receiver box is immediately below the single main connection button; 
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../app/tools/media-notes/index.html"),"utf8");
  const main=html.indexOf('id="headless-heartbeat"'),box=html.indexOf('id="headless-live-box"'),optional=html.indexOf('id="crypto-link-panel"'),advanced=html.indexOf('Advanced · one-time hostname');
  assert(main>=0&&main<box&&box<optional&&optional<advanced&&advanced<html.indexOf('id="headless-auto"'));
- assert.match(html,/ssh-peer\.js\?rev=heartbeat-live-v2/);assert.match(html,/ssh-peer-ui\.js\?rev=heartbeat-live-v2/);
+ assert.match(html,/ssh-peer\.js\?rev=heartbeat-resume-v1/);assert.match(html,/ssh-peer-ui\.js\?rev=heartbeat-resume-v1/);
+});
+
+function lifecycleFixture({wakeLock,now=()=>100000}={}){
+ const fields=Object.fromEntries(["pin","start","stop","connect","offer","answer","status","result","auto","heartbeat","heartbeat-meta","live-box","live-badge","keep-awake","wake-status"].map(id=>["headless-"+id,{value:"",textContent:"",dataset:{},checked:false}]));
+ const events={},windowEvents={},timers=new Map(),sessions=[];let index=0;
+ const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(event,fn)=>{events[event]=fn;}};
+ const window={navigator:{onLine:true,wakeLock},addEventListener:(event,fn)=>{windowEvents[event]=fn;}};
+ bind({document,window,now,schedule:(fn,ms)=>{const id=++index;timers.set(id,{fn,ms});return id;},cancel:id=>timers.delete(id),
+  MSIE:{loadOrCreateKey:async()=>"key"},signaling:{RIGLER_PIN:"pinned",serverIdentity:async()=>"server",exchange:async()=>"answer"},
+  peer:{create:o=>{const session={opts:o,phase:"heartbeat",refreshes:0,stops:0,offer:async()=>"offer",answer:async()=>{},
+      refreshHeartbeatDeadline(){this.refreshes++;},stop(){this.stops++;this.phase="closed";}};sessions.push(session);return session;}}});
+ const visibility=state=>{document.visibilityState=state;events.visibilitychange();};
+ const beat=(session,value,sequence,generatedAt)=>session.opts.onHeartbeat({value,sequence,generatedAt});
+ const drop=(session,status="Peer disconnected.")=>{session.phase="closed";session.opts.onStatus(status);};
+ const run=async ms=>{const entry=[...timers].find(([,v])=>v.ms===ms);assert.ok(entry,"expected timer "+ms);timers.delete(entry[0]);entry[1].fn();await new Promise(setImmediate);};
+ return {fields,sessions,timers,document,window,visibility,beat,drop,run,windowEvents,events};
+}
+test("live intention resumes only when visible, fresh proof, Stop cancels retries",async()=>{
+ const f=lifecycleFixture();
+ await f.fields["headless-heartbeat"].onclick();
+ const one=f.sessions[0];
+ f.beat(one,42,1,100);f.visibility("hidden");
+ assert.equal(f.fields["headless-live-badge"].textContent,"BACKGROUND");
+ f.drop(one);assert.equal(f.timers.size,0);assert.equal(f.sessions.length,1);
+ f.visibility("visible");assert.equal(f.fields["headless-live-badge"].textContent,"RECONNECTING");
+ await f.run(3000);assert.equal(f.sessions.length,2);const two=f.sessions[1];
+ f.beat(one,99,2,103);assert.equal(f.fields["headless-result"].textContent,"000042");
+ f.beat(two,7,1,110);assert.equal(f.fields["headless-result"].textContent,"000007");assert.equal(f.fields["headless-live-badge"].textContent,"LIVE");
+ f.drop(two);assert.equal(f.timers.size,1);
+ f.fields["headless-stop"].onclick();assert.equal(f.timers.size,0);
+ f.visibility("hidden");f.visibility("visible");assert.equal(f.sessions.length,2);assert.equal(f.fields["headless-live-badge"].textContent,"NOT LIVE");
+});
+test("screen lock does not mark stale queued values live",async()=>{
+ let tick=100000;
+ const f=lifecycleFixture({now:()=>tick});
+ await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0];
+ f.beat(s,42,1,100);f.visibility("hidden");tick+=20000;f.visibility("visible");
+ assert.equal(s.refreshes,2);assert.equal(f.fields["headless-live-badge"].textContent,"RESUMING");
+ f.beat(s,99,2,103);assert.equal(f.fields["headless-result"].textContent,"000042");
+ f.beat(s,7,3,120);assert.equal(f.fields["headless-result"].textContent,"000007");
+ assert.equal(f.fields["headless-live-badge"].textContent,"LIVE");assert.equal(f.timers.size,0);
+ f.fields["headless-stop"].onclick();
+});
+test("opt-in display wake lock reacquires on visible and releases on Stop",async()=>{
+ const locks=[];const f=lifecycleFixture({wakeLock:{request:async kind=>{assert.equal(kind,"screen");const lock={released:false,handlers:{},addEventListener(e,cb){this.handlers[e]=cb;},release(){this.released=true;this.handlers.release?.();}};locks.push(lock);return lock;}}});
+ f.fields["headless-keep-awake"].checked=true;f.fields["headless-keep-awake"].onchange();assert.equal(locks.length,0);
+ await f.fields["headless-heartbeat"].onclick();assert.equal(locks.length,1);
+ f.beat(f.sessions[0],42,1,100);f.visibility("hidden");assert.equal(locks[0].released,true);
+ f.visibility("visible");await new Promise(setImmediate);assert.equal(locks.length,2);
+ f.fields["headless-stop"].onclick();assert.equal(locks[1].released,true);assert.equal(f.timers.size,0);
+});
+test("authentication or malformed proof failures never auto-retry",async()=>{
+ const f=lifecycleFixture();
+ await f.fields["headless-heartbeat"].onclick();
+ f.drop(f.sessions[0],"Peer identity does not match the trusted fingerprint.");
+ assert.equal(f.timers.size,0);assert.equal(f.fields["headless-live-badge"].textContent,"NOT LIVE");
+ f.visibility("hidden");f.visibility("visible");assert.equal(f.sessions.length,1);
+});
+test("retry delays are bounded, no loop on repeated failure",async()=>{
+ const f=lifecycleFixture();await f.fields["headless-heartbeat"].onclick();
+ for(const delay of [3000,8000,15000,30000,70000]){f.drop(f.sessions.at(-1));await f.run(delay);}
+ f.drop(f.sessions.at(-1));assert.equal(f.sessions.length,6);assert.equal(f.timers.size,0);
+ assert.match(f.fields["headless-status"].textContent,/exhausted/);
+});
+
+test("without a visible time reference resumed backlog cannot be called live",async()=>{
+ const f=lifecycleFixture();await f.fields["headless-heartbeat"].onclick();
+ const one=f.sessions[0];f.visibility("hidden");f.visibility("visible");
+ assert.equal(one.stops,1);assert.equal(f.fields["headless-live-badge"].textContent,"RECONNECTING");
+ f.beat(one,99,1,100);assert.equal(f.fields["headless-result"].textContent,"—");
+ await f.run(3000);f.beat(f.sessions[1],42,1,110);
+ assert.equal(f.fields["headless-live-badge"].textContent,"LIVE");
+ f.fields["headless-stop"].onclick();
 });

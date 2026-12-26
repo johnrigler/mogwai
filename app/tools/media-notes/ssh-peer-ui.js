@@ -1,16 +1,83 @@
 (function(root){
   "use strict";
-  function bind({document,MSIE,peer,window,signaling,fetcher,cryptoLink}){
+  function bind({document,MSIE,peer,window,signaling,fetcher,cryptoLink,
+                 schedule=setTimeout,cancel=clearTimeout,now=Date.now}){
     const $=id=>document.getElementById("headless-"+id);
-    let active=null,generation=0,aborter=null;
-    const heartbeatButton=$("heartbeat"), heartbeatMeta=$("heartbeat-meta"), liveBox=$("live-box"), liveBadge=$("live-badge");
+    let active=null,generation=0,aborter=null,connecting=false,liveWanted=false,retryTimer=null,retries=0,freshTimer=null;
+    let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0;
+    const retryDelays=[3000,8000,15000,30000,70000];
+    const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
+    const keepAwake=$("keep-awake"),wakeStatus=$("wake-status"),visible=()=>document.visibilityState!=="hidden";
+    const online=()=>window.navigator?.onLine!==false;
+    const transientStatus=new Set(["No remote heartbeat received; connection closed.","Peer disconnected.","Network connection failed (ICE).",
+      "Data channel failed.","Session expired; create a new offer.","Another connection is active. Wait briefly, then retry.",
+      "Rigler.org signaling is unavailable. Try again shortly.","ICE gathering timed out.","Connection attempt cancelled or timed out. Retry when ready.","No fresh heartbeat after resume."]);
     function liveState(state,label){if(liveBox)liveBox.dataset.state=state;if(liveBadge)liveBadge.textContent=label;}
     function enableHeartbeat(enabled){if(heartbeatButton)heartbeatButton.disabled=!enabled;}
-    function clearResult(){ $("result").textContent="—"; if(heartbeatMeta)heartbeatMeta.textContent="Waiting for the first remote value."; }
+    function clearResult(){ $("result").textContent="—";if(heartbeatMeta)heartbeatMeta.textContent="Waiting for the first remote value."; }
+    function clearRetry(){if(retryTimer!==null)cancel(retryTimer);retryTimer=null;}
+    function clearFresh(){if(freshTimer!==null)cancel(freshTimer);freshTimer=null;minFreshTime=null;}
+    function setWakeStatus(message){if(wakeStatus)wakeStatus.textContent=message;}
+    function releaseWake(){
+      wakeRevision++;const lock=wakeLock;wakeLock=null;wakePending=false;
+      if(lock)Promise.resolve(lock.release()).catch(()=>{});
+      setWakeStatus(keepAwake?.checked?"Display hold inactive.":"Display uses normal power settings.");
+    }
+    async function requestWake(){
+      if(!keepAwake?.checked||!liveWanted||!visible()||wakeLock||wakePending)return;
+      if(!window.navigator?.wakeLock?.request){setWakeStatus("Screen wake lock not available on this browser.");return;}
+      const revision=++wakeRevision;wakePending=true;
+      try{
+        const lock=await window.navigator.wakeLock.request("screen");
+        if(revision!==wakeRevision||!keepAwake.checked||!liveWanted||!visible()){
+          await lock.release();return;
+        }
+        wakeLock=lock;
+        if(lock.released){wakeLock=null;setWakeStatus("Display hold unavailable; connection can still resume when visible.");return;}
+        setWakeStatus("Display held awake while this view is visible.");
+        lock.addEventListener("release",()=>{
+          if(wakeLock!==lock)return;
+          wakeLock=null;setWakeStatus("Display hold released by browser; it may sleep.");
+        });
+      }catch{if(revision===wakeRevision)setWakeStatus("Display hold unavailable; connection can still resume when visible.");}
+      finally{if(revision===wakeRevision)wakePending=false;}
+    }
+    if(keepAwake){
+      keepAwake.onchange=()=>{if(!keepAwake.checked)releaseWake();else if(liveWanted)requestWake();else setWakeStatus("Starts when you tap Connect live.");};
+      if(!window.navigator?.wakeLock?.request){keepAwake.disabled=true;setWakeStatus("Screen wake lock not available on this browser.");}
+    }
+    function resetTransport(status,keepLive=false){
+      generation++;connecting=false;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
+      clearRetry();clearFresh();lastVisibleBeat=null;
+      $("start").disabled=keepLive;$("stop").disabled=!keepLive;$("connect").disabled=true;if($("auto"))$("auto").disabled=keepLive;enableHeartbeat(!keepLive);
+      $("offer").value="";$("answer").value="";$("status").textContent=status;
+      liveState(keepLive?"connecting":"stopped",keepLive?"CONNECTING":"NOT LIVE");
+    }
     function close(status="Session closed."){
-      generation++;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
-      $("start").disabled=false;$("stop").disabled=true;$("connect").disabled=true;if($("auto"))$("auto").disabled=false;enableHeartbeat(true);
-      $("offer").value="";$("answer").value="";$("status").textContent=status;liveState("stopped","NOT LIVE");
+      liveWanted=false;retries=0;releaseWake();resetTransport(status);
+    }
+    function scheduleRetry(){
+      if(!liveWanted||active||connecting||retryTimer!==null)return;
+      if(!visible()||!online()){
+        $("status").textContent="Connection paused. It will retry when the page is visible and online.";
+        liveState("connecting","WAITING");return;
+      }
+      if(retries>=retryDelays.length){close("Automatic reconnect attempts exhausted. Tap Connect live to retry.");return;}
+      const delay=retryDelays[retries];
+      $("status").textContent="Connection lost; retrying in "+delay/1000+" seconds. Tap Stop to cancel.";
+      liveState("connecting","RECONNECTING");
+      const ticket=generation;
+      retryTimer=schedule(()=>{
+        retryTimer=null;
+        if(ticket!==generation||!liveWanted||!visible()||!online())return;
+        retries++;connect(false,true,true);
+      },delay);
+    }
+    function failed(status,transient=transientStatus.has(status)){
+      if(!liveWanted||!transient){close(status);return;}
+      resetTransport(status,true);
+      if(heartbeatMeta)heartbeatMeta.textContent="Previous value shown; no current live reading.";
+      scheduleRetry();
     }
     $("start").onclick=async()=>{
       close("Creating local offer…");
@@ -34,54 +101,97 @@
         $("status").textContent="Offer ready. Exchange it over your already enrolled SSH connection; keep the SSH session open.";
       }catch{if(ticket===generation)close("Offer unavailable; Web Crypto, storage or WebRTC failed.");}
     };
+    async function connect(useCrypto=false,heartbeat=false,isRetry=false){
+      if(heartbeat){
+        if(!liveWanted)return;
+        resetTransport("Checking rigler.org’s public identity…",true);
+        if(!isRetry)clearResult();
+        else if(heartbeatMeta)heartbeatMeta.textContent="Previous value shown; waiting for a fresh connection.";
+        requestWake();
+      }else{close("Checking rigler.org’s public identity…");clearResult();liveState("connecting","CONNECTING");}
+      const ticket=generation;
+      $("auto").disabled=true;$("start").disabled=true;$("stop").disabled=false;enableHeartbeat(false);
+      connecting=true;const controller=new AbortController();aborter=controller;
+      const timeout=schedule(()=>controller.abort(),45000);
+      try{
+        const keyPair=await MSIE.loadOrCreateKey();
+        if(ticket!==generation)return;
+        const cryptoIdentity=useCrypto?await cryptoLink.forConnection(keyPair):null;
+        const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
+        if(ticket!==generation)return;
+        $("status").textContent="Creating secure WebRTC offer…";
+        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,
+          onStatus:status=>{
+            if(ticket!==generation)return;
+            if(active?.phase==="closed"){failed(status);return;}
+            if(!heartbeat||!status.startsWith("Live")&&visible())$("status").textContent=status;
+          },
+          onHeartbeat:beat=>{
+            if(ticket!==generation||!liveWanted||!visible())return;
+            // A frozen page may receive queued old frames. ACK them at the
+            // transport, but do not label them live until the remote time
+            // approaches where our last visible reading would now be.
+            if(minFreshTime!==null&&beat.generatedAt<minFreshTime)return;
+            clearFresh();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
+            liveState("live","LIVE");$("status").textContent="Live · remote heartbeat received.";$("result").textContent=String(beat.value).padStart(6,"0");
+            if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
+          },
+          onHostname:(hostname,address)=>{
+            if(ticket===generation){
+              $("result").textContent=hostname;
+              close(address?"Verified Litecoin identity over WebRTC: "+address+" · rigler.org hostname authenticated.":"Verified rigler.org identity and hostname over WebRTC.");
+            }
+          }});
+        const offer=await active.offer();
+        if(ticket!==generation)return;
+        $("status").textContent="Exchanging the signed offer and answer…";
+        const answer=await signaling.exchange(MSIE,fetcher,keyPair,serverPublicKey,offer,controller.signal);
+        if(ticket!==generation)return;
+        $("status").textContent="Connecting and proving both device identities…";
+        await active.answer(answer);
+      }catch(err){
+        if(ticket===generation){
+          const reason=err?.name==="AbortError"?"Connection attempt cancelled or timed out. Retry when ready.":err?.message||"Connection failed.";
+          failed(reason,transientStatus.has(reason)||err?.name==="TypeError"&&/^(Failed to fetch|NetworkError|Load failed)/i.test(reason));
+        }
+      }finally{cancel(timeout);if(ticket===generation)connecting=false;}
+    }
     if($("auto")&&signaling){
-      const connect=async(useCrypto=false,heartbeat=false)=>{
-        close("Checking rigler.org’s public identity…");
-        clearResult();liveState("connecting","CONNECTING");
-        const ticket=generation;
-        $("auto").disabled=true;$("start").disabled=true;$("stop").disabled=false;enableHeartbeat(false);
-        const controller=new AbortController();aborter=controller;
-        const timeout=setTimeout(()=>controller.abort(),45000);
-        try{
-          const keyPair=await MSIE.loadOrCreateKey();
-          if(ticket!==generation)return;
-          const cryptoIdentity=useCrypto?await cryptoLink.forConnection(keyPair):null;
-          const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
-          if(ticket!==generation)return;
-          $("status").textContent="Creating secure WebRTC offer…";
-          active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,
-            onStatus:status=>{
-              if(ticket===generation){
-                $("status").textContent=status;
-                if(active?.phase==="closed")close(status);
-              }
-            },
-            onHeartbeat:beat=>{
-              if(ticket!==generation)return;
-              liveState("live","LIVE");$("result").textContent=String(beat.value).padStart(6,"0");
-              if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
-            },
-            onHostname:(hostname,address)=>{
-              if(ticket===generation){
-                $("result").textContent=hostname;
-                close(address?"Verified Litecoin identity over WebRTC: "+address+" · rigler.org hostname authenticated.":"Verified rigler.org identity and hostname over WebRTC.");
-              }
-            }});
-          const offer=await active.offer();
-          if(ticket!==generation)return;
-          $("status").textContent="Exchanging the signed offer and answer…";
-          const answer=await signaling.exchange(MSIE,fetcher,keyPair,serverPublicKey,offer,controller.signal);
-          if(ticket!==generation)return;
-          $("status").textContent="Connecting and proving both device identities…";
-          await active.answer(answer);
-        }catch(err){
-          if(ticket===generation)close(err?.name==="AbortError"?"Connection attempt cancelled or timed out. Retry when ready.":err?.message||"Connection failed.");
-        }finally{clearTimeout(timeout);}
-      };
       $("auto").onclick=()=>connect(false);
-      if(heartbeatButton)heartbeatButton.onclick=()=>connect(false,true);
+      if(heartbeatButton)heartbeatButton.onclick=()=>{
+        close();liveWanted=true;return connect(false,true);
+      };
       const linked=document.getElementById("crypto-link-connect");if(linked&&cryptoLink)linked.onclick=()=>connect(true);
     }
+    function visibilityChanged(){
+      if(!liveWanted)return;
+      active?.refreshHeartbeatDeadline?.();
+      if(!visible()){
+        clearRetry();clearFresh();releaseWake();
+        liveState("connecting","BACKGROUND");
+        $("status").textContent="Browser may pause WebRTC while the screen is off. It will resume or reconnect when visible.";
+        return;
+      }
+      requestWake();
+      if(!active){scheduleRetry();return;}
+      if(active.phase==="heartbeat"){
+        clearFresh();liveState("connecting","RESUMING");
+        $("status").textContent="Checking for a fresh remote reading…";
+        if(heartbeatMeta)heartbeatMeta.textContent="Previous value retained; waiting for a fresh reading.";
+        // If the screen went off before any reading was displayed, there
+        // is no clock reference for distinguishing queued readings. Begin
+        // a fresh authenticated session instead of calling a backlog live.
+        if(!lastVisibleBeat){failed("No fresh heartbeat after resume.");return;}
+        minFreshTime=lastVisibleBeat.generatedAt+Math.max(0,Math.floor((now()-lastVisibleBeat.receivedAt)/1000)-2);
+        const ticket=generation;
+        freshTimer=schedule(()=>{freshTimer=null;if(ticket===generation&&liveWanted&&visible())failed("No fresh heartbeat after resume.");},10000);
+      }
+    }
+    document.addEventListener?.("visibilitychange",visibilityChanged);
+    // Chromium's resume event is distinct from visibility transitions on
+    // some devices; only visible pages are allowed to start new sessions.
+    document.addEventListener?.("resume",()=>{if(visible()&&liveWanted)visibilityChanged();});
+    window.addEventListener("online",()=>{if(liveWanted&&!active)scheduleRetry();});
     $("connect").onclick=async()=>{
       if(!active||$("connect").disabled)return;
       const ticket=generation;

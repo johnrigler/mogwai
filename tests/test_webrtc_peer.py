@@ -109,6 +109,8 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
             result = asyncio.get_running_loop().create_future()
             session = None
             beats = []
+            suspended_acks=[]
+            suspended_task=None
             @channel.on("open")
             def opened():
                 nonlocal session
@@ -120,6 +122,7 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                     channel.send(json.dumps(session.identity()))
             @channel.on("message")
             def message(raw):
+                nonlocal suspended_task
                 if mode in ("early", "early-heartbeat", "early-live"):
                     if json.loads(raw).get("type") in ("hostname-result","heartbeat-result") and not result.done():
                         result.set_result(raw)
@@ -131,7 +134,7 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                     channel.send(json.dumps(session.receive_challenge(data)))
                 elif data["type"] == "PROOF":
                     if session.receive_proof(data):
-                        request={"schema":module.SCHEMA,"type":"heartbeat-live" if mode in ("heartbeat-live","heartbeat-no-ack","heartbeat-bad-ack") else "heartbeat" if mode=="heartbeat" else "hostname"}
+                        request={"schema":module.SCHEMA,"type":"heartbeat-live" if mode in ("heartbeat-live","heartbeat-no-ack","heartbeat-bad-ack","heartbeat-suspended") else "heartbeat" if mode=="heartbeat" else "hostname"}
                         if mode in ("crypto", "crypto-wrong-device"):
                             from test_crypto_identity import fixture
                             device=client.public_key().public_bytes_raw().hex() if mode=="crypto" else other.public_key().public_bytes_raw().hex()
@@ -142,6 +145,20 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                     if mode=="heartbeat-live":
                         channel.send(json.dumps({"schema":module.SCHEMA,"type":"heartbeat-ack","sequence":data["sequence"]}))
                         if len(beats)==4:result.set_result(beats)
+                    elif mode=="heartbeat-suspended":
+                        if len(beats)<=4:
+                            suspended_acks.append(data["sequence"])
+                            if len(beats)==4:
+                                async def wake():
+                                    await asyncio.sleep(0.3)
+                                    self.assertEqual(len(beats),4,"bounded pending window during simulated suspension")
+                                    self.assertEqual(channel.readyState,"open")
+                                    for n in suspended_acks:
+                                        channel.send(json.dumps({"schema":module.SCHEMA,"type":"heartbeat-ack","sequence":n}))
+                                suspended_task=asyncio.create_task(wake())
+                        else:
+                            channel.send(json.dumps({"schema":module.SCHEMA,"type":"heartbeat-ack","sequence":data["sequence"]}))
+                            if len(beats)==6:result.set_result(beats)
                     elif mode=="heartbeat-bad-ack":
                         channel.send(json.dumps({"schema":module.SCHEMA,"type":"heartbeat-ack","sequence":data["sequence"]+1}))
                     elif mode=="heartbeat" and len(beats)==3:result.set_result(beats)
@@ -167,9 +184,13 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                 await peer.setRemoteDescription(RTCSessionDescription(answer["sdp"], "answer"))
                 return await asyncio.wait_for(result, 15)
             finally:
-                reader.feed_eof()
-                await peer.close()
-                await asyncio.wait_for(task, 5)
+                try:
+                    if suspended_task:
+                        await suspended_task
+                finally:
+                    reader.feed_eof()
+                    await peer.close()
+                    await asyncio.wait_for(task, 5)
 
     async def test_real_mutual_hostname(self):
         import socket
@@ -195,9 +216,13 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
             beats=await self.run_peer("heartbeat-live")
         self.assertEqual([b["sequence"] for b in beats],[1,2,3,4])
     async def test_live_disconnects_when_ack_missing(self):
-        with patch.object(module,"HEARTBEAT_ACK_TIMEOUT",0.25),patch.object(module,"HEARTBEAT_INTERVAL",0.05):
+        with patch.object(module,"HEARTBEAT_ACK_TIMEOUT",0.10),patch.object(module,"HEARTBEAT_RESUME_GRACE",0.25),patch.object(module,"HEARTBEAT_INTERVAL",0.05):
             beats=await self.run_peer("heartbeat-no-ack")
-        self.assertTrue(1<=len(beats)<=6)
+        self.assertTrue(1<=len(beats)<=module.HEARTBEAT_MAX_PENDING)
+    async def test_live_resumes_after_missing_ack_with_bounded_pending_frames(self):
+        with patch.object(module,"HEARTBEAT_ACK_TIMEOUT",0.20),patch.object(module,"HEARTBEAT_RESUME_GRACE",0.8),patch.object(module,"HEARTBEAT_INTERVAL",0.05):
+            beats=await self.run_peer("heartbeat-suspended")
+        self.assertEqual([b["sequence"] for b in beats],list(range(1,7)))
     async def test_live_rejects_invalid_ack(self):
         with patch.object(module,"HEARTBEAT_INTERVAL",0.05):
             beats=await self.run_peer("heartbeat-bad-ack")
