@@ -1,7 +1,7 @@
 """Owner-pinned signaling primitives for the fixed hostname peer.
 
 This module has no listener and does not start any process on import. The
-future HTTPS gateway must bound requests and hold an exclusive lease for the
+future HTTPS gateway must bound requests and hold independently bounded leases for the
 whole peer lifetime. The signed offer is only permission to negotiate one
 data channel; hostname still requires the existing DTLS-bound MSIE proof.
 """
@@ -87,28 +87,36 @@ def signed_answer(key, recipient, request_id, answer):
 
 
 @contextlib.contextmanager
-def signal_lease(root: Path, request_id: str, now=None):
-    """One active peer and at most eight authenticated offers per minute.
-
-    Hold the lock until the media peer ends; persist replay admission before
-    starting ICE. Untrusted requests must be rejected before entering here.
-    """
-    import re
-    if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{64}",request_id):
-        raise ValueError("Invalid request id")
-    now = int(time.time()) if now is None else now
-    private_root(root)
-    fd = os.open(root/"signaling.lock", os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+def locked_file(root, name, wait=0):
+    fd = os.open(root/name, os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK, 0o600)
     try:
-        info=os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or stat.S_IMODE(info.st_mode)!=0o600 or info.st_nlink!=1:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1:
             raise ValueError("Unsafe signaling lock")
-        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX|fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.025)
+        yield
+    finally:
+        os.close(fd)
+
+
+def admit_request(root, request_id, now):
+    # Shared with the previous helper versions. Keep this lock only while
+    # atomically updating the durable replay/rate ledger; never during ICE.
+    with locked_file(root, "signaling.lock", wait=1):
         path=root/"signaling-replay.json"
         try:
             records=parse_json(private_file(path,2048))
         except FileNotFoundError:
             records={}
+        import re
         if (not isinstance(records,dict) or len(records)>MAX_RECENT or
                 not all(re.fullmatch(r"[a-f0-9]{64}",k) and type(v) is int for k,v in records.items())):
             raise ValueError("Invalid replay state")
@@ -127,9 +135,37 @@ def signal_lease(root: Path, request_id: str, now=None):
             finally:os.close(dirfd)
         finally:
             if os.path.exists(tmp):os.unlink(tmp)
-        yield
-    finally:
-        os.close(fd)
+
+
+MAX_ACTIVE = 2
+
+
+@contextlib.contextmanager
+def signal_lease(root: Path, request_id: str, now=None, *, pin: str):
+    """Two simultaneous peers, at most one per authenticated MSIE identity.
+
+    Separate lifetime locks from short durable replay admission. File locks
+    survive independent subprocesses and automatically release on exit.
+    """
+    import re
+    if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{64}",request_id):
+        raise ValueError("Invalid request id")
+    if not isinstance(pin,str) or not re.fullmatch(r"msie:v0:[a-f0-9]{64}",pin):
+        raise ValueError("Invalid device pin")
+    now = int(time.time()) if now is None else now
+    private_root(root)
+    with locked_file(root, "signaling-device-"+pin[8:]+".lock"):
+        with contextlib.ExitStack() as slots:
+            for i in range(MAX_ACTIVE):
+                try:
+                    slots.enter_context(locked_file(root, f"signaling-slot-{i}.lock"))
+                    break
+                except BlockingIOError:
+                    continue
+            else:
+                raise BlockingIOError("All peer slots are occupied")
+            admit_request(root, request_id, now)
+            yield
 
 
 async def serve_signed(raw, write_answer, key, pins, root):
@@ -141,7 +177,7 @@ async def serve_signed(raw, write_answer, key, pins, root):
     """
     import asyncio
     request_id, recipient, pin, offer=authenticate_offer(raw,key,pins)
-    with signal_lease(root,request_id):
+    with signal_lease(root,request_id,pin=pin):
         reader=asyncio.StreamReader(limit=_peer.MAX_SIGNAL)
         reader.feed_data(offer+b"\n")
         try:

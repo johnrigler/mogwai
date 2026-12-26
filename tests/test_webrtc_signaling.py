@@ -53,17 +53,23 @@ class SignalTests(unittest.TestCase):
     def test_durable_replay_and_concurrency(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); ident="a"*64
-            with sig.signal_lease(p,ident,100):
+            first,second,third=[pin(generate()) for _ in range(3)]
+            with sig.signal_lease(p,ident,100,pin=first):
                 with self.assertRaises(BlockingIOError):
-                    with sig.signal_lease(p,"b"*64,100):pass
+                    with sig.signal_lease(p,"b"*64,100,pin=first):pass
+                with sig.signal_lease(p,"b"*64,100,pin=second):
+                    with self.assertRaises(BlockingIOError):
+                        with sig.signal_lease(p,"c"*64,100,pin=third):pass
+                with sig.signal_lease(p,"c"*64,100,pin=third):pass
             with self.assertRaises(ValueError):
-                with sig.signal_lease(p,ident,100):pass
-            for i in range(7):
-                with sig.signal_lease(p, f"{i:064x}",100):pass
+                with sig.signal_lease(p,ident,100,pin=second):pass
+            for i in range(5):
+                with sig.signal_lease(p, f"{i:064x}",100,pin=first):pass
             with self.assertRaises(ValueError):
-                with sig.signal_lease(p,"f"*64,100):pass
-            with sig.signal_lease(p,"f"*64,161):pass
+                with sig.signal_lease(p,"f"*64,100,pin=first):pass
+            with sig.signal_lease(p,"f"*64,161,pin=first):pass
             self.assertEqual((p/"signaling-replay.json").stat().st_mode&0o777,0o600)
+
     def test_symlink_and_no_creation(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)
@@ -71,7 +77,7 @@ class SignalTests(unittest.TestCase):
             self.assertFalse((p/"identity.key").exists())
             (p/"signaling.lock").symlink_to("/dev/null")
             with self.assertRaises(OSError):
-                with sig.signal_lease(p,"a"*64,100):pass
+                with sig.signal_lease(p,"a"*64,100,pin=pin(self.client)):pass
     def test_authorization_precedes_lease_and_ice(self):
         async def check():
             with tempfile.TemporaryDirectory() as d:
@@ -174,7 +180,7 @@ class StdioGuard(unittest.TestCase):
                     proc.stdin.close()
                     self.assertEqual(await asyncio.wait_for(proc.wait(),5),0)
                     self.assertEqual(await proc.stdout.read(),b"")
-                    with sig.signal_lease(root,"ff"*32):pass
+                    with sig.signal_lease(root,"ff"*32,pin=pin(client)):pass
                 finally:
                     await peer.close()
                     if proc.returncode is None:proc.kill();await proc.wait()
