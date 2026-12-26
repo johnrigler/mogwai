@@ -70,11 +70,11 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <script defer src="dialogue-core.js?rev=1"></script>
 <script defer src="pairing.js?rev=3"></script>
 <script defer src="cue-test.js?rev=1"></script>
-<script defer src="ssh-peer.js?rev=heartbeat-join-notice-v1"></script>
+<script defer src="ssh-peer.js?rev=cue-bridge-v1"></script>
 <script defer src="peer-identity-ui.js"></script>
 <script defer src="ssh-signaling.js"></script>
 <script defer src="crypto-link-ui.js?rev=2"></script>
-<script defer src="ssh-peer-ui.js?rev=heartbeat-join-notice-v1"></script>
+<script defer src="ssh-peer-ui.js?rev=cue-bridge-v1"></script>
 <script defer src="rendezvous.js?rev=direct-peer-retry-v1"></script>
 <script defer src="rendezvous-ui.js?rev=direct-peer-retry-v1"></script>
 <link rel="stylesheet" href="pairing.css">
@@ -131,7 +131,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 </details>
 <section id="headless-peer" style="margin:1rem 0">
 <h3>Rigler.org · WebRTC</h3>
-<p class="hint">Use this device's enrolled identity to connect directly. No Termux, SSH window or copying codes. Connect to rigler.org and watch the real remote value update every three seconds. It keeps going while the browser and network allow it. If Android sleeps, the view will try to resume or reconnect when visible.</p>
+<p class="hint">Connect live on both devices. Tap Go or Standby on either; the other screen changes through rigler.org. No codes or second pairing.</p>
 <div class="actions"><button class="primary" type="button" id="headless-heartbeat">Connect live to rigler.org</button><button type="button" id="headless-stop" disabled>Stop</button></div>
 <style>
 #headless-live-box{box-sizing:border-box;margin:.6rem 0 1rem;padding:1rem;border:2px solid #5c7180;border-radius:.75rem;background:#101a23}
@@ -142,6 +142,13 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 #headless-live-box[data-state="live"] #headless-live-badge{color:#8ce2a8}
 #headless-heartbeat-meta,#headless-status{margin:.35rem 0}
 </style>
+<div id="headless-cue-box" data-cue="waiting" style="margin:.65rem 0;padding:1rem;border:2px solid #5c7180;border-radius:.75rem">
+<style>#headless-cue-box[data-cue="go"]{background:#155e36;color:white}#headless-cue-box[data-cue="standby"]{background:#713616;color:white}#headless-cue-result{display:block;font:700 clamp(2rem,8vw,4rem)/1.25 ui-monospace,monospace}</style>
+<output id="headless-cue-result" aria-live="polite">WAITING</output>
+<p id="headless-cue-status" role="status">Connect live on both devices.</p>
+<div class="actions"><button class="primary" type="button" id="headless-cue-go" disabled>Go</button><button type="button" id="headless-cue-standby" disabled>Standby</button></div>
+</div>
+<details><summary>Connection details</summary>
 <div id="headless-live-box" data-state="stopped" aria-label="Live remote heartbeat">
 <strong id="headless-live-badge">NOT LIVE</strong>
 <output id="headless-result" aria-live="polite">—</output>
@@ -154,8 +161,8 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 </div>
 <label><input type="checkbox" id="headless-keep-awake"> Keep screen awake while live (uses more battery)</label>
 <p id="headless-wake-status" class="hint">Display uses normal power settings.</p>
-<section id="direct-peer-panel" style="margin:1rem 0">
-<h3>Other device · WebRTC</h3>
+</details>
+<details id="direct-peer-panel" style="margin:1rem 0"><summary>Advanced · direct peer experiment</summary>
 <p class="hint">Tap Join on both enrolled devices. Rigler.org exchanges signed fresh IDs. This uses the original Cue PeerJS 1.5.0 defaults, including cloud-assigned IDs. No custom ICE configuration. Failed handshakes retry automatically up to 3 times; Stop cancels them. The selected route is shown as DIRECT or RELAYED.</p>
 <div class="actions"><button class="primary" type="button" id="direct-join">Join other device</button><button type="button" id="direct-stop" disabled>Stop direct</button></div>
 <details><summary>Optional QR invitation</summary><button type="button" data-mogwai-qr="direct">Scan other device QR</button>
@@ -175,7 +182,7 @@ main{max-width:850px;margin:auto;padding:16px} .player-shell{aspect-ratio:16/9;m
 <p id="direct-peer" class="hint" style="overflow-wrap:anywhere"></p>
 <p id="direct-diag-status" class="hint" role="status">Connect live to rigler.org to privately report direct connection diagnostics.</p>
 </div>
-</section>
+</details>
 
 <details class="panel" id="crypto-link-panel"><summary>Optional · Litecoin identity</summary><p class="hint">Link this device using Chisel’s local key signing. Seven-day identity proof, no funds or new access. Only the explicit linked connection shares your public proof with rigler.org.</p><button type="button" id="crypto-link-start">Link Litecoin identity</button> <button type="button" id="crypto-link-connect" disabled>Connect with Litecoin identity</button><button type="button" id="crypto-link-forget" hidden>Forget link</button><button type="button" id="crypto-link-export" hidden>Export public proof</button><p id="crypto-link-status" role="status" class="hint">No verified link on this device.</p></details>
 

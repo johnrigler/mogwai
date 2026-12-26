@@ -263,6 +263,62 @@ def pending_join_until(root, device, pins, now):
         return None
 
 
+
+# A tiny owner-only rendezvous for harmless shared display cues. Independent
+# signed peer subprocesses use the same private, bounded state and lease IDs.
+# No device can address a third party or submit arbitrary commands or text.
+CUE_TTL = 5
+
+def cue_bridge(root, device, request_id, action="poll", now=None):
+    import re
+    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave"):
+        raise ValueError("Invalid cue operation")
+    now = int(time.monotonic()) if now is None else now
+    private_root(root)
+    with locked_file(root, "cue-bridge-v1.lock", wait=.1):
+        path = root / "cue-bridge-v1.json"
+        try:
+            state = parse_json(private_file(path, 1024))
+        except FileNotFoundError:
+            state = {"sessions": {}, "cue": "standby"}
+        if not isinstance(state, dict) or set(state) != {"sessions", "cue"} or state["cue"] not in ("go", "standby"):
+            raise ValueError("Invalid cue state")
+        sessions = state["sessions"]
+        if not isinstance(sessions, dict) or any(
+            k not in ("1","2") or not isinstance(v, list) or len(v) != 2 or
+            not isinstance(v[0], str) or not re.fullmatch(r"[a-f0-9]{64}", v[0]) or type(v[1]) is not int
+            for k,v in sessions.items()):
+            raise ValueError("Invalid cue sessions")
+        prior = json.dumps(state, sort_keys=True)
+        old_members = {k:v[0] for k,v in sessions.items()}
+        sessions = {k:v for k,v in sessions.items() if 0 <= now-v[1] < CUE_TTL}
+        slot = str(device)
+        known = sessions.get(slot)
+        if action == "leave":
+            if known and known[0] == request_id:
+                sessions.pop(slot)
+        elif action == "poll":
+            sessions[slot] = [request_id, now]
+        elif known and known[0] == request_id:
+            sessions[slot] = [request_id, now]
+        # Never retain a cue across a disconnect, restart, or new pairing.
+        if old_members != {k:v[0] for k,v in sessions.items()} or len(sessions) != 2:
+            state["cue"] = "standby"
+        paired = len(sessions)==2 and sessions.get(slot,[None])[0]==request_id
+        if paired and action in ("go","standby"):
+            state["cue"] = action
+        state["sessions"] = sessions
+        current = json.dumps(state, sort_keys=True)
+        if current != prior:
+            fd,tmp = tempfile.mkstemp(prefix=".cue-bridge-",dir=root)
+            try:
+                with os.fdopen(fd,"w") as out:
+                    out.write(current)
+                os.replace(tmp,path)
+            finally:
+                if os.path.exists(tmp): os.unlink(tmp)
+        return {"paired": paired, "cue": state["cue"] if paired else "standby"}
+
 async def serve_signed(raw, write_answer, key, pins, root):
     """Authenticate and lease before ICE, then maintain original peer lifetime.
 
@@ -279,6 +335,7 @@ async def serve_signed(raw, write_answer, key, pins, root):
             device=sorted(pins).index(pin)+1
             await _peer.serve(reader,lambda answer:write_answer(signed_answer(key,recipient,request_id,answer)),(key,{pin}),
                               diagnostics=lambda event: diagnostic_record(root,device,event),
-                              join_notice=lambda now: pending_join_until(root,device,pins,now))
+                              join_notice=lambda now: pending_join_until(root,device,pins,now),
+                              cue=(lambda action: cue_bridge(root,device,request_id,action)) if len(pins)==2 else None)
         finally:
             reader.feed_eof()

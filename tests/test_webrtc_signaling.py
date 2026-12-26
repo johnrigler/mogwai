@@ -142,6 +142,26 @@ class SignalTests(unittest.TestCase):
                     self.assertEqual(list(path.iterdir()),[])
         asyncio.run(check())
 
+    def test_cue_bridge_session_membership_and_expiry(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);a="a"*64;b="b"*64;c="c"*64
+            update=lambda slot,req,action="poll",now=100:sig.cue_bridge(root,slot,req,action,now)
+            self.assertEqual(update(1,a),{"paired":False,"cue":"standby"})
+            self.assertFalse(update(1,a,"go")["paired"])
+            self.assertTrue(update(2,b)["paired"])
+            self.assertEqual(update(1,a,"go")["cue"],"go")
+            self.assertEqual(update(2,b)["cue"],"go")
+            self.assertEqual(update(2,b,"standby")["cue"],"standby")
+            self.assertEqual(update(1,a)["cue"],"standby")
+            self.assertFalse(update(1,c,"go")["paired"])
+            self.assertEqual(update(1,a,"go")["cue"],"go")
+            self.assertFalse(update(2,b,"leave")["paired"])
+            self.assertEqual(update(1,a),{"paired":False,"cue":"standby"})
+            self.assertEqual(update(2,c),{"paired":True,"cue":"standby"})
+            self.assertEqual(update(1,a,now=106),{"paired":False,"cue":"standby"})
+            with self.assertRaises(ValueError):update(1,a,"record")
+            with self.assertRaises(ValueError):update(3,a)
+
 @unittest.skipUnless(importlib.util.find_spec("aiortc"),"Install aiortc for real WebRTC tests")
 class RealSignaling(unittest.IsolatedAsyncioTestCase):
     async def test_real_signed_hostname(self):
@@ -184,6 +204,61 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
             finally:
                 await peer.close()
                 if task:await asyncio.wait_for(task,5)
+
+    async def test_real_two_signed_cue_peers(self):
+        from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+        server=generate()
+        clients=[generate(),generate()]
+        pins={pin(k) for k in clients}
+        peers=[];tasks=[]
+        schema="mogwai-ssh-peer-v1"
+        with tempfile.TemporaryDirectory() as d, patch("aioice.ice.get_host_addresses",return_value=["127.0.0.1"]):
+            async def connect(key):
+                pc=RTCPeerConnection(RTCConfiguration(iceServers=[]));peers.append(pc)
+                ch=pc.createDataChannel(schema);queue=asyncio.Queue();session=None
+                @ch.on("open")
+                def opened():
+                    nonlocal session
+                    session=msie.Session(key,"offerer",msie.sdp_fingerprint(pc.localDescription.sdp),msie.sdp_fingerprint(pc.remoteDescription.sdp),pin(server))
+                    ch.send(json.dumps(session.identity()))
+                @ch.on("message")
+                def got(data):
+                    m=json.loads(data);kind=m["type"]
+                    if kind=="IDENTITY":ch.send(json.dumps(session.receive_identity(m)))
+                    elif kind=="CHALLENGE":ch.send(json.dumps(session.receive_challenge(m)))
+                    elif kind=="PROOF":
+                        if session.receive_proof(m):ch.send(json.dumps({"schema":schema,"type":"heartbeat-live-cue"}))
+                    elif kind=="heartbeat-result":
+                        ch.send(json.dumps({"schema":schema,"type":"heartbeat-ack","sequence":m["sequence"]}))
+                    elif kind=="cue-state":queue.put_nowait(m)
+                await pc.setLocalDescription(await pc.createOffer())
+                offer=json.dumps({"schema":schema,"type":"offer","sdp":pc.localDescription.sdp})
+                req=request(key,server,int(time.time()),offer=offer)
+                answer=asyncio.get_running_loop().create_future()
+                tasks.append(asyncio.create_task(sig.serve_signed(raw(req),answer.set_result,server,pins,Path(d))))
+                envelope=await asyncio.wait_for(answer,5)
+                self.assertTrue(msie.verify_attestation(envelope,sig.public_key(key),sig.ANSWER_CONTEXT))
+                body=json.loads(json.loads(envelope["payload"])["answer"])
+                await pc.setRemoteDescription(RTCSessionDescription(body["sdp"],body["type"]))
+                return pc,ch,queue
+            async def expect(q,paired,cue):
+                async def read():
+                    while True:
+                        m=await q.get()
+                        if (m["paired"],m["cue"])==(paired,cue):return
+                await asyncio.wait_for(read(),6)
+            try:
+                x,y=await connect(clients[0]),await connect(clients[1])
+                await asyncio.gather(expect(x[2],True,"standby"),expect(y[2],True,"standby"))
+                x[1].send(json.dumps({"schema":schema,"type":"cue-set","cue":"go"}))
+                await asyncio.gather(expect(x[2],True,"go"),expect(y[2],True,"go"))
+                y[1].send(json.dumps({"schema":schema,"type":"cue-set","cue":"standby"}))
+                await asyncio.gather(expect(x[2],True,"standby"),expect(y[2],True,"standby"))
+                await x[0].close()
+                await expect(y[2],False,"standby")
+            finally:
+                for pc in peers:await pc.close()
+                for t in tasks:await asyncio.wait_for(t,8)
 
 class StdioGuard(unittest.TestCase):
     def test_invalid_request_exits_without_leasing(self):

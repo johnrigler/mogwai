@@ -61,7 +61,7 @@ test("live receiver box is immediately below the single main connection button; 
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../app/tools/media-notes/index.html"),"utf8");
  const main=html.indexOf('id="headless-heartbeat"'),box=html.indexOf('id="headless-live-box"'),optional=html.indexOf('id="crypto-link-panel"'),advanced=html.indexOf('Advanced · one-time hostname');
  assert(main>=0&&main<box&&box<optional&&optional<advanced&&advanced<html.indexOf('id="headless-auto"'));
- assert.match(html,/ssh-peer\.js\?rev=heartbeat-join-notice-v1/);assert.match(html,/ssh-peer-ui\.js\?rev=heartbeat-join-notice-v1/);
+ assert.match(html,/ssh-peer\.js\?rev=cue-bridge-v1/);assert.match(html,/ssh-peer-ui\.js\?rev=cue-bridge-v1/);
 });
 
 function lifecycleFixture({wakeLock,now=()=>100000}={}){
@@ -178,4 +178,22 @@ test("Join notice banner is inside the existing live heartbeat box",()=>{
  const box=html.indexOf('id="headless-live-box"'),count=html.indexOf('id="headless-result"'),notice=html.indexOf('id="headless-join-notice"'),wake=html.indexOf('id="headless-keep-awake"');
  assert(box>=0&&box<count&&count<notice&&notice<wake);
  assert.match(html,/id="headless-join-notice" hidden/);
+});
+
+test("the single connection automatically enables relay controls, without optimistic cue updates",async()=>{
+ const ids=["pin","start","stop","connect","offer","answer","status","result","auto","heartbeat","cue-box","cue-result","cue-status","cue-go","cue-standby"];
+ const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{value:"",textContent:"",dataset:{}}]));
+ let options, sent=[];
+ bind({document:{visibilityState:"visible",getElementById:id=>fields[id]},window:{addEventListener(){}},MSIE:{loadOrCreateKey:async()=>"key"},
+  signaling:{RIGLER_URL:"https://example.test/peer",RIGLER_PIN:"pin",serverIdentity:async()=>"server",exchange:async()=>"answer"},
+  fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true}})}),
+  peer:{create:o=>{options=o;return {offer:async()=>"offer",answer:async()=>{},stop(){},sendCue:v=>{sent.push(v);return true;}};}}});
+ await fields["headless-heartbeat"].onclick();
+ assert.equal(options.cue,true);assert.equal(fields["headless-cue-go"].disabled,true);
+ options.onCue({paired:true,cue:"standby"});
+ assert.equal(fields["headless-cue-go"].disabled,false);assert.equal(fields["headless-cue-result"].textContent,"STANDBY");
+ fields["headless-cue-go"].onclick();assert.deepEqual(sent,["go"]);assert.equal(fields["headless-cue-result"].textContent,"STANDBY");
+ options.onCue({paired:true,cue:"go"});assert.equal(fields["headless-cue-result"].textContent,"GO");
+ options.onCue({paired:false,cue:"standby"});assert.equal(fields["headless-cue-go"].disabled,true);
+ fields["headless-stop"].onclick();options.onCue({paired:true,cue:"go"});assert.equal(fields["headless-cue-result"].textContent,"WAITING");
 });

@@ -62,7 +62,7 @@ def response(raw):
     return None
 
 
-async def serve(reader, write_answer, identity=None, diagnostics=None, join_notice=None):
+async def serve(reader, write_answer, identity=None, diagnostics=None, join_notice=None, cue=None):
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
     peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
@@ -73,6 +73,9 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
     live_heartbeat = False
     diagnostic_mode = False
     notice_mode = False
+    cue_mode = False
+    cue_task = None
+    last_cue_action = 0.0
     diagnostic_count = 0
     sent_sequence = 0
     ack_sequence = 0
@@ -122,6 +125,28 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
         finally:
             finished.set()
 
+
+    async def bridge(channel):
+        last_state = None
+        sent_at = 0.0
+        try:
+            while channel.readyState == "open" and not finished.is_set():
+                active = time.monotonic()-last_ack < HEARTBEAT_ACK_TIMEOUT and sent_sequence-ack_sequence < HEARTBEAT_MAX_PENDING
+                try:
+                    state = cue("poll" if active else "leave")
+                except (OSError,ValueError,TypeError):
+                    state = {"paired": False, "cue": "standby"}
+                # State only, not a command queue. Bound writes and buffering.
+                if active and channel.bufferedAmount < 4096 and (state != last_state or time.monotonic()-sent_at >= 3):
+                    channel.send(json.dumps({"schema": SCHEMA, "type": "cue-state", **state}))
+                    last_state, sent_at = state, time.monotonic()
+                await asyncio.sleep(.25)
+        finally:
+            try:
+                cue("leave")
+            except (OSError,ValueError,TypeError):
+                pass
+
     @peer.on("datachannel")
     def channel_open(channel):
         nonlocal attached
@@ -149,12 +174,22 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
 
         @channel.on("message")
         def message(raw):
-            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count, notice_mode
+            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count, notice_mode, cue_mode, cue_task, last_cue_action
             try:
                 if live_heartbeat:
                     if not session or not session.authorized or not isinstance(raw,str) or len(raw)>1024:
                         raise ValueError("Invalid acknowledgment")
                     value=json.loads(raw)
+                    if cue_mode and isinstance(value,dict) and value.get("type")=="cue-set":
+                        if set(value)!={"schema","type","cue"} or value["schema"]!=SCHEMA or value["cue"] not in ("go","standby"):
+                            raise ValueError("Invalid cue")
+                        if time.monotonic()-last_ack < HEARTBEAT_ACK_TIMEOUT and time.monotonic()-last_cue_action >= .25:
+                            last_cue_action=time.monotonic()
+                            try:
+                                cue(value["cue"])
+                            except (OSError,ValueError,TypeError):
+                                pass
+                        return
                     if diagnostic_mode and isinstance(value,dict) and value.get("type")=="direct-diagnostic":
                         diagnostic_count+=1
                         stored=False
@@ -203,7 +238,11 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                     elif (session.authorized and count == 4 and
                           value in ({"schema": SCHEMA, "type": "heartbeat"},{"schema": SCHEMA, "type": "heartbeat-live"},
                                     {"schema": SCHEMA, "type": "heartbeat-live-diagnostic"},{"schema": SCHEMA, "type": "heartbeat-live-notice"},
-                                    {"schema": SCHEMA, "type": "heartbeat-live-diagnostic-notice"})):
+                                    {"schema": SCHEMA, "type": "heartbeat-live-diagnostic-notice"},
+                                    {"schema": SCHEMA, "type": "heartbeat-live-cue"})):
+                        cue_mode=value["type"]=="heartbeat-live-cue"
+                        if cue_mode and cue is None:
+                            raise ValueError("Cue bridge unavailable")
                         diagnostic_mode=value["type"] in ("heartbeat-live-diagnostic","heartbeat-live-diagnostic-notice")
                         notice_mode=value["type"] in ("heartbeat-live-notice","heartbeat-live-diagnostic-notice")
                         if notice_mode and join_notice is None:
@@ -216,6 +255,8 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                         last_ack=time.monotonic()
                         heartbeat_started.set()
                         heartbeat_task = asyncio.create_task(heartbeat(channel))
+                        if cue_mode:
+                            cue_task = asyncio.create_task(bridge(channel))
                         return
                     elif (session.authorized and count == 4 and
                           value == {"schema": SCHEMA, "type": "hostname"}):
@@ -269,10 +310,10 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
             await asyncio.wait((eof_task, finished_task), timeout=None if live_heartbeat else HEARTBEAT_SESSION_TIMEOUT,
                                return_when=asyncio.FIRST_COMPLETED)
     finally:
-        for task in (eof_task, finished_task, heartbeat_wait, heartbeat_task):
+        for task in (eof_task, finished_task, heartbeat_wait, heartbeat_task, cue_task):
             if task:
                 task.cancel()
-        await asyncio.gather(*(t for t in (eof_task, finished_task, heartbeat_wait, heartbeat_task) if t), return_exceptions=True)
+        await asyncio.gather(*(t for t in (eof_task, finished_task, heartbeat_wait, heartbeat_task, cue_task) if t), return_exceptions=True)
         await peer.close()
 
 

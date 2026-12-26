@@ -7,6 +7,21 @@
     let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0;
     const retryDelays=[3000,8000,15000,30000,70000];
     const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
+    let cueFreshAt=null;
+    const cueOutput=$("cue-result"),cueStatus=$("cue-status"),cueGo=$("cue-go"),cueStandby=$("cue-standby"),cueBox=$("cue-box");
+    function renderCue(state=null){
+      const paired=state?.paired===true&&visible();
+      if(cueOutput)cueOutput.textContent=paired?state.cue.toUpperCase():"WAITING";
+      if(cueBox)cueBox.dataset.cue=paired?state.cue:"waiting";
+      if(cueStatus)cueStatus.textContent=paired?"Both devices connected through rigler.org.":"Connect live on both devices.";
+      if(cueGo)cueGo.disabled=!paired;
+      if(cueStandby)cueStandby.disabled=!paired;
+    }
+    function sendCue(value){
+      if(active?.sendCue?.(value)&&cueStatus)cueStatus.textContent="Sending cue…";
+    }
+    if(cueGo)cueGo.onclick=()=>sendCue("go");
+    if(cueStandby)cueStandby.onclick=()=>sendCue("standby");
     const keepAwake=$("keep-awake"),wakeStatus=$("wake-status"),visible=()=>document.visibilityState!=="hidden";
     const online=()=>window.navigator?.onLine!==false;
     const transientStatus=new Set(["No remote heartbeat received; connection closed.","Peer disconnected.","Network connection failed (ICE).",
@@ -56,7 +71,7 @@
         const response=await fetcher(new URL("../../health",signaling.RIGLER_URL+"/").href,{signal,credentials:"omit",cache:"no-store",redirect:"error"});
         if(!response.ok)return {};
         const capabilities=(await response.json())?.capabilities;
-        return {diagnostics:capabilities?.mogwaiWebRTCDiagnostics===true,notices:capabilities?.mogwaiWebRTCJoinNotices===true};
+        return {diagnostics:capabilities?.mogwaiWebRTCDiagnostics===true,notices:capabilities?.mogwaiWebRTCJoinNotices===true,cue:capabilities?.mogwaiWebRTCCueBridge===true};
       }catch{return {};}
     }
     function liveState(state,label){if(liveBox)liveBox.dataset.state=state;if(liveBadge)liveBadge.textContent=label;}
@@ -94,6 +109,7 @@
       if(!window.navigator?.wakeLock?.request){keepAwake.disabled=true;setWakeStatus("Screen wake lock not available on this browser.");}
     }
     function resetTransport(status,keepLive=false){
+      cueFreshAt=null;renderCue();
       generation++;connecting=false;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
       clearRetry();clearFresh();clearNotice();lastVisibleBeat=null;
       $("start").disabled=keepLive;$("stop").disabled=!keepLive;$("connect").disabled=true;if($("auto"))$("auto").disabled=keepLive;enableHeartbeat(!keepLive);
@@ -166,10 +182,12 @@
         const cryptoIdentity=useCrypto?await cryptoLink.forConnection(keyPair):null;
         const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
         const capabilities=heartbeat?await heartbeatCapabilities(controller.signal):{};
-        const diagnosticEnabled=capabilities.diagnostics===true,noticesEnabled=capabilities.notices===true;
+        const cueEnabled=capabilities.cue===true,diagnosticEnabled=!cueEnabled&&capabilities.diagnostics===true,noticesEnabled=!cueEnabled&&capabilities.notices===true;
+        if(heartbeat&&cueStatus&&!cueEnabled)cueStatus.textContent="Cue bridge is not available yet.";
         if(ticket!==generation)return;
         $("status").textContent="Creating secure WebRTC offer…";
-        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,
+        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,
+          onCue:state=>{if(ticket===generation&&liveWanted){cueFreshAt=now();renderCue(state);}},
           onDiagnosticReady:()=>{if(ticket===generation){diagnosticStatus("Authenticated diagnostic channel ready.");flushDiagnostics();}},
           onDiagnosticResult:ack=>{if(ticket===generation){if(ack.stored)diagnosticStored++;diagnosticStatus(ack.stored?"Private diagnostics saved by rigler.org: "+diagnosticStored:"Diagnostic sample rejected or storage unavailable.");}},
           onStatus:status=>{
@@ -183,6 +201,7 @@
             // transport, but do not label them live until the remote time
             // approaches where our last visible reading would now be.
             if(minFreshTime!==null&&beat.generatedAt<minFreshTime)return;
+            if(cueEnabled&&cueFreshAt!==null&&now()-cueFreshAt>6500)renderCue();
             flushDiagnostics();clearFresh();if(noticesEnabled)renderNotice(beat);else clearNotice();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
             liveState("live","LIVE");$("status").textContent="Live · remote heartbeat received.";$("result").textContent=String(beat.value).padStart(6,"0");
             if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
@@ -215,6 +234,7 @@
       const linked=document.getElementById("crypto-link-connect");if(linked&&cryptoLink)linked.onclick=()=>connect(true);
     }
     function visibilityChanged(){
+      if(!visible())renderCue();
       if(!liveWanted)return;
       active?.refreshHeartbeatDeadline?.();
       if(!visible()){
