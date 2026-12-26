@@ -1,0 +1,170 @@
+(function(root){
+  "use strict";
+  const REQUEST="mogwai.webrtc.rendezvous.request.v1",REPLY="mogwai.webrtc.rendezvous.reply.v1";
+  const SCHEMA="mogwai-direct-heartbeat-v1",HEX=/^[a-f0-9]{64}$/;
+  const exact=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).sort().join(",")===keys.slice().sort().join(",");
+  const hex=s=>typeof s==="string"&&HEX.test(s);
+  const now=()=>Math.floor(Date.now()/1000);
+  const random=()=>Array.from(root.crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,"0")).join("");
+  function sdpValid(sdp,msie){
+    if(typeof sdp!=="string"||sdp.length>6000||/[^\x20-\x7e\r\n]/.test(sdp)||
+       !/^m=application \d{1,5} UDP\/DTLS\/SCTP webrtc-datachannel$/.test(sdp.split(/\r?\n/).filter(x=>x.startsWith("m=")).join("\n")))throw Error("Data-only negotiation required.");
+    msie.sdpFingerprint(sdp);return sdp;
+  }
+  function validateBeat(v,last){
+    return exact(v,["schema","type","sequence","value","generatedAt"])&&v.schema===SCHEMA&&v.type==="beat"&&
+      Number.isSafeInteger(v.sequence)&&v.sequence===last+1&&Number.isSafeInteger(v.value)&&v.value>=0&&v.value<1000000&&
+      Number.isSafeInteger(v.generatedAt)&&v.generatedAt>=0&&v.generatedAt<=253402300799;
+  }
+  async function apiRequest({msie,signaling,fetcher,keyPair,serverPublicKey,join,op,fields={},signal}){
+    if(!hex(join)||!["join","poll","offer","answer","leave"].includes(op)||
+       await msie.fingerprint(serverPublicKey)!==signaling.RIGLER_PIN)throw Error("Unverified rigler.org identity.");
+    const pub=await msie.publicHex(keyPair);
+    const msg=await msie.attest(keyPair,serverPublicKey,REQUEST,JSON.stringify({op,at:now(),join,...fields}));
+    const response=await fetcher(signaling.RIGLER_URL+"/rendezvous",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(msg),signal,credentials:"omit",cache:"no-store",redirect:"error"});
+    if(!response.ok){
+      if(response.status===403)throw Error("Device is not enrolled or opt-in has expired.");
+      if(response.status===429)throw Error("Rendezvous is busy. Stop or wait for the old invitation to expire.");
+      throw Error("Rigler.org rendezvous unavailable.");
+    }
+    const raw=await response.text();
+    if(raw.length>32768)throw Error("Oversize rendezvous reply.");
+    const signed=JSON.parse(raw);
+    if(signed.publicKey!==serverPublicKey||!await msie.verifyAttestation(signed,pub,REPLY))throw Error("Unverified rendezvous reply.");
+    const p=JSON.parse(signed.payload);
+    if(p.requestId!==msg.id||p.join!==join)throw Error("Rendezvous reply does not match this request.");
+    if(["left","waiting"].includes(p.state)&&exact(p,["requestId","join","state"]))return p;
+    if(p.state!=="paired"||!exact(p,["requestId","join","state","pair","peerPublicKey","role","signal"])||
+       !hex(p.pair)||!hex(p.peerPublicKey)||p.peerPublicKey===pub||p.peerPublicKey===serverPublicKey||
+       p.role!==(pub<p.peerPublicKey?"offerer":"answerer")||!(p.signal===null||typeof p.signal==="object"))
+      throw Error("Invalid paired device introduction.");
+    return p;
+  }
+  async function verifyPeerSignal(msie,serverPublicKey,pub,pair,peerPub,msg,expected){
+    if(!msg||msg.publicKey!==peerPub||!await msie.verifyAttestation(msg,serverPublicKey,REQUEST))throw Error("Invalid peer signaling signature.");
+    const p=JSON.parse(msg.payload);
+    // A signed peer description is bound to this exact introduction, recipient and role.
+    if(!exact(p,["op","at","join","pair","peer","sdp"])||p.op!==expected||p.peer!==pub||p.pair!==pair||
+       !hex(p.join)||!Number.isSafeInteger(p.at)||p.at<now()-90||p.at>now()+5)
+      throw Error("Peer description does not match this introduction.");
+    return sdpValid(p.sdp,msie);
+  }
+  function create({msie,signaling,fetcher,peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},onPeer=()=>{},onHeartbeat=()=>{},
+      beatInterval=3000,beatTimeout=12000,pollInterval=2000}={}){
+    let pc=null,channel=null,session=null,phase="new",queue=Promise.resolve(),join=null,keyPair=null,serverPublicKey=null;
+    let timer=null,beats=null,stale=null,nextBeat=0,lastBeat=0,closed=false;
+    const controller=new AbortController();
+    const sendReq=(op,fields={},signal=controller.signal)=>apiRequest({msie,signaling,fetcher,keyPair,serverPublicKey,join,op,fields,signal});
+    function leave(){
+      if(!join||!keyPair||!serverPublicKey)return;
+      const c=new AbortController(),t=setTimeout(()=>c.abort(),4000);
+      sendReq("leave",{},c.signal).catch(()=>{}).finally(()=>clearTimeout(t));
+    }
+    function stop(reason="Direct connection stopped.",notifyServer=false){
+      if(closed)return;
+      closed=true;phase="closed";
+      controller.abort();clearTimeout(timer);clearInterval(beats);clearTimeout(stale);
+      try{channel?.close();}catch{}try{pc?.close();}catch{}
+      if(notifyServer)leave();
+      onStatus(reason,phase);
+    }
+    function guard(){if(closed)throw Error("Direct connection stopped.");}
+    function status(message,next){guard();phase=next;onStatus(message,phase);}
+    function delay(){
+      return new Promise((resolve,reject)=>{
+        const abort=()=>{clearTimeout(t);controller.signal.removeEventListener("abort",abort);reject(Error("Stopped"));};
+        const t=setTimeout(()=>{controller.signal.removeEventListener("abort",abort);resolve();},pollInterval);
+        if(controller.signal.aborted)abort();else controller.signal.addEventListener("abort",abort,{once:true});
+      });
+    }
+    function deadline(){
+      clearTimeout(stale);
+      stale=setTimeout(()=>stop("No heartbeat received from the other device. Join again."),beatTimeout);
+    }
+    function send(v){if(!closed&&channel?.readyState==="open")channel.send(JSON.stringify(v));else throw Error("Direct data channel closed.");}
+    function localBeat(){
+      const value=root.crypto.getRandomValues(new Uint32Array(1))[0]%1000000;
+      send({schema:SCHEMA,type:"beat",sequence:++nextBeat,value,generatedAt:now()});
+    }
+    function enqueue(fn){queue=queue.then(async()=>{if(!closed)await fn();}).catch(()=>stop("Direct peer proof or heartbeat failed."));}
+    function attach(c,role,pin){
+      if(channel||c.label!==SCHEMA){c.close();throw Error("Unexpected data channel.");}
+      channel=c;
+      const opened=()=>enqueue(async()=>{
+        if(session)return;
+        session=await msie.createSession({keyPair,role,localFingerprint:msie.sdpFingerprint(pc.localDescription.sdp),remoteFingerprint:msie.sdpFingerprint(pc.remoteDescription.sdp),trustedFingerprint:pin});
+        status("Verifying the other device over WebRTC…","proof");
+        send(session.identity());
+      });
+      c.onopen=opened;
+      c.onmessage=e=>enqueue(async()=>{
+        if(typeof e.data!=="string"||e.data.length>4096)throw Error("Invalid message.");
+        const m=JSON.parse(e.data);
+        if(phase==="proof"&&session){
+          if(m.type==="IDENTITY")send(await session.receiveIdentity(m));
+          else if(m.type==="CHALLENGE")send(await session.receiveChallenge(m));
+          else if(m.type==="PROOF"){
+            if(!await session.receiveProof(m))throw Error("Unexpected peer identity.");
+            clearTimeout(timer);status("Direct device identity verified; awaiting peer heartbeat…","connected");
+            deadline();localBeat();beats=setInterval(()=>{try{localBeat();}catch{stop("Direct channel closed.");}},beatInterval);
+          }else throw Error("Unexpected proof message.");
+        }else if(phase==="connected"&&session?.authorized&&validateBeat(m,lastBeat)){
+          lastBeat=m.sequence;deadline();onHeartbeat(m);
+        }else throw Error("Message before verified proof or malformed heartbeat.");
+      });
+      c.onerror=()=>stop("Direct data channel error.");
+      c.onclose=()=>stop("Other device disconnected.");
+      if(c.readyState==="open")opened();
+    }
+    async function gather(type){
+      await pc.setLocalDescription(await (type==="offer"?pc.createOffer():pc.createAnswer()));
+      if(pc.iceGatheringState!=="complete")await new Promise((resolve,reject)=>{
+        const cleanup=()=>{clearTimeout(t);pc.removeEventListener("icegatheringstatechange",change);controller.signal.removeEventListener("abort",abort);};
+        const change=()=>{if(pc?.iceGatheringState==="complete"){cleanup();resolve();}};
+        const abort=()=>{cleanup();reject(Error("Stopped."));};
+        const t=setTimeout(()=>{cleanup();reject(Error("ICE gathering timed out."));},15000);
+        pc.addEventListener("icegatheringstatechange",change);
+        controller.signal.addEventListener("abort",abort,{once:true});change();
+      });
+      guard();return sdpValid(pc.localDescription.sdp,msie);
+    }
+    async function start(){
+      if(phase!=="new")throw Error("Join once per session.");
+      status("Checking enrolled rigler.org identity…","joining");
+      timer=setTimeout(()=>stop("Device rendezvous expired. Join again on both devices."),95000);
+      try{
+        keyPair=await msie.loadOrCreateKey();guard();
+        const pub=await msie.publicHex(keyPair);
+        serverPublicKey=await signaling.serverIdentity(msie,fetcher,controller.signal);guard();join=random();
+        let p=await sendReq("join");guard();
+        status("Waiting for the other enrolled device to join…","waiting");
+        while(p.state==="waiting"){await delay();p=await sendReq("poll");guard();}
+        if(p.state!=="paired")throw Error("Introduction ended.");
+        const pair=p.pair,peerPub=p.peerPublicKey,role=p.role,pin=await msie.fingerprint(peerPub);
+        guard();onPeer(pin);status("Both devices opted in. Opening direct WebRTC…","negotiating");
+        pc=peerFactory();
+        pc.oniceconnectionstatechange=()=>{if(pc?.iceConnectionState==="failed")stop("Direct network failed. Try both devices on the same Wi-Fi.");};
+        pc.onconnectionstatechange=()=>{if(pc?.connectionState==="failed")stop("Direct network failed. Try both devices on the same Wi-Fi.");};
+        const verifyPair=result=>{if(result.state!=="paired"||result.peerPublicKey!==peerPub||result.pair!==pair||result.role!==role)throw Error("Introduction changed.");return result;};
+        async function awaitSignal(){
+          while(!p.signal){await delay();p=verifyPair(await sendReq("poll"));guard();}
+          return verifyPeerSignal(msie,serverPublicKey,pub,pair,peerPub,p.signal,role==="offerer"?"answer":"offer");
+        }
+        if(role==="offerer"){
+          attach(pc.createDataChannel(SCHEMA),role,pin);
+          const sdp=await gather("offer");
+          p=verifyPair(await sendReq("offer",{pair,peer:peerPub,sdp}));guard();
+          const remote=await awaitSignal();guard();await pc.setRemoteDescription({type:"answer",sdp:remote});
+        }else{
+          pc.ondatachannel=e=>{try{attach(e.channel,role,pin);}catch{stop("Unexpected peer channel.");}};
+          const remote=await awaitSignal();guard();await pc.setRemoteDescription({type:"offer",sdp:remote});
+          const sdp=await gather("answer");p=verifyPair(await sendReq("answer",{pair,peer:peerPub,sdp}));guard();
+        }
+        // No polling after negotiated SDP. The direct channel carries all beats.
+      }catch(e){if(!closed)stop(e.message||"Device connection failed.",true);}
+    }
+    return {start,stop,get phase(){return phase;}};
+  }
+  const api={REQUEST,REPLY,SCHEMA,apiRequest,verifyPeerSignal,create,validateBeat,sdpValid};
+  if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiRendezvous=api;
+})(globalThis);

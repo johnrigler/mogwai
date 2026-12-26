@@ -1,0 +1,106 @@
+"use strict";
+const assert=require("node:assert/strict"),test=require("node:test");
+const MSIE=require("../app/tools/media-notes/msie.js");
+const RV=require("../app/tools/media-notes/rendezvous.js");
+const pub=key=>MSIE.publicHex(key);
+const SDP=n=>"v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 "+Array(32).fill(n).join(":")+"\r\n";
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(f,ms=1500){let stop=Date.now()+ms;while(!f()){if(Date.now()>stop)throw Error("Timed out");await wait(5);}}
+function fakePeers(){
+  let a,b,ac,bc;
+  const channel=()=>({label:RV.SCHEMA,readyState:"connecting",close(){this.readyState="closed";queueMicrotask(()=>this.onclose?.());},
+    send(raw){const other=this===ac?bc:ac;queueMicrotask(()=>{if(other.readyState==="open")other.onmessage?.({data:raw});});}});
+  function factory(){
+    const pc={iceGatheringState:"complete",iceConnectionState:"connected",connectionState:"connected",
+      createDataChannel(){a=this;ac=channel();return ac;},
+      async createOffer(){return {type:"offer",sdp:SDP("11")};},
+      async createAnswer(){return {type:"answer",sdp:SDP("22")};},
+      async setLocalDescription(d){this.localDescription=d;},
+      async setRemoteDescription(d){
+        this.remoteDescription=d;
+        if(d.type==="offer"){b=this;bc=channel();this.ondatachannel({channel:bc});}
+        else{
+          ac.readyState=bc.readyState="open";
+          queueMicrotask(()=>{ac.onopen?.();bc.onopen?.();});
+        }
+      },
+      close(){const own=this===a?ac:bc,other=this===a?bc:ac;for(let c of [own,other])if(c&&c.readyState!=="closed")c.close();}
+    };return pc;
+  }
+  return factory;
+}
+async function broker(){
+  const host=await MSIE.keyGenerate(),hostPub=await pub(host),pin=await MSIE.fingerprint(hostPub),joins=new Map(),signals=new Map(),pair="e".repeat(64);
+  let online=true,requests=0;
+  const fetcher=async(_url,opt)=>{
+    if(!online)throw Error("Broker gone");
+    requests++;
+    const msg=JSON.parse(opt.body);assert(await MSIE.verifyAttestation(msg,hostPub,RV.REQUEST));
+    const p=JSON.parse(msg.payload),client=msg.publicKey;
+    if(p.op==="join")joins.set(client,p.join);
+    else assert.equal(joins.get(client),p.join);
+    const result={requestId:msg.id,join:p.join};
+    if(p.op==="leave"){joins.clear();result.state="left";}
+    else if(joins.size===1)result.state="waiting";
+    else{
+      const peer=[...joins.keys()].find(x=>x!==client);
+      if(["offer","answer"].includes(p.op)){assert.equal(p.peer,peer);assert.equal(p.pair,pair);signals.set(client,msg);}
+      Object.assign(result,{state:"paired",pair,peerPublicKey:peer,role:client<peer?"offerer":"answerer",signal:signals.get(peer)||null});
+    }
+    const signed=await MSIE.attest(host,client,RV.REPLY,JSON.stringify(result));
+    return {ok:true,text:async()=>JSON.stringify(signed)};
+  };
+  return {fetcher,signaling:{RIGLER_URL:"https://test.invalid",RIGLER_PIN:pin,serverIdentity:async()=>hostPub},hostPub,
+    stopBroker(){online=false;},count(){return requests;}};
+}
+test("actual signed introduction and both roles produce independent peer heartbeats",async()=>{
+  const b=await broker(),keys=await Promise.all([MSIE.keyGenerate(),MSIE.keyGenerate()]),factory=fakePeers();
+  const received=[[],[]],peers=[],statuses=[[],[]];
+  try{
+    for(let i=0;i<2;i++){
+      let c=RV.create({msie:{...MSIE,loadOrCreateKey:async()=>keys[i]},signaling:b.signaling,fetcher:b.fetcher,peerFactory:factory,
+       pollInterval:8,beatInterval:20,beatTimeout:1000,onHeartbeat:v=>received[i].push(v),onStatus:(m,s)=>statuses[i].push([m,s])});peers.push(c);
+    }
+    await Promise.all(peers.map(x=>x.start()));
+    await until(()=>received.every(x=>x.length>=3));
+    const n=b.count(),before=received.map(x=>x.length);b.stopBroker();
+    await until(()=>received.every((x,i)=>x.length>before[i]));
+    assert.equal(b.count(),n);
+    for(let rows of received){assert.equal(rows[0].sequence,1);assert(rows.every((x,i)=>RV.validateBeat(x,i)));}
+    peers[0].stop("Stopped.");
+    await until(()=>peers[1].phase==="closed");
+    assert(statuses.every(x=>x.some(v=>v[1]==="connected")));
+  }finally{peers.forEach(x=>x.stop());}
+});
+test("reject wrong signed introduction, recipient and session",async()=>{
+  const b=await broker(),a=await MSIE.keyGenerate(),c=await MSIE.keyGenerate(),pa=await pub(a),pc=await pub(c),pair="d".repeat(64);
+  const payload=(fields)=>JSON.stringify({op:"offer",at:Math.floor(Date.now()/1000),join:"1".repeat(64),pair,peer:pa,sdp:SDP("11"),...fields});
+  const msg=await MSIE.attest(c,b.hostPub,RV.REQUEST,payload({}));
+  assert.equal(await RV.verifyPeerSignal(MSIE,b.hostPub,pa,pair,pc,msg,"offer"),SDP("11"));
+  for(const fields of [{peer:"0".repeat(64)},{pair:"f".repeat(64)},{op:"answer"},{sdp:SDP("11")+"m=audio 9 test\r\n"}]){
+    const bad=await MSIE.attest(c,b.hostPub,RV.REQUEST,payload(fields));
+    await assert.rejects(RV.verifyPeerSignal(MSIE,b.hostPub,pa,pair,pc,bad,"offer"));
+  }
+  await assert.rejects(RV.verifyPeerSignal(MSIE,b.hostPub,pa,pair,"0".repeat(64),msg,"offer"));
+});
+
+test("backgrounded direct panel is never LIVE on an old heartbeat and needs explicit rejoin",t=>{
+  const {bind}=require("../app/tools/media-notes/rendezvous-ui.js");
+  const elements=Object.fromEntries(["join","stop","box","badge","result","status","meta","peer"].map(k=>["direct-"+k,{dataset:{},textContent:"",disabled:false}]));
+  let fakeNow=1000,options,stops=0; t.mock.method(Date,"now",()=>fakeNow);
+  const events={};const doc={visibilityState:"visible",getElementById:id=>elements[id],addEventListener:(k,cb)=>events[k]=cb};
+  bind({document:doc,window:{addEventListener(){}},msie:{},signaling:{},fetcher:()=>{},rendezvous:{
+    create:o=>{options=o;return {start(){},stop(){stops++;}};}
+  }});
+  elements["direct-join"].onclick();
+  options.onHeartbeat({value:123,sequence:1,generatedAt:1});
+  assert.equal(elements["direct-badge"].textContent,"LIVE · DIRECT");
+  doc.visibilityState="hidden";events.visibilitychange();
+  assert.equal(elements["direct-badge"].textContent,"WAITING · BACKGROUND");
+  options.onHeartbeat({value:456,sequence:2,generatedAt:2});
+  assert.equal(elements["direct-result"].textContent,"000123");
+  fakeNow+=13000;doc.visibilityState="visible";events.visibilitychange();
+  assert.equal(elements["direct-badge"].textContent,"NOT LIVE");
+  assert.equal(elements["direct-join"].disabled,false);
+  assert.equal(stops,1);
+});

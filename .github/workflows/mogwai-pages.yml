@@ -46,6 +46,7 @@ jobs:
              app/tools/media-notes/peer-link.js app/tools/media-notes/pairing-core.js \
              app/tools/media-notes/msie.js app/tools/media-notes/dialogue-core.js app/tools/media-notes/crypto-link-ui.js app/tools/media-notes/peer-identity-ui.js \
              app/tools/media-notes/ssh-peer.js app/tools/media-notes/ssh-signaling.js app/tools/media-notes/ssh-peer-ui.js \
+             app/tools/media-notes/rendezvous.js app/tools/media-notes/rendezvous-ui.js \
              app/tools/media-notes/pairing.js app/tools/media-notes/pairing.css app/tools/media-notes/pair-debug.js app/tools/media-notes/cue-test.js \
              app/tools/media-notes/qrcode.min.js app/tools/media-notes/QRCODE-LICENSE.txt _pages/app/tools/media-notes/
           cp app/recorder/index.html app/recorder/camera-session.js app/recorder/recorder-peer.js _pages/app/recorder/
