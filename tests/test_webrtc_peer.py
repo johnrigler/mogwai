@@ -108,19 +108,20 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
             channel = peer.createDataChannel(module.LABEL)
             result = asyncio.get_running_loop().create_future()
             session = None
+            beats = []
             @channel.on("open")
             def opened():
                 nonlocal session
-                if mode == "early":
-                    channel.send(json.dumps({"schema": module.SCHEMA, "type": "hostname"}))
+                if mode in ("early", "early-heartbeat"):
+                    channel.send(json.dumps({"schema": module.SCHEMA, "type": "heartbeat" if mode == "early-heartbeat" else "hostname"}))
                 else:
                     session = msie.Session(client, "offerer", msie.sdp_fingerprint(peer.localDescription.sdp),
                                            msie.sdp_fingerprint(peer.remoteDescription.sdp), fp(server))
                     channel.send(json.dumps(session.identity()))
             @channel.on("message")
             def message(raw):
-                if mode == "early":
-                    if json.loads(raw).get("type") == "hostname-result" and not result.done():
+                if mode in ("early", "early-heartbeat"):
+                    if json.loads(raw).get("type") in ("hostname-result","heartbeat-result") and not result.done():
                         result.set_result(raw)
                     return
                 data = json.loads(raw)
@@ -130,12 +131,15 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
                     channel.send(json.dumps(session.receive_challenge(data)))
                 elif data["type"] == "PROOF":
                     if session.receive_proof(data):
-                        request={"schema":module.SCHEMA,"type":"hostname"}
+                        request={"schema":module.SCHEMA,"type":"heartbeat" if mode=="heartbeat" else "hostname"}
                         if mode in ("crypto", "crypto-wrong-device"):
                             from test_crypto_identity import fixture
                             device=client.public_key().public_bytes_raw().hex() if mode=="crypto" else other.public_key().public_bytes_raw().hex()
                             request["cryptoIdentity"]=fixture(device,server.public_key().public_bytes_raw().hex())
                         channel.send(json.dumps(request))
+                elif data["type"] == "heartbeat-result" and not result.done():
+                    beats.append(data)
+                    if len(beats)==3:result.set_result(beats)
                 elif data["type"] == "hostname-result" and not result.done():
                     result.set_result(data)
             @channel.on("close")
@@ -166,6 +170,20 @@ class MutualTransport(unittest.IsolatedAsyncioTestCase):
         import socket
         self.assertEqual(await self.run_peer("valid"),
                          {"schema": module.SCHEMA, "type": "hostname-result", "hostname": socket.gethostname()[:255]})
+
+    async def test_remote_heartbeat_three_distinct_frames_over_one_channel(self):
+        import time
+        start=time.monotonic()
+        beats=await self.run_peer("heartbeat")
+        self.assertEqual([b["sequence"] for b in beats],[1,2,3])
+        self.assertGreaterEqual(time.monotonic()-start,5.5)
+        for b in beats:
+            self.assertEqual(set(b),{"schema","type","sequence","value","generatedAt"})
+            self.assertEqual(b["schema"],module.SCHEMA)
+            self.assertTrue(type(b["value"]) is int and 0<=b["value"]<1_000_000)
+            self.assertTrue(type(b["generatedAt"]) is int and abs(b["generatedAt"]-time.time())<20)
+    async def test_heartbeat_reject_before_proof(self):
+        self.assertIsNone(await self.run_peer("early-heartbeat"))
 
     async def test_real_crypto_identity_over_mutual_transport(self):
         result=await self.run_peer("crypto")

@@ -2,7 +2,7 @@
 """Single-session WebRTC peer, explicitly enrolled via SSH.
 
 Transport smoke mode is inert; separate MSIE mode grants only a fixed
-hostname response after mutual proof and a locally enrolled peer fingerprint.
+hostname response or bounded remote heartbeat after mutual proof and a locally enrolled peer fingerprint.
 No shell, filesystem, or media commands.
 """
 import asyncio
@@ -10,6 +10,8 @@ import json
 import os
 import re
 import socket
+import secrets
+import time
 import stat
 from pathlib import Path
 import sys
@@ -19,6 +21,9 @@ COMMAND = SCHEMA
 MAX_SIGNAL = 65536
 SIGNAL_TIMEOUT = 15
 SESSION_TIMEOUT = 60
+HEARTBEAT_INTERVAL = 3
+HEARTBEAT_LIMIT = 60
+HEARTBEAT_SESSION_TIMEOUT = HEARTBEAT_INTERVAL * HEARTBEAT_LIMIT + 5
 LABEL = SCHEMA
 
 
@@ -59,6 +64,21 @@ async def serve(reader, write_answer, identity=None):
     peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
     finished = asyncio.Event()
     attached = False
+    heartbeat_started = asyncio.Event()
+    heartbeat_task = None
+
+    async def heartbeat(channel):
+        # The remote host generates every value; neither client nor signaling supplies it.
+        try:
+            for seq in range(1, HEARTBEAT_LIMIT + 1):
+                if channel.readyState != "open" or finished.is_set():
+                    return
+                value = secrets.randbelow(1_000_000)
+                channel.send(json.dumps({"schema": SCHEMA, "type": "heartbeat-result", "sequence": seq,
+                                         "value": value, "generatedAt": int(time.time())}))
+                await asyncio.sleep(HEARTBEAT_INTERVAL)
+        finally:
+            finished.set()
 
     @peer.on("datachannel")
     def channel_open(channel):
@@ -87,7 +107,7 @@ async def serve(reader, write_answer, identity=None):
 
         @channel.on("message")
         def message(raw):
-            nonlocal count
+            nonlocal count, heartbeat_task
             count += 1
             try:
                 if session is None:
@@ -111,6 +131,11 @@ async def serve(reader, write_answer, identity=None):
                     elif kind == "PROOF":
                         if not session.receive_proof(value):
                             raise ValueError("Unknown peer")
+                        return
+                    elif (session.authorized and count == 4 and
+                          value == {"schema": SCHEMA, "type": "heartbeat"}):
+                        heartbeat_started.set()
+                        heartbeat_task = asyncio.create_task(heartbeat(channel))
                         return
                     elif (session.authorized and count == 4 and
                           value == {"schema": SCHEMA, "type": "hostname"}):
@@ -143,7 +168,7 @@ async def serve(reader, write_answer, identity=None):
         if peer.connectionState in ("failed", "closed"):
             finished.set()
 
-    eof_task = finished_task = None
+    eof_task = finished_task = heartbeat_wait = None
     try:
         raw = await asyncio.wait_for(reader.readline(), SIGNAL_TIMEOUT)
         sdp = parse_offer(raw)
@@ -157,13 +182,17 @@ async def serve(reader, write_answer, identity=None):
         # A second line or EOF ends the session; no further signaling or commands.
         eof_task = asyncio.create_task(reader.read(1))
         finished_task = asyncio.create_task(finished.wait())
-        await asyncio.wait((eof_task, finished_task), timeout=SESSION_TIMEOUT,
-                           return_when=asyncio.FIRST_COMPLETED)
+        heartbeat_wait = asyncio.create_task(heartbeat_started.wait())
+        done, _ = await asyncio.wait((eof_task, finished_task, heartbeat_wait), timeout=SESSION_TIMEOUT,
+                                     return_when=asyncio.FIRST_COMPLETED)
+        if heartbeat_wait in done and eof_task not in done and finished_task not in done:
+            await asyncio.wait((eof_task, finished_task), timeout=HEARTBEAT_SESSION_TIMEOUT,
+                               return_when=asyncio.FIRST_COMPLETED)
     finally:
-        for task in (eof_task, finished_task):
+        for task in (eof_task, finished_task, heartbeat_wait, heartbeat_task):
             if task:
                 task.cancel()
-        await asyncio.gather(*(t for t in (eof_task, finished_task) if t), return_exceptions=True)
+        await asyncio.gather(*(t for t in (eof_task, finished_task, heartbeat_wait, heartbeat_task) if t), return_exceptions=True)
         await peer.close()
 
 
