@@ -215,3 +215,97 @@ test("canonical PeerJS IDs only; direct QR accepts UUID without widening legacy 
  assert.equal(qr.route(base+"recorder/#connect="+uuid,base).kind,"blocked");
  assert.equal(qr.route(base+"tools/media-notes/#direct-peer="+uuid+"&direct-peer="+legacy,base).kind,"blocked");
 });
+
+function retryHarness(){
+ const {bind}=require("../app/tools/media-notes/rendezvous-ui.js");
+ const elements=Object.fromEntries(["join","stop","box","badge","result","status","meta","peer"].map(k=>["direct-"+k,{dataset:{},textContent:"",disabled:false}]));
+ const instances=[],timers=new Map(),events={},windowEvents={};let clock=0;
+ const win={addEventListener:(k,cb)=>windowEvents[k]=cb};
+ const doc={visibilityState:"visible",getElementById:id=>elements[id],addEventListener:(k,cb)=>events[k]=cb};
+ bind({document:doc,window:win,msie:{},signaling:{},fetcher:()=>{},retryDelays:[4,8,16],
+   schedule:(fn,delay)=>{const id=++clock;timers.set(id,{fn,delay});return id;},cancel:id=>timers.delete(id),
+   rendezvous:{createPeerJS:o=>{const s={options:o,start(){},stop(){},expect:()=>true};instances.push(s);return s;}}});
+ return {elements,instances,timers,events,doc,win,windowEvents,
+   next(){const item=timers.entries().next().value;assert.ok(item);timers.delete(item[0]);item[1].fn();return item[1].delay;},
+   current(){return instances.at(-1).options;}};
+}
+test("one Join retries pre-open network failures three times with increasing delay, no stale callbacks",()=>{
+ const h=retryHarness(),e=h.elements;e["direct-join"].onclick();
+ let first=h.current();first.onPeer("pin");first.onStatus("PeerJS network connection failed.","closed");
+ assert.equal(e["direct-badge"].textContent,"RETRYING");assert.equal(e["direct-stop"].disabled,false);
+ assert.equal(h.next(),4);assert.equal(h.instances.length,2);
+ first.onStatus("PeerJS network connection failed.","closed");assert.equal(h.timers.size,0);
+ h.current().onStatus("Other device disconnected.","closed");assert.equal(h.next(),8);
+ h.current().onStatus("PeerJS ICE network failed.","closed");assert.equal(h.next(),16);
+ h.current().onStatus("PeerJS network connection failed.","closed");
+ assert.equal(h.instances.length,4);assert.equal(h.timers.size,0);assert.equal(e["direct-badge"].textContent,"NOT LIVE");
+ assert.match(e["direct-status"].textContent,/after 3 retries/);
+});
+test("Stop and background visibility cancel or pause a queued retry; Restart Join resets it",()=>{
+ const h=retryHarness(),e=h.elements;e["direct-join"].onclick();h.current().onStatus("PeerJS network connection failed.","closed");
+ h.doc.visibilityState="hidden";h.events.visibilitychange();assert.equal(h.timers.size,0);
+ h.doc.visibilityState="visible";h.events.visibilitychange();assert.equal(h.timers.size,1);
+ e["direct-stop"].onclick();assert.equal(h.timers.size,0);assert.equal(e["direct-badge"].textContent,"NOT LIVE");assert.equal(h.instances.length,1);
+ e["direct-join"].onclick();h.current().onStatus("Other device disconnected.","closed");assert.equal(h.timers.size,1);
+ e["direct-join"].onclick();assert.equal(h.timers.size,0);assert.equal(h.instances.length,3);
+ h.current().onStatus("PeerJS network connection failed.","closed");assert.equal(h.next(),4);
+});
+test("no automatic retry after an opened peer, rejected proof or explicit QR pin",()=>{
+ for(const mode of ["opened","proof-error","qr"]){
+   const h=retryHarness(),e=h.elements;e["direct-join"].onclick();
+   if(mode==="opened")h.current().onStatus("Verifying peer…","proof");
+   if(mode==="qr")assert.equal(h.win.MogwaiDirectPairFromQR("4b128391-9f63-4b8a-a2d5-f2c464efd1c1"),true);
+   h.current().onStatus(mode==="proof-error"?"Direct peer proof or heartbeat failed.":"PeerJS network connection failed.","closed");
+   assert.equal(h.timers.size,0);assert.equal(e["direct-badge"].textContent,"NOT LIVE");
+ }
+});
+
+test("two joined devices recover from a failed pre-open PeerJS handshake without another button",async()=>{
+ const {EventEmitter}=require("node:events"),{bind}=require("../app/tools/media-notes/rendezvous-ui.js");
+ const host=await MSIE.keyGenerate(),hostPub=await pub(host),pin=await MSIE.fingerprint(hostPub),keys=await Promise.all([MSIE.keyGenerate(),MSIE.keyGenerate()]);
+ const entries=new Map(),registered=new Map();let counter=0,connectionAttempts=0,pairEpoch=0,pair;
+ const rotate=()=>{pairEpoch++;pair=pairEpoch.toString(16).padStart(64,"0");for(const x of entries.values())x.signal=null;};
+ const fetcher=async(_url,opt)=>{
+  const m=JSON.parse(opt.body);assert(await MSIE.verifyAttestation(m,hostPub,RV.REQUEST));const p=JSON.parse(m.payload),client=m.publicKey;
+  const bad=()=>({ok:false,status:403});
+  if(p.op==="join"){entries.set(client,{join:p.join,signal:null});rotate();}
+  else if(entries.get(client)?.join!==p.join)return bad();
+  const res={requestId:m.id,join:p.join};
+  if(p.op==="leave"){entries.delete(client);rotate();res.state="left";}
+  else if(entries.size===1)res.state="waiting";
+  else{
+   const other=[...entries.keys()].find(x=>x!==client);
+   if(p.op==="peerjs-id"){
+    if(p.pair!==pair||p.peer!==other)return bad();entries.get(client).signal=m;
+   }
+   Object.assign(res,{state:"paired",pair,peerPublicKey:other,role:client<other?"offerer":"answerer",signal:entries.get(other).signal});
+  }
+  const signed=await MSIE.attest(host,client,RV.REPLY,JSON.stringify(res));return {ok:true,text:async()=>JSON.stringify(signed)};
+ };
+ const pc=(a,b)=>({localDescription:{sdp:SDP(a)},remoteDescription:{sdp:SDP(b)},iceConnectionState:"connected",connectionState:"connected",iceGatheringState:"complete",signalingState:"stable",addEventListener(){},
+  async getStats(){return new Map([["t",{type:"transport",selectedCandidatePairId:"p"}],["p",{type:"candidate-pair",state:"succeeded",localCandidateId:"l",remoteCandidateId:"r",bytesSent:12,bytesReceived:12}],["l",{candidateType:"host"}],["r",{candidateType:"host"}]])}});
+ class Peer extends EventEmitter{
+  constructor(id,opts){super();assert.equal(id,null);assert.deepEqual(opts,{debug:2});this.id="12345678-1234-4abc-8def-"+String(++counter).padStart(12,"0");registered.set(this.id,this);setTimeout(()=>this.emit("open",this.id),1);}
+  connect(target,opts){assert.deepEqual(opts,{reliable:true});const other=registered.get(target);assert.ok(other);const a=new EventEmitter(),b=new EventEmitter();let closed=false;
+   Object.assign(a,{peer:target,open:false,peerConnection:pc("11","22")});Object.assign(b,{peer:this.id,open:false,peerConnection:pc("22","11")});
+   for(const [x,y] of [[a,b],[b,a]]){x.send=v=>queueMicrotask(()=>{if(y.open)y.emit("data",v);});x.close=()=>{if(closed)return;closed=true;a.open=b.open=false;queueMicrotask(()=>{a.emit("close");b.emit("close");});};}
+   this.c=a;other.c=b;const attempt=++connectionAttempts;
+   queueMicrotask(()=>{other.emit("connection",b);if(attempt===1){a.emit("error",Error("network"));b.emit("error",Error("network"));}else if(!closed){a.open=b.open=true;a.emit("open");b.emit("open");}});
+   return a;
+  }
+  destroy(){this.c?.close();registered.delete(this.id);}
+ }
+ const ui=keys.map(key=>{
+  const e=Object.fromEntries(["join","stop","box","badge","result","status","meta","peer"].map(k=>["direct-"+k,{dataset:{},textContent:"",disabled:false}]));
+  bind({document:{visibilityState:"visible",getElementById:id=>e[id],addEventListener(){}},window:{addEventListener(){}},
+   msie:{...MSIE,loadOrCreateKey:async()=>key},signaling:{RIGLER_URL:"https://test.invalid",RIGLER_PIN:pin,serverIdentity:async()=>hostPub},fetcher,
+   retryDelays:[35,70,140],rendezvous:{createPeerJS:o=>RV.createPeerJS({...o,loadPeer:async()=>Peer,pollInterval:8,beatInterval:25,beatTimeout:1000})}});
+  return e;
+ });
+ try{
+  ui.forEach(e=>e["direct-join"].onclick());
+  await until(()=>ui.every(e=>e["direct-badge"].textContent==="LIVE · DIRECT"),3000);
+  assert.equal(connectionAttempts,2);assert.equal(counter,4);
+  assert(ui.every(e=>/^\d{6}$/.test(e["direct-result"].textContent)));
+ }finally{ui.forEach(e=>e["direct-stop"].onclick());}
+});

@@ -308,7 +308,7 @@
       const c=new AbortController(),t=setTimeout(()=>c.abort(),4000);
       sendReq("leave",{},c.signal).catch(()=>{}).finally(()=>clearTimeout(t));
     }
-    function stop(reason="Direct connection stopped.",notifyServer=false){
+    function stop(reason="Direct connection stopped.",notifyServer=true){
       if(closed)return;
       const code=failureCode(reason);diag(code==="user"?"stop":"failure",code);candidates();collectStats();
       closed=true;phase="closed";controller.abort();clearTimeout(timer);clearInterval(beats);clearTimeout(stale);
