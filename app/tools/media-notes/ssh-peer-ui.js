@@ -4,7 +4,7 @@
                  schedule=setTimeout,cancel=clearTimeout,now=Date.now}){
     const $=id=>document.getElementById("headless-"+id);
     let active=null,generation=0,aborter=null,connecting=false,liveWanted=false,retryTimer=null,retries=0,freshTimer=null;
-    let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0,resumeCuePending=false,lastFailure="Connection lost.";
+    let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0,resumeCuePending=false,firstCueDue=null,lastFailure="Connection lost.";
     const retryDelays=[3000,8000,15000,30000,70000];
     const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
     let cueFreshAt=null, confirmedCue=null, confirmedState=null, pendingCue=null, pendingTimer=null,pendingLayout=null,layoutTimer=null,pendingPlayback=null,playbackTimer=null,pendingVideo=null,videoTimer=null;
@@ -52,7 +52,7 @@
       if(cueBox)cueBox.dataset.cue=paired?(mediaMode?(actual?playing(actual)?"go":"standby":"waiting"):state.cue):"waiting";
       if(cueStatus)cueStatus.textContent=paired?(mediaMode?(pendingPlayback?"Waiting for actual playback…":state.mediaRole==="host"?"Sharing this device’s playback state.":actual?"Connected to the viewer.":"Open Watch and enable phone control on the watching device."):
         (pendingCue?"Waiting for confirmation…":"Both devices connected through rigler.org.")):
-        compact?(liveWanted?(lastVisibleBeat?"Other device not connected. Connect on both devices.":"Connecting to rigler.org…"):"Connect on both devices."):"Connect live on both devices.";
+        compact?(liveWanted?(lastVisibleBeat?(cueFreshAt===null?"Checking the shared connection…":"Connected to rigler.org. Waiting for the other device."):"Connecting to rigler.org…"):"Connect on both devices."):"Connect live on both devices.";
       if(cueGo)cueGo.disabled=!paired;
       if(cueStandby)cueStandby.disabled=!paired;
       const layoutReady=paired&&typeof state.pairEpoch==="string"&&Number.isSafeInteger(state.layoutSequence)&&(!mediaMode||playbackReady);
@@ -122,7 +122,7 @@
     const online=()=>window.navigator?.onLine!==false;
     const transientStatus=new Set(["No remote heartbeat received; connection closed.","Peer disconnected.","Network connection failed (ICE).",
       "Data channel failed.","Session expired; create a new offer.","Another connection is active. Wait briefly, then retry.",
-      "Rigler.org signaling is unavailable. Try again shortly.","ICE gathering timed out.","Connection attempt cancelled or timed out. Retry when ready.","No fresh heartbeat after resume.","Cue bridge is unavailable. Try again when rigler.org is ready."]);
+      "Rigler.org signaling is unavailable. Try again shortly.","ICE gathering timed out.","Connection attempt cancelled or timed out. Retry when ready.","No fresh heartbeat after resume.","No fresh shared session from rigler.org.","Cue bridge is unavailable. Try again when rigler.org is ready."]);
     const noticePanel=$("join-notice"),noticeButton=$("join-other"),directJoin=document.getElementById("direct-join");
     let noticeTimer=null,noticeDeadline=0;
     function clearNotice(){
@@ -205,7 +205,7 @@
       if(!window.navigator?.wakeLock?.request){keepAwake.disabled=true;setWakeStatus("Screen wake lock not available on this browser.");}
     }
     function resetTransport(status,keepLive=false){
-      cueFreshAt=null;lastVisibleBeat=null;resumeCuePending=false;renderCue();
+      cueFreshAt=null;firstCueDue=null;lastVisibleBeat=null;resumeCuePending=false;renderCue();
       generation++;connecting=false;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
       clearRetry();clearFresh();clearNotice();
       if($("start"))$("start").disabled=keepLive;$("stop").disabled=!keepLive;if($("connect"))$("connect").disabled=true;if($("auto"))$("auto").disabled=keepLive;enableHeartbeat(!keepLive);
@@ -222,15 +222,18 @@
         $("status").textContent="Connection paused. It will retry when the page is visible and online.";
         liveState("connecting","WAITING");return;
       }
-      if(retries>=retryDelays.length){rememberIntent(false);close(lastFailure+" Automatic retries exhausted. Tap Connect to retry.");return;}
-      const delay=retryDelays[retries];
+      if(!compact&&retries>=retryDelays.length){rememberIntent(false);close(lastFailure+" Automatic retries exhausted. Tap Connect to retry.");return;}
+      // A sleeping device can leave a server lease occupied for two minutes.
+      // Keep the explicit compact connection intent until Disconnect, without
+      // hammering the service or retrying an authentication failure.
+      const delay=retryDelays[Math.min(retries,retryDelays.length-1)];
       $("status").textContent=lastFailure+" Retrying in "+delay/1000+" seconds.";
       liveState("connecting","RECONNECTING");
       const ticket=generation;
       retryTimer=schedule(()=>{
         retryTimer=null;
         if(ticket!==generation||!liveWanted||!visible()||!online())return;
-        retries++;connect(false,true,true);
+        retries=Math.min(retries+1,retryDelays.length);connect(false,true,true);
       },delay);
     }
     function failed(status,transient=transientStatus.has(status)){
@@ -301,8 +304,16 @@
             // approaches where our last visible reading would now be.
             if(minFreshTime!==null&&beat.generatedAt<minFreshTime)return;
             resumeCuePending=false;
-            if(cueEnabled&&cueFreshAt!==null&&now()-cueFreshAt>6500)renderCue();
-            flushDiagnostics();clearFresh();if(noticesEnabled)renderNotice(beat);else clearNotice();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
+            // The heartbeat and shared-session stream are separate. A live
+            // random number must not mask an absent bridge; valid unpaired
+            // frames are healthy and must never cause a reconnect loop.
+            if(compact&&cueEnabled){
+              const t=now();
+              if(firstCueDue===null)firstCueDue=t+10000;
+              if(cueFreshAt===null?t>=firstCueDue:t-cueFreshAt>10000){failed("No fresh shared session from rigler.org.");return;}
+              if(cueFreshAt!==null&&t-cueFreshAt>6500)renderCue();
+            }else if(cueEnabled&&cueFreshAt!==null&&now()-cueFreshAt>6500)renderCue();
+            flushDiagnostics();clearFresh();if(noticesEnabled)renderNotice(beat);else clearNotice();if(!compact||cueFreshAt!==null&&now()-cueFreshAt<=6500)retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
             if(compact&&!confirmedCue)renderCue();
             liveState("live","LIVE");$("status").textContent=compact?"Authenticated connection to rigler.org.":"Live · remote heartbeat received.";$("result").textContent=String(beat.value).padStart(6,"0");
             if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
@@ -336,14 +347,14 @@
     }
     function visibilityChanged(){
       if(!visible())renderCue();
-      if(!liveWanted)return;
+      if(!liveWanted){if(compact&&visible())restore();return;}
       // A short app switch should retain the existing authenticated lease.
       // If Android freezes it, reconnect with the same enrolled key on return.
       // Render no queued cues until a fresh heartbeat confirms the resumed path.
       if(compact){
         if(!visible())resumeCuePending=true;
-        else if(!active&&!connecting&&online()){clearRetry();connect(false,true,true);return;}
-        else if(active){resumeCuePending=true;renderCue();}
+        else if(!active&&!connecting&&online()){clearRetry();retries=0;connect(false,true,true);return;}
+        else if(active){resumeCuePending=true;cueFreshAt=null;firstCueDue=null;renderCue();}
       }
       active?.refreshHeartbeatDeadline?.();
       if(!visible()){
@@ -371,7 +382,20 @@
     // Chromium's resume event is distinct from visibility transitions on
     // some devices; only visible pages are allowed to start new sessions.
     document.addEventListener?.("resume",()=>{if(visible()&&liveWanted)visibilityChanged();});
-    window.addEventListener("online",()=>{if(liveWanted&&!active)scheduleRetry();});
+    window.addEventListener("online",()=>{
+      if(compact&&!liveWanted){restore();return;}
+      if(compact&&visible()&&liveWanted&&!active&&!connecting){clearRetry();retries=0;connect(false,true,true);}
+      else if(liveWanted&&!active)scheduleRetry();
+    });
+    // A desktop can suspend with its document still marked visible. Recover
+    // on focus if the last heartbeat is stale, but leave a healthy waiting
+    // device alone. pageshow also handles restored browser history.
+    function resumeIfNeeded(){
+      if(!compact||!visible())return;
+      if(!liveWanted){restore();return;}
+      if((!active&&!connecting&&online())||(active?.phase==="heartbeat"&&lastVisibleBeat&&now()-lastVisibleBeat.receivedAt>10000))visibilityChanged();
+    }
+    window.addEventListener("focus",resumeIfNeeded);
     if($("connect"))$("connect").onclick=async()=>{
       if(!active||$("connect").disabled)return;
       const ticket=generation;
@@ -381,10 +405,10 @@
       catch{if(ticket===generation)close("Answer rejected or connection failed.");}
     };
     $("stop").onclick=()=>{rememberIntent(false);close("Stopped by you. No further remote values.");};
-    window.addEventListener("pagehide",()=>close());
+    window.addEventListener("pagehide",event=>close("Session closed.",!compact||!event?.persisted));
+    function restore(){if(!liveWanted&&rememberedIntent()&&visible()&&online()){liveWanted=true;connect(false,true);}}
     if(compact){
-      function restore(){if(!liveWanted&&rememberedIntent()&&visible()){liveWanted=true;connect(false,true);}}
-      window.addEventListener("pageshow",restore);
+      window.addEventListener("pageshow",resumeIfNeeded);
       renderCue();
       restore();
     }

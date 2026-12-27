@@ -198,17 +198,17 @@ test("the single connection automatically enables relay controls, without optimi
  fields["headless-stop"].onclick();options.onCue({paired:true,cue:"go"});assert.equal(fields["headless-cue-result"].textContent,"WAITING");
 });
 
-function compactFixture(storage=new Map(),layout=false,media=false,viewer=null){
+function compactFixture(storage=new Map(),layout=false,media=false,viewer=null,{initialVisibility="visible",online=true}={}){
  const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-toggle","layout-status","video-load","video-status"];
  const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{textContent:"",dataset:{},disabled:false}]));
  fields["cue-video-url"]={value:""};
- const timers=new Map(),events={},sessions=[];let timer=0;
- const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
- const window={MogwaiCueViewer:viewer,navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},addEventListener:(name,fn)=>events[name]=fn};
- bind({document,window,now:()=>100000,schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},cancel:id=>timers.delete(id),
+ const timers=new Map(),events={},sessions=[];let timer=0,time=100000;
+ const document={visibilityState:initialVisibility,getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
+ const window={MogwaiCueViewer:viewer,navigator:{onLine:online},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},addEventListener:(name,fn)=>events[name]=fn};
+ bind({document,window,now:()=>time,schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},cancel:id=>timers.delete(id),
   MSIE:{loadOrCreateKey:async()=>"same-enrolled-key"},signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true,mogwaiWebRTCCueLayout:layout,mogwaiWebRTCPlayback:media}})}),
   peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],layoutSent:[],playbackSent:[],videoSent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;},sendLayout(v){this.layoutSent.push(v);return true;},sendPlayback(v,e){this.playbackSent.push([v,e]);return true;},sendVideo(v,e){this.videoSent.push([v,e]);return true;}};sessions.push(session);return session;}}});
- return {fields,sessions,timers,events,storage,visibility(v){document.visibilityState=v;events.visibilitychange();},tick:()=>new Promise(setImmediate)};
+ return {fields,sessions,timers,events,storage,window,advance:ms=>time+=ms,visibility(v){document.visibilityState=v;events.visibilitychange();},tick:()=>new Promise(setImmediate),async run(ms){const e=[...timers].find(([,v])=>v.ms===ms);assert.ok(e,"expected timer "+ms);timers.delete(e[0]);e[1].fn();await new Promise(setImmediate);}};
 }
 test("compact cue toggles a single confirmed state and prevents duplicate taps or optimistic updates",async()=>{
  const f=compactFixture();await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0],b=f.fields["headless-cue-toggle"],output=f.fields["headless-cue-result"];
@@ -284,4 +284,36 @@ test("controller submits link once, waits for host-loaded status, keeps layout c
  s.opts.onCue({...base,videoSequence:1,videoStatus:"pending"});assert.equal(button.disabled,true);assert.match(status.textContent,/Loading/);
  s.opts.onCue({...base,videoSequence:1,videoStatus:"loaded",playbackState:"ready"});assert.equal(button.disabled,false);assert.equal(play.textContent,"Play");assert.match(status.textContent,/Video ready/);
  assert.equal(f.fields["headless-layout-toggle"].textContent,"Exit full screen");
+});
+
+test("compact retries survive a stale rigler.org lease beyond initial backoff; Stop still cancels",async()=>{
+ const f=compactFixture();await f.fields["headless-heartbeat"].onclick();
+ for(const delay of [3000,8000,15000,30000,70000,70000]){
+  const s=f.sessions.at(-1);s.phase="closed";s.opts.onStatus("Another connection is active. Wait briefly, then retry.");
+  assert.equal(f.storage.get("mogwai.cue.live.v1"),"1");await f.run(delay);
+ }
+ const last=f.sessions.at(-1);last.opts.onHeartbeat({value:4,sequence:1,generatedAt:300});last.opts.onCue({paired:true,cue:"standby"});
+ assert.equal(f.fields["headless-cue-result"].textContent,"STANDBY");
+ f.fields["headless-stop"].onclick();assert.equal(f.storage.size,0);assert.equal(f.timers.size,0);
+});
+test("compact never mistakes a stalled bridge for an absent second device; healthy waiting keeps its lease",async()=>{
+ const f=compactFixture();await f.fields["headless-heartbeat"].onclick();const first=f.sessions[0];
+ first.opts.onHeartbeat({value:1,sequence:1,generatedAt:100});assert.match(f.fields["headless-cue-status"].textContent,/Checking the shared connection/);
+ for(let i=2;i<6;i++){f.advance(3000);first.opts.onCue({paired:false,cue:"standby"});first.opts.onHeartbeat({value:i,sequence:i,generatedAt:100+i*3});}
+ assert.equal(first.phase,"heartbeat");assert.match(f.fields["headless-cue-status"].textContent,/Waiting for the other device/);
+ f.advance(11000);first.opts.onHeartbeat({value:7,sequence:7,generatedAt:130});
+ assert.equal(first.phase,"closed");assert.match(f.fields["headless-status"].textContent,/No fresh shared session/);
+ await f.run(3000);assert.equal(f.sessions.length,2);
+ const second=f.sessions[1];second.opts.onHeartbeat({value:8,sequence:1,generatedAt:140});f.advance(11000);
+ second.opts.onHeartbeat({value:9,sequence:2,generatedAt:151});assert.equal(second.phase,"closed");
+ f.fields["headless-stop"].onclick();
+});
+test("compact restored from hidden or offline recovers saved intent without manual connect",async()=>{
+ const storage=new Map([["mogwai.cue.live.v1","1"]]);const f=compactFixture(storage,false,false,null,{initialVisibility:"hidden",online:false});
+ assert.equal(f.sessions.length,0);f.visibility("visible");await f.tick();assert.equal(f.sessions.length,0);
+ f.window.navigator.onLine=true;f.events.online();await f.tick();assert.equal(f.sessions.length,1);
+ const s=f.sessions[0];s.opts.onHeartbeat({value:1,sequence:1,generatedAt:100});s.opts.onCue({paired:true,cue:"go"});
+ f.advance(20000);f.events.focus();assert.equal(f.fields["headless-live-badge"].textContent,"RESUMING");assert.equal(f.fields["headless-cue-toggle"].disabled,true);
+ s.opts.onHeartbeat({value:2,sequence:2,generatedAt:120});s.opts.onCue({paired:true,cue:"standby"});assert.equal(f.fields["headless-cue-result"].textContent,"STANDBY");
+ f.fields["headless-stop"].onclick();f.events.focus();await f.tick();assert.equal(f.sessions.length,1);
 });

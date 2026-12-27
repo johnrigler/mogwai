@@ -396,6 +396,31 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                         self.assertIsNone(json.loads((Path(d)/"cue-video-v1.json").read_text())["id"])
                 await x[0].close()
                 await expect(y[2],False,"standby")
+                if video:
+                    # Sleep destroys one transport; reconnect the exact same
+                    # enrolled key, without touching the other live peer.
+                    await asyncio.wait_for(tasks[0],5)
+                    x=await connect(clients[0])
+                    await asyncio.gather(expect(x[2],True,"standby"),expect(y[2],True,"standby"))
+                    fresh=await state(y[2],lambda m:m["paired"] and m["mediaRole"]=="none")
+                    self.assertFalse(fresh["mediaReady"])
+                    self.assertFalse(fresh["videoReady"])
+                    self.assertEqual(fresh["videoSequence"],0)
+                    report(x[1],"paused",None)
+                    claim=await state(x[2],lambda m:m["mediaRole"]=="host" and not m["mediaReady"])
+                    self.assertNotEqual(claim["mediaEpoch"],epoch)
+                    await asyncio.sleep(.15)
+                    report(x[1],"paused",claim["mediaEpoch"])
+                    await state(y[2],lambda m:m["mediaReady"] and m["playbackState"]=="paused")
+                    # Both devices have now gone to sleep; rejoin in reverse
+                    # order. Neither old host nor video request can survive.
+                    await x[0].close();await y[0].close()
+                    await asyncio.gather(*(asyncio.wait_for(t,5) for t in tasks))
+                    y=await connect(clients[1]);x=await connect(clients[0])
+                    await asyncio.gather(expect(x[2],True,"standby"),expect(y[2],True,"standby"))
+                    fresh=await state(x[2],lambda m:m["paired"] and m["mediaRole"]=="none")
+                    self.assertFalse(fresh["mediaReady"])
+                    self.assertEqual(fresh["videoSequence"],0)
             finally:
                 for pc in peers:await pc.close()
                 for t in tasks:await asyncio.wait_for(t,8)

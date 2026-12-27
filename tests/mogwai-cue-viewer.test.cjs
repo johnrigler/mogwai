@@ -143,3 +143,17 @@ test("Watch loads the shared start time without autoplay and releases control on
  main.dataset.section="home";events.change();
  assert.equal(paused,1);assert.equal(arm.textContent,"Enable phone control");
 });
+
+test("sleep preserves the locally enabled viewer but rebases playback and video sequences on wake",()=>{
+ let visible=true,actions=[],reports=[],video=[],actual="paused";
+ const c=createControl({visible:()=>visible,preserveOnHide:()=>!visible,apply:()=>{},applyPlayback:v=>actions.push(v),applyVideo:(...v)=>video.push(v),snapshotPlayback:()=>actual});
+ const tx={report:(v,e)=>(reports.push([v,e]),true),release:()=>true};
+ const base={paired:true,pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"host",mediaEpoch:"b".repeat(32),mediaReady:true,playbackState:"playing",playbackSequence:0,videoReady:true,videoSequence:0,videoStatus:"none",videoId:null};
+ c.setReady(true);c.toggle();c.observe("standby",base,tx);
+ visible=false;c.suspend();c.observe("go",{...base,playbackSequence:1,playbackCommand:"play",videoSequence:1,videoStatus:"pending",videoId:"abcdefghijk"},tx);
+ assert.equal(c.state().armed,true);assert.deepEqual(actions,[]);assert.deepEqual(video,[]);
+ visible=true;c.observe("go",{...base,playbackSequence:1,playbackCommand:"play",videoSequence:1,videoStatus:"pending",videoId:"abcdefghijk"},tx);
+ assert.deepEqual(actions,[]);assert.deepEqual(video,[]);assert.deepEqual(reports.at(-1),["paused",base.mediaEpoch]);
+ c.observe("go",{...base,playbackSequence:2,playbackCommand:"play",videoSequence:1,videoStatus:"pending",videoId:"abcdefghijk"},tx);
+ assert.deepEqual(actions,["play"]);assert.deepEqual(video,[]);c.disarm();assert.equal(c.state().armed,false);
+});

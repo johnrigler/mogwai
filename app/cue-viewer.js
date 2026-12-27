@@ -19,7 +19,7 @@
   // play an old cue. A lost peer suspends control; the first fresh paired state is a baseline. Closing the local viewer disarms it.
   const MEDIA_STATES=["playing","paused","buffering","ready","ended"];
   function playbackState(n){return ({[-1]:"ready",0:"ended",1:"playing",2:"paused",3:"buffering",5:"ready"})[n]||null;}
-  function createControl({visible,apply,applyLayout=()=>{},applyPlayback=()=>{},applyVideo=()=>{},snapshotPlayback=()=>null,snapshotLayout=()=>null,changed=()=>{},now=Date.now}){
+  function createControl({visible,preserveOnHide=()=>false,apply,applyLayout=()=>{},applyPlayback=()=>{},applyVideo=()=>{},snapshotPlayback=()=>null,snapshotLayout=()=>null,changed=()=>{},now=Date.now}){
     let cue=null,ready=false,armed=false,epoch=null,layoutSequence=null;
     let layoutMeta=null,lastLayoutReport=null,lastLayoutReportAt=-Infinity;
     let mediaMeta=null,mediaTransport=null,mediaEpoch=null,playbackSequence=null,videoSequence=0,lastReport=null,lastReportAt=-Infinity;
@@ -54,7 +54,15 @@
     }
     function disarm(){armed=false;syncPlayback(true);render();}
     function setReady(value){ready=value===true;disarm();}
+    function suspend(){
+      // A sleeping viewer keeps the local permission but not the session
+      // baseline. No queued command may cross the sleep boundary.
+      cue=null;epoch=null;layoutSequence=null;layoutMeta=null;lastLayoutReport=null;lastLayoutReportAt=-Infinity;
+      mediaMeta=null;mediaTransport=null;mediaEpoch=null;playbackSequence=null;videoSequence=0;lastReport=null;lastReportAt=-Infinity;
+      render();
+    }
     function observe(value,meta=null,transport=null){
+      if(!visible()&&preserveOnHide()){suspend();return;}
       const prior=cue,previousEpoch=epoch,previousSequence=layoutSequence;
       const previousMediaEpoch=mediaEpoch,previousPlaybackSequence=playbackSequence,previousVideoSequence=videoSequence;
       cue=(value==="go"||value==="standby")?value:null;
@@ -99,7 +107,7 @@
       if(!state().canArm)return false;
       armed=true;syncLayout(true);syncPlayback(true);render();return true;
     }
-    return {observe,setReady,disarm,toggle,state,refresh:render,syncPlayback,syncLayout,reportVideo};
+    return {observe,setReady,disarm,suspend,toggle,state,refresh:render,syncPlayback,syncLayout,reportVideo};
   }
   if(typeof module==="object"&&module.exports){module.exports={youtubeId,createControl,playbackState};return;}
   const doc=root.document,$=id=>doc.getElementById(id);
@@ -110,7 +118,7 @@
   const nativeFull=()=>!!doc.fullscreenElement&&!!stage?.contains(doc.fullscreenElement);
   const visible=()=>main.dataset.section==="watch"&&doc.visibilityState!=="hidden";
   const controller=createControl({
-    visible,
+    visible,preserveOnHide:()=>main.dataset.section==="watch"&&doc.visibilityState==="hidden",
     applyLayout(layout){setExpanded(layout==="full");},
     apply(cue){applyPlayer(cue==="go"?"play":"pause");},
     applyPlayback:applyPlayer,
@@ -267,7 +275,10 @@
   arm.addEventListener("click",()=>controller.toggle());
   function visibilityChanged(){
     if(!visible()){
-      remoteVideo=null;controller.disarm();setExpanded(false);
+      remoteVideo=null;
+      if(main.dataset.section==="watch"&&doc.visibilityState==="hidden")controller.suspend();
+      else controller.disarm();
+      setExpanded(false);
       try{if([1,3].includes(player?.getPlayerState?.()))player.pauseVideo();}catch{}
     }else controller.refresh();
   }
