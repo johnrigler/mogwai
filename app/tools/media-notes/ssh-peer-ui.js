@@ -9,7 +9,7 @@
     const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
     let cueFreshAt=null, confirmedCue=null, confirmedState=null, pendingCue=null, pendingTimer=null,pendingLayout=null,layoutTimer=null,pendingPlayback=null,playbackTimer=null;
     const cueOutput=$("cue-result"),cueStatus=$("cue-status"),cueGo=$("cue-go"),cueStandby=$("cue-standby"),cueBox=$("cue-box"),cueToggle=$("cue-toggle");
-    const layoutPanel=$("layout-controls"),layoutFull=$("layout-full"),layoutNormal=$("layout-normal"),layoutStatus=$("layout-status");
+    const layoutPanel=$("layout-controls"),layoutToggle=$("layout-toggle"),layoutStatus=$("layout-status");
     const compact=!!cueToggle, intentKey="mogwai.cue.live.v1";
     function rememberIntent(wanted){if(compact)try{if(wanted)window.localStorage.setItem(intentKey,"1");else window.localStorage.removeItem(intentKey);}catch{}}
     function rememberedIntent(){try{return compact&&window.localStorage.getItem(intentKey)==="1";}catch{return false;}}
@@ -20,7 +20,8 @@
     const playbackLabels={playing:"PLAYING",paused:"PAUSED",buffering:"BUFFERING",ready:"READY",ended:"ENDED"};
     const playbackTransport={
       report:(state,epoch)=>visible()&&!!confirmedState&&active?.reportPlayback?.(state,epoch),
-      release:epoch=>visible()&&!!confirmedState&&active?.releasePlayback?.(epoch)
+      release:epoch=>visible()&&!!confirmedState&&active?.releasePlayback?.(epoch),
+      layout:value=>visible()&&!!confirmedState?.pairEpoch&&active?.sendLayout?.(value)
     };
     function renderCue(state=null){
       const paired=state?.paired===true&&visible();
@@ -47,9 +48,13 @@
         cueToggle.textContent=mediaMode?(playing(actual)?"Pause":"Play"):paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";
       }
       if(layoutPanel)layoutPanel.hidden=!layoutReady;
-      if(layoutFull)layoutFull.disabled=!layoutReady||!!pendingLayout||!!pendingCue;
-      if(layoutNormal)layoutNormal.disabled=!layoutReady||!!pendingLayout||!!pendingCue;
-      if(layoutStatus)layoutStatus.textContent=layoutReady?(pendingLayout?"Waiting for layout confirmation…":state.layoutSequence>0?"Last confirmed layout request: "+(state.layout==="full"?"Full screen":"Normal view"):"Screen controls ready."):"";
+      if(layoutToggle){
+        const expanded=layoutReady&&state.layout==="full";
+        layoutToggle.textContent=expanded?"Exit full screen":"Full screen";
+        layoutToggle.setAttribute?.("aria-pressed",String(expanded));
+        layoutToggle.disabled=!layoutReady||!!pendingLayout||!!pendingCue;
+      }
+      if(layoutStatus)layoutStatus.textContent=layoutReady?(pendingLayout?"Waiting for layout confirmation…":""):"";
 
     }
     function sendCue(value){
@@ -57,7 +62,7 @@
       if(active?.sendCue?.(value)){
         if(cueStatus)cueStatus.textContent="Sending cue…";
         if(compact){
-          pendingCue=value;cueToggle.disabled=true;if(layoutFull)layoutFull.disabled=true;if(layoutNormal)layoutNormal.disabled=true;
+          pendingCue=value;cueToggle.disabled=true;if(layoutToggle)layoutToggle.disabled=true;
           pendingTimer=schedule(()=>{clearPending();renderCue(confirmedState);if(cueStatus)cueStatus.textContent="Not confirmed. Check the other screen before retrying.";},3500);
         }
       }
@@ -80,8 +85,7 @@
         playbackTimer=schedule(()=>{clearPlayback();renderCue(confirmedState);if(cueStatus)cueStatus.textContent="Playback not confirmed. Check the viewer.";},4500);
       }
     }
-    if(layoutFull)layoutFull.onclick=()=>sendLayout("full");
-    if(layoutNormal)layoutNormal.onclick=()=>sendLayout("normal");
+    if(layoutToggle)layoutToggle.onclick=()=>sendLayout(confirmedState?.layout==="full"?"normal":"full");
     if(cueGo)cueGo.onclick=()=>sendCue("go");
     if(cueStandby)cueStandby.onclick=()=>sendCue("standby");
     if(cueToggle)cueToggle.onclick=()=>typeof confirmedState?.mediaRole==="string"?sendPlayback():sendCue(confirmedCue==="go"?"standby":"go");

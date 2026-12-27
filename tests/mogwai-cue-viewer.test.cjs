@@ -71,3 +71,23 @@ test("watching device can explicitly enable before the phone connects",()=>{
  c.observe("standby",frame,{report:(s,e)=>(reports.push([s,e]),true),release:()=>true});
  assert.deepEqual(reports,[["playing",null]]);assert.deepEqual(calls,[]);
 });
+
+test("host synchronizes actual layout on arm, local exit and reconnect without echoing remote commands",()=>{
+ let actual="full",time=1000;const sent=[],applied=[];
+ const c=createControl({visible:()=>true,apply:()=>{},snapshotLayout:()=>actual,applyLayout:v=>{applied.push(v);actual=v;},now:()=>time});
+ const tx={layout:v=>(sent.push(v),true),report:()=>true,release:()=>true};
+ const base={paired:true,pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"host",mediaEpoch:"b".repeat(32),mediaReady:true,playbackState:"playing",playbackSequence:0};
+ c.setReady(true);c.toggle();c.observe("standby",base,tx);
+ assert.deepEqual(sent,["full"]);assert.deepEqual(applied,[]);
+ c.observe("standby",base,tx);assert.deepEqual(sent,["full"]);
+ const expanded={...base,layout:"full",layoutSequence:1};
+ c.observe("standby",expanded,tx);assert.deepEqual(sent,["full"]);assert.deepEqual(applied,["full"]);
+ actual="normal";c.syncLayout(true);assert.deepEqual(sent,["full","normal"]);
+ const normal={...base,layoutSequence:2};
+ c.observe("standby",normal,tx);c.observe("standby",normal,tx);assert.deepEqual(sent,["full","normal"]);
+ c.observe("standby",expanded,tx);assert.deepEqual(sent,["full","normal"]);assert.equal(actual,"normal");
+ c.observe("standby",{...expanded,layoutSequence:3},tx);assert.equal(actual,"full");assert.deepEqual(sent,["full","normal"]);
+ c.observe(null,null,null);c.observe("standby",{...base,pairEpoch:"c".repeat(64)},tx);
+ assert.deepEqual(sent,["full","normal","full"]);assert.equal(actual,"full");
+ c.disarm();actual="normal";c.syncLayout(true);assert.deepEqual(sent,["full","normal","full"]);
+});

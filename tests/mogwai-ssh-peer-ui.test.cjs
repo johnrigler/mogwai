@@ -199,7 +199,7 @@ test("the single connection automatically enables relay controls, without optimi
 });
 
 function compactFixture(storage=new Map(),layout=false,media=false,viewer=null){
- const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-full","layout-normal","layout-status"];
+ const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-toggle","layout-status"];
  const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{textContent:"",dataset:{},disabled:false}]));
  const timers=new Map(),events={},sessions=[];let timer=0;
  const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
@@ -228,12 +228,19 @@ test("compact background app switch preserves lease and waits for fresh heartbea
  const g=compactFixture(f.storage);await g.tick();assert.equal(g.sessions.length,1);assert.deepEqual(g.sessions[0].sent,[]);assert.equal(g.fields["headless-cue-toggle"].disabled,true);g.sessions[0].opts.onCue({paired:true,cue:"standby"});assert.equal(g.fields["headless-cue-result"].textContent,"STANDBY");g.fields["headless-stop"].onclick();assert.equal(g.storage.size,0);
 });
 
-test("full screen and normal view are distinct confirmed layout controls",async()=>{
- const f=compactFixture(new Map(),true);await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0],full=f.fields["headless-layout-full"],normal=f.fields["headless-layout-normal"],panel=f.fields["headless-layout-controls"];
+test("one fullscreen toggle follows confirmed layout, prevents duplicate taps and stays independent of playback",async()=>{
+ const f=compactFixture(new Map(),true);await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0],toggle=f.fields["headless-layout-toggle"],panel=f.fields["headless-layout-controls"];
  assert.equal(s.opts.layout,true);const state={paired:true,cue:"standby",pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0};
- s.opts.onCue(state);assert.equal(panel.hidden,false);full.onclick();full.onclick();assert.deepEqual(s.layoutSent,["full"]);assert.deepEqual(s.sent,[]);assert.equal(normal.disabled,true);
- s.opts.onCue({...state,layout:"full",layoutSequence:1});assert.equal(normal.disabled,false);assert.equal(f.fields["headless-cue-toggle"].disabled,false);normal.onclick();assert.deepEqual(s.layoutSent,["full","normal"]);
- s.opts.onCue({...state,layoutSequence:2});assert.equal(full.disabled,false);s.opts.onCue({paired:false,cue:"standby",pairEpoch:null,layout:"normal",layoutSequence:0});assert.equal(panel.hidden,true);
+ s.opts.onCue(state);assert.equal(panel.hidden,false);assert.equal(toggle.textContent,"Full screen");
+ toggle.onclick();toggle.onclick();assert.deepEqual(s.layoutSent,["full"]);assert.deepEqual(s.sent,[]);assert.equal(toggle.disabled,true);assert.equal(toggle.textContent,"Full screen");
+ s.opts.onCue({...state,layout:"full",layoutSequence:1});assert.equal(toggle.disabled,false);assert.equal(toggle.textContent,"Exit full screen");assert.equal(f.fields["headless-cue-toggle"].disabled,false);
+ toggle.onclick();assert.deepEqual(s.layoutSent,["full","normal"]);assert.equal(toggle.disabled,true);
+ s.opts.onCue({...state,layoutSequence:2});assert.equal(toggle.disabled,false);assert.equal(toggle.textContent,"Full screen");
+ // The watching device changes the layout locally, without a phone tap.
+ s.opts.onCue({...state,layout:"full",layoutSequence:3});assert.equal(toggle.textContent,"Exit full screen");
+ s.opts.onCue({...state,layoutSequence:4});assert.equal(toggle.textContent,"Full screen");assert.deepEqual(s.layoutSent,["full","normal"]);
+ s.opts.onCue({paired:false,cue:"standby",pairEpoch:null,layout:"normal",layoutSequence:0});assert.equal(panel.hidden,true);
+ s.opts.onCue({...state,pairEpoch:"b".repeat(64),layout:"full",layoutSequence:1});assert.equal(toggle.textContent,"Exit full screen");assert.equal(toggle.disabled,false);
 });
 
 test("phone displays actual player state rather than a cue; command waits for observed state",async()=>{

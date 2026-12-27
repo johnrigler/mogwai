@@ -55,8 +55,7 @@
       <p id="headless-cue-status" role="status">Connect on both devices.</p>
       <button type="button" id="headless-cue-toggle" hidden disabled>Waiting for both devices</button>
       <div id="headless-layout-controls" hidden>
-        <button type="button" id="headless-layout-full" disabled>Full screen</button>
-        <button type="button" id="headless-layout-normal" disabled>Normal view</button>
+        <button type="button" id="headless-layout-toggle" aria-pressed="false" disabled>Full screen</button>
         <p id="headless-layout-status" role="status"></p>
       </div>
     </div>
@@ -80,7 +79,7 @@
       <p id="cue-video-status" role="status">No video loaded.</p>
       <button type="button" class="section-action" id="cue-video-arm" disabled>Enable phone control</button>
       <p id="cue-video-connection" class="hint" role="status">Load a video to enable phone control, even while the phone is connecting.</p>
-      <p class="hint">On the phone, stay in Communication. Play and Pause follow the actual watching device’s playback state. Full screen expands the watching device; Normal view restores it. Closing this viewer or leaving this screen pauses the video. If the phone switches apps, control resumes after both devices reconnect.</p>
+      <p class="hint">On the phone, stay in Communication. Play and Pause follow the actual watching device’s playback state. The Full screen button toggles the watching device’s view. Closing this viewer or leaving this screen pauses the video. If the phone switches apps, control resumes after both devices reconnect.</p>
     </details>
     <details><summary>Other communication tools</summary>
       <div id="headless-live-box" data-state="stopped"><strong id="headless-live-badge">NOT LIVE</strong> · <output id="headless-result">—</output><p id="headless-heartbeat-meta" class="hint">Remote heartbeat appears here.</p></div>

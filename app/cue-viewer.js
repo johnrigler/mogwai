@@ -19,8 +19,9 @@
   // play an old cue. A lost peer suspends control; the first fresh paired state is a baseline. Closing the local viewer disarms it.
   const MEDIA_STATES=["playing","paused","buffering","ready","ended"];
   function playbackState(n){return ({[-1]:"ready",0:"ended",1:"playing",2:"paused",3:"buffering",5:"ready"})[n]||null;}
-  function createControl({visible,apply,applyLayout=()=>{},applyPlayback=()=>{},snapshotPlayback=()=>null,changed=()=>{},now=Date.now}){
+  function createControl({visible,apply,applyLayout=()=>{},applyPlayback=()=>{},snapshotPlayback=()=>null,snapshotLayout=()=>null,changed=()=>{},now=Date.now}){
     let cue=null,ready=false,armed=false,epoch=null,layoutSequence=null;
+    let layoutMeta=null,lastLayoutReport=null,lastLayoutReportAt=-Infinity;
     let mediaMeta=null,mediaTransport=null,mediaEpoch=null,playbackSequence=null,lastReport=null,lastReportAt=-Infinity;
     const state=()=>({cue,ready,armed,mediaRole:mediaMeta?.mediaRole??null,mediaReady:mediaMeta?.mediaReady===true,
       canArm:ready&&visible()&&mediaMeta?.mediaRole!=="controller"});
@@ -40,6 +41,16 @@
       // A retry is a new current state reading, never a replayed command.
       if(!force&&key===lastReport&&now()-lastReportAt<500)return;
       if(mediaTransport.report(actual,reportEpoch)){lastReport=key;lastReportAt=now();}
+    }
+    function syncLayout(force=false){
+      if(!armed||!ready||!visible()||!layoutMeta?.paired||!mediaTransport?.layout||
+        (mediaMeta&&mediaMeta.mediaRole!=="host"))return;
+      const actual=snapshotLayout();
+      if(!["full","normal"].includes(actual))return;
+      if(actual===layoutMeta.layout){lastLayoutReport=null;return;}
+      const key=epoch+":"+layoutSequence+":"+actual;
+      if(!force&&key===lastLayoutReport&&now()-lastLayoutReportAt<500)return;
+      if(mediaTransport.layout(actual)){lastLayoutReport=key;lastLayoutReportAt=now();}
     }
     function disarm(){armed=false;syncPlayback(true);render();}
     function setReady(value){ready=value===true;disarm();}
@@ -61,28 +72,32 @@
       if(armed&&epoch&&samePair&&previousSequence!==null&&layoutSequence>previousSequence&&["full","normal"].includes(meta.layout)&&(!mediaMeta||mediaMeta.mediaRole==="host")){
         try{applyLayout(meta.layout);}catch{armed=false;}
       }
-      if(epoch&&samePair&&previousSequence!==null&&layoutSequence<previousSequence)layoutSequence=previousSequence;
+      if(epoch&&samePair&&previousSequence!==null&&layoutSequence<previousSequence){
+        layoutSequence=previousSequence;
+      }else layoutMeta=epoch&&layoutSequence!==null?meta:null;
+      if(!samePair){lastLayoutReport=null;lastLayoutReportAt=-Infinity;}
       const sameMedia=mediaEpoch&&mediaEpoch===previousMediaEpoch;
       if(armed&&sameMedia&&mediaMeta.mediaRole==="host"&&mediaMeta.mediaReady&&previousPlaybackSequence!==null&&playbackSequence>previousPlaybackSequence&&["play","pause"].includes(mediaMeta.playbackCommand)){
         try{applyPlayback(mediaMeta.playbackCommand);}catch{armed=false;}
       }
       if(sameMedia&&previousPlaybackSequence!==null&&playbackSequence<previousPlaybackSequence)playbackSequence=previousPlaybackSequence;
       if(!sameMedia){lastReport=null;lastReportAt=-Infinity;}
-      syncPlayback();render();
+      syncLayout();syncPlayback();render();
     }
     function toggle(){
       if(armed){disarm();return false;}
       if(!state().canArm)return false;
-      armed=true;syncPlayback(true);render();return true;
+      armed=true;syncLayout(true);syncPlayback(true);render();return true;
     }
-    return {observe,setReady,disarm,toggle,state,refresh:render,syncPlayback};
+    return {observe,setReady,disarm,toggle,state,refresh:render,syncPlayback,syncLayout};
   }
   if(typeof module==="object"&&module.exports){module.exports={youtubeId,createControl,playbackState};return;}
   const doc=root.document,$=id=>doc.getElementById(id);
   const details=$("cue-viewer"),main=$("mogwai-main"),form=$("cue-video-form");
   if(!details||!main||!form)return;
   const shell=$("cue-video-player"),stage=$("cue-video-stage"),screenActions=$("cue-video-screen-actions"),arm=$("cue-video-arm"),status=$("cue-video-status"),connection=$("cue-video-connection");
-  let player=null,token=0,apiPromise=null,stateTimer=null;
+  let player=null,token=0,apiPromise=null,stateTimer=null,layoutTimer=null,exitingNative=false,wasNativeFull=false;
+  const nativeFull=()=>!!doc.fullscreenElement&&!!stage?.contains(doc.fullscreenElement);
   const visible=()=>details.open&&main.dataset.section==="communication"&&doc.visibilityState!=="hidden";
   const controller=createControl({
     visible,
@@ -90,6 +105,7 @@
     apply(cue){applyPlayer(cue==="go"?"play":"pause");},
     applyPlayback:applyPlayer,
     snapshotPlayback(){try{return playbackState(player?.getPlayerState());}catch{return null;}},
+    snapshotLayout(){return exitingNative?null:stage?.hasAttribute("data-expanded")||nativeFull()?"full":"normal";},
     changed(s){
       arm.disabled=!s.armed&&!s.canArm;
       arm.textContent=s.armed?"Disable phone control":"Enable phone control";
@@ -116,11 +132,26 @@
     if(!stage||!screenActions)return;
     stage.toggleAttribute("data-expanded",expanded);
     screenActions.hidden=!expanded;
-    if(!expanded&&doc.fullscreenElement===stage)doc.exitFullscreen?.().catch(()=>{});
+    if(!expanded&&nativeFull()&&!exitingNative){
+      exitingNative=true;
+      Promise.resolve(doc.exitFullscreen?.()).catch(()=>{}).finally(()=>{exitingNative=false;publishLayout();});
+    }
   }
-  $("cue-video-exit")?.addEventListener("click",()=>setExpanded(false));
+  function publishLayout(){
+    controller.syncLayout(true);
+    clearTimeout(layoutTimer);
+    layoutTimer=setTimeout(()=>controller.syncLayout(true),300);
+  }
+  function localExit(){setExpanded(false);publishLayout();}
+  $("cue-video-exit")?.addEventListener("click",localExit);
   $("cue-video-browser-full")?.addEventListener("click",()=>stage.requestFullscreen?.().catch(()=>{}));
-  doc.addEventListener("keydown",e=>{if(e.key==="Escape"&&stage?.hasAttribute("data-expanded"))setExpanded(false);});
+  doc.addEventListener("keydown",e=>{if(e.key==="Escape"&&stage?.hasAttribute("data-expanded"))localExit();});
+  doc.addEventListener("fullscreenchange",()=>{
+    const full=nativeFull();
+    if(wasNativeFull&&!full)setExpanded(false);
+    if(full||wasNativeFull)publishLayout();
+    wasNativeFull=full;
+  });
   function youtubeAPI(){
     if(root.YT?.Player)return Promise.resolve();
     if(!apiPromise)apiPromise=new Promise((resolve,reject)=>{
@@ -140,7 +171,7 @@
     return apiPromise;
   }
   async function load(id){
-    const generation=++token;clearTimeout(stateTimer);
+    const generation=++token;clearTimeout(stateTimer);clearTimeout(layoutTimer);
     controller.setReady(false);setExpanded(false);
     try{player?.destroy();}catch{}
     player=null;shell.replaceChildren();shell.hidden=false;
