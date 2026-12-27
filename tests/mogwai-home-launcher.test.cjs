@@ -69,7 +69,8 @@ test("one home launcher retains built-ins and routes local-only services through
   assert.doesNotMatch(home, /content-guard\.html|Content Guard|Mogwai tools|127\.0\.0\.1:(1132|39692|39693)|Peer-to-Peer-Cue-System/);
   assert.match(home, /href="\.\/tools\/remote-services\/">Remote Services/);
   assert.match(home, /<details id="tools">[^]*?href="\.\/tools\/arcade\/">ARCADE Network/);
-  assert.doesNotMatch(home.match(/<strong>Connections<\/strong>.*?<\/div>/)[0], /ARCADE/);
+  assert.match(home, /href="#communication"><strong>Communication<\/strong>/);
+  assert.doesNotMatch(home.match(/<section[^>]+id="communication"[\s\S]*?<\/section>/)[0], /ARCADE/);
   assert.match(home, /href="\.\/tools\/email\/"><strong>Email/);
   assert.match(home, /href="\.\/tools\/media-notes\/#media-pairing">Connect devices/);
   assert.match(home, /href="\.\/tools\/media-notes\/"><strong>Media Notes/);

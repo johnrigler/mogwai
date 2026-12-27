@@ -20,9 +20,12 @@
 <script defer src="../tools/recast/storage.js?v=0.4.257"></script>
 <script defer src="tools/media-notes/msie.js?v=0.4.257"></script>
 <script defer src="tools/media-notes/ssh-signaling.js?v=0.4.257"></script>
+<script defer src="tools/media-notes/ssh-peer.js?v=0.4.257"></script>
+<script defer src="tools/media-notes/ssh-peer-ui.js?v=0.4.257"></script>
 <script defer src="share-auth.js?v=0.4.257"></script>
 <script defer src="inbox.js?v=0.4.257"></script>
 <script defer src="app.js?v=0.4.257"></script>
+<script defer src="sections.js?v=0.4.257"></script>
 <script defer src="menu.js?v=0.4.257"></script>
 <script defer src="qr-scan.js?v=0.4.257"></script>
 <link rel="stylesheet" href="qr-scan.css?v=0.4.257">
@@ -36,24 +39,53 @@
     <details id="tools"><summary>⚙ Settings</summary><div class="tools-menu"><a href="#target-settings">Server profiles</a><a href="./tools/arcade/">ARCADE Network</a><label class="console-toggle"><input id="console-enabled" type="checkbox"> Share console</label><p class="hint">Dump incoming share fields and keep the last 20 receipts.</p></div></details>
   </div>
 </header>
-<main id="mogwai-main">
-  <section class="panel" data-chisel-client-identity aria-label="Shared Chisel identity">
-    <h2>Identity</h2><p data-identity-display role="status">Checking shared identity…</p>
+<main id="mogwai-main" data-section="home">
+  <section class="panel direct-section" id="identity" data-view="identity" data-chisel-client-identity aria-label="Shared Chisel identity">
+    <a class="section-back" data-section-back href="#home">← Back</a><h2 tabindex="-1">Identity</h2><p data-identity-display role="status">Checking shared identity…</p>
     <div class="actions"><a href="https://johnrigler.github.io/chisel/identity.html?mogwaiSession=1">Sign in / switch identity</a><button type="button" data-identity-clear hidden>Sign out</button></div>
     <p class="hint">Choose a currency and key in Chisel. Your verified public identity follows you into Chisel and Lantern on this browser. Signing and spending still require your own key.</p>
+    <a class="section-action" href="#communication">Communication</a>
+  </section>
+  <section class="panel direct-section" id="communication" data-view="communication" aria-labelledby="communication-heading">
+    <a class="section-back" data-section-back href="#home">← Back</a>
+    <h2 id="communication-heading" tabindex="-1">Communication</h2>
+    <div id="headless-cue-box" data-cue="waiting">
+      <output id="headless-cue-result" aria-live="polite">DISCONNECTED</output>
+      <p id="headless-cue-status" role="status">Connect on both devices.</p>
+      <button type="button" id="headless-cue-toggle" hidden disabled>Waiting for both devices</button>
+    </div>
+    <button class="section-action primary" type="button" id="headless-heartbeat">Connect to rigler.org</button>
+    <p id="headless-status" role="status">Open Communication on the other device.</p>
+    <button class="section-action" type="button" id="headless-stop" hidden disabled>Disconnect</button>
+    <a class="section-action" href="#identity">Identity</a>
+    <details><summary>Other communication tools</summary>
+      <div id="headless-live-box" data-state="stopped"><strong id="headless-live-badge">NOT LIVE</strong> · <output id="headless-result">—</output><p id="headless-heartbeat-meta" class="hint">Remote heartbeat appears here.</p></div>
+      <p class="hint">Disconnect before opening a separate WebRTC test, which uses its own session.</p>
+      <a class="section-action" href="./tools/remote-services/">Remote Services</a>
+      <a class="section-action" href="./tools/media-notes/#media-pairing">Connect devices</a>
+      <a class="section-action" href="./tools/cue-receiver/">Cue receiver test</a>
+    </details>
+  </section>
+  <section class="panel direct-section" id="lantern" data-view="lantern" aria-labelledby="lantern-heading">
+    <a class="section-back" data-section-back href="#home">← Back</a><h2 id="lantern-heading" tabindex="-1">Lantern</h2>
+    <span class="lantern-game-previews" id="lantern-game-previews" aria-label="Lantern games"></span>
+    <p id="lantern-state" role="status">Checking configured server…</p>
+    <a class="section-action" id="lantern-launch" hidden>Open Lantern</a>
+    <a class="section-action" href="https://johnrigler.github.io/lantern/lantern.html" rel="noreferrer">Open public Lantern</a>
   </section>
   <section class="panel launcher" aria-labelledby="home-heading">
-    <h2 id="home-heading">Home</h2>
+    <h2 id="home-heading" tabindex="-1">Home</h2>
     <p><a id="launcher-source" href="https://johnrigler.github.io/" rel="noreferrer">johnrigler.github.io</a></p>
     <div class="tool-grid" id="home-projects" aria-label="Home apps">
       <a id="chisel-home" class="tool-tile" data-banner-theme="ledger" href="https://johnrigler.github.io/chisel/?from=mogwai"><strong>Chisel</strong><small>Ledger portal</small></a>
-      <div class="tool-tile" data-banner-theme="network"><strong>Connections</strong><small>SSH · WebRTC · Dialogue</small><a href="./tools/remote-services/">Remote Services</a><a href="./tools/media-notes/#media-pairing">Connect devices</a><a href="./tools/cue-receiver/">Cue receiver test</a></div>
+      <a class="tool-tile" data-banner-theme="network" href="#communication"><strong>Communication</strong><small>Connect devices · Go / Standby</small></a>
+      <a class="tool-tile" data-banner-theme="security" href="#identity"><strong>Identity</strong><small>Shared crypto identity</small></a>
       <a class="tool-tile" data-banner-theme="network" href="./tools/email/"><strong>Email</strong><small>Rigler.org · Remote, Local or Native</small></a>
       <div class="tool-tile" data-banner-theme="archive"><strong>Daisy 2026</strong><small>Private archive</small><a href="#inbox-panel">Mogwai inbox</a><a href="https://github.com/johnrigler/daisy_2026" rel="noreferrer">Open private GitHub repository</a></div>
       <a class="tool-tile" data-banner-theme="media" href="./tools/media-notes/"><strong>Media Notes</strong><small>Watch &amp; react</small></a>
       <a class="tool-tile" data-banner-theme="media" href="./recorder/"><strong>Recorder</strong><small>Screen and audio</small></a>
       <a class="tool-tile" data-banner-theme="studio" href="./tools/image-factory/"><strong>Image Factory</strong><small>PNG and GIF</small></a>
-      <div class="tool-tile lantern-tile" data-banner-theme="world"><strong>Lantern</strong><span class="lantern-game-previews" id="lantern-game-previews" aria-label="Lantern games"></span><small id="lantern-state" role="status">Checking configured server…</small><a id="lantern-launch" hidden>Open Lantern</a><a href="https://johnrigler.github.io/lantern/lantern.html" rel="noreferrer">Open public Lantern</a></div>
+      <a class="tool-tile lantern-tile" data-banner-theme="world" href="#lantern"><strong>Lantern</strong><span class="lantern-game-previews" aria-label="Lantern games"></span></a>
       <a id="orthoverse-tile" class="tool-tile" data-banner-theme="voxel" data-chisel-client-identity href="https://orthoverse.land/play/" target="_blank" rel="noopener noreferrer">
         <strong>Orthoverse</strong>
         <small>Ethereum land · Account, wallet or guest</small>

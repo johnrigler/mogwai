@@ -65,7 +65,8 @@
   }
   function reset() {
     header.toggleAttribute("data-mobile", phone.matches);
-    const initial = phone.matches && home && scrollY === 0;
+    const section = ["#communication", "#identity", "#lantern"].includes(window.location?.hash);
+    const initial = phone.matches && home && !section && scrollY === 0;
     header.toggleAttribute("data-initial", initial);
     show(initial);
   }

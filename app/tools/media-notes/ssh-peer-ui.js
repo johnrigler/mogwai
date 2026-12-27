@@ -7,26 +7,42 @@
     let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0;
     const retryDelays=[3000,8000,15000,30000,70000];
     const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
-    let cueFreshAt=null;
-    const cueOutput=$("cue-result"),cueStatus=$("cue-status"),cueGo=$("cue-go"),cueStandby=$("cue-standby"),cueBox=$("cue-box");
+    let cueFreshAt=null, confirmedCue=null, pendingCue=null, pendingTimer=null;
+    const cueOutput=$("cue-result"),cueStatus=$("cue-status"),cueGo=$("cue-go"),cueStandby=$("cue-standby"),cueBox=$("cue-box"),cueToggle=$("cue-toggle");
+    const compact=!!cueToggle, intentKey="mogwai.cue.live.v1";
+    function rememberIntent(wanted){if(compact)try{if(wanted)window.localStorage.setItem(intentKey,"1");else window.localStorage.removeItem(intentKey);}catch{}}
+    function rememberedIntent(){try{return compact&&window.localStorage.getItem(intentKey)==="1";}catch{return false;}}
+    function clearPending(){if(pendingTimer!==null)cancel(pendingTimer);pendingTimer=null;pendingCue=null;}
     function renderCue(state=null){
       const paired=state?.paired===true&&visible();
-      if(cueOutput)cueOutput.textContent=paired?state.cue.toUpperCase():"WAITING";
+      confirmedCue=paired?state.cue:null;
+      if(!paired||pendingCue===confirmedCue)clearPending();
+      if(cueOutput)cueOutput.textContent=paired?state.cue.toUpperCase():compact?(liveWanted?"WAITING":"DISCONNECTED"):"WAITING";
       if(cueBox)cueBox.dataset.cue=paired?state.cue:"waiting";
-      if(cueStatus)cueStatus.textContent=paired?"Both devices connected through rigler.org.":"Connect live on both devices.";
+      if(cueStatus)cueStatus.textContent=paired?(pendingCue?"Waiting for confirmation…":"Both devices connected through rigler.org."):
+        compact?(liveWanted?(lastVisibleBeat?"Other device not connected. Open Communication there.":"Connecting to rigler.org…"):"Connect on both devices."):"Connect live on both devices.";
       if(cueGo)cueGo.disabled=!paired;
       if(cueStandby)cueStandby.disabled=!paired;
+      if(cueToggle){cueToggle.hidden=!paired;cueToggle.disabled=!paired||!!pendingCue;cueToggle.textContent=paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";}
     }
     function sendCue(value){
-      if(active?.sendCue?.(value)&&cueStatus)cueStatus.textContent="Sending cue…";
+      if(compact&&(!confirmedCue||pendingCue||!visible()))return;
+      if(active?.sendCue?.(value)){
+        if(cueStatus)cueStatus.textContent="Sending cue…";
+        if(compact){
+          pendingCue=value;cueToggle.disabled=true;
+          pendingTimer=schedule(()=>{clearPending();renderCue(confirmedCue?{paired:true,cue:confirmedCue}:null);if(cueStatus)cueStatus.textContent="Not confirmed. Check the other screen before retrying.";},3500);
+        }
+      }
     }
     if(cueGo)cueGo.onclick=()=>sendCue("go");
     if(cueStandby)cueStandby.onclick=()=>sendCue("standby");
+    if(cueToggle)cueToggle.onclick=()=>sendCue(confirmedCue==="go"?"standby":"go");
     const keepAwake=$("keep-awake"),wakeStatus=$("wake-status"),visible=()=>document.visibilityState!=="hidden";
     const online=()=>window.navigator?.onLine!==false;
     const transientStatus=new Set(["No remote heartbeat received; connection closed.","Peer disconnected.","Network connection failed (ICE).",
       "Data channel failed.","Session expired; create a new offer.","Another connection is active. Wait briefly, then retry.",
-      "Rigler.org signaling is unavailable. Try again shortly.","ICE gathering timed out.","Connection attempt cancelled or timed out. Retry when ready.","No fresh heartbeat after resume."]);
+      "Rigler.org signaling is unavailable. Try again shortly.","ICE gathering timed out.","Connection attempt cancelled or timed out. Retry when ready.","No fresh heartbeat after resume.","Cue bridge is unavailable. Try again when rigler.org is ready."]);
     const noticePanel=$("join-notice"),noticeButton=$("join-other"),directJoin=document.getElementById("direct-join");
     let noticeTimer=null,noticeDeadline=0;
     function clearNotice(){
@@ -75,7 +91,7 @@
       }catch{return {};}
     }
     function liveState(state,label){if(liveBox)liveBox.dataset.state=state;if(liveBadge)liveBadge.textContent=label;}
-    function enableHeartbeat(enabled){if(heartbeatButton)heartbeatButton.disabled=!enabled;}
+    function enableHeartbeat(enabled){if(heartbeatButton){heartbeatButton.disabled=!enabled;if(compact)heartbeatButton.hidden=!enabled;}if(compact)$("stop").hidden=enabled;}
     function clearResult(){ $("result").textContent="—";if(heartbeatMeta)heartbeatMeta.textContent="Waiting for the first remote value."; }
     function clearRetry(){if(retryTimer!==null)cancel(retryTimer);retryTimer=null;}
     function clearFresh(){if(freshTimer!==null)cancel(freshTimer);freshTimer=null;minFreshTime=null;}
@@ -109,11 +125,11 @@
       if(!window.navigator?.wakeLock?.request){keepAwake.disabled=true;setWakeStatus("Screen wake lock not available on this browser.");}
     }
     function resetTransport(status,keepLive=false){
-      cueFreshAt=null;renderCue();
+      cueFreshAt=null;lastVisibleBeat=null;renderCue();
       generation++;connecting=false;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
-      clearRetry();clearFresh();clearNotice();lastVisibleBeat=null;
-      $("start").disabled=keepLive;$("stop").disabled=!keepLive;$("connect").disabled=true;if($("auto"))$("auto").disabled=keepLive;enableHeartbeat(!keepLive);
-      $("offer").value="";$("answer").value="";$("status").textContent=status;
+      clearRetry();clearFresh();clearNotice();
+      if($("start"))$("start").disabled=keepLive;$("stop").disabled=!keepLive;if($("connect"))$("connect").disabled=true;if($("auto"))$("auto").disabled=keepLive;enableHeartbeat(!keepLive);
+      if($("offer"))$("offer").value="";if($("answer"))$("answer").value="";$("status").textContent=status;
       liveState(keepLive?"connecting":"stopped",keepLive?"CONNECTING":"NOT LIVE");
     }
     function close(status="Session closed."){
@@ -125,7 +141,7 @@
         $("status").textContent="Connection paused. It will retry when the page is visible and online.";
         liveState("connecting","WAITING");return;
       }
-      if(retries>=retryDelays.length){close("Automatic reconnect attempts exhausted. Tap Connect live to retry.");return;}
+      if(retries>=retryDelays.length){rememberIntent(false);close("Automatic reconnect attempts exhausted. Tap Connect live to retry.");return;}
       const delay=retryDelays[retries];
       $("status").textContent="Connection lost; retrying in "+delay/1000+" seconds. Tap Stop to cancel.";
       liveState("connecting","RECONNECTING");
@@ -137,12 +153,12 @@
       },delay);
     }
     function failed(status,transient=transientStatus.has(status)){
-      if(!liveWanted||!transient){close(status);return;}
+      if(!liveWanted||!transient){rememberIntent(false);close(status);return;}
       resetTransport(status,true);
       if(heartbeatMeta)heartbeatMeta.textContent="Previous value shown; no current live reading.";
       scheduleRetry();
     }
-    $("start").onclick=async()=>{
+    if($("start"))$("start").onclick=async()=>{
       close("Creating local offer…");
       clearResult();
       const pin=$("pin").value.trim();
@@ -173,7 +189,7 @@
         requestWake();
       }else{close("Checking rigler.org’s public identity…");clearResult();liveState("connecting","CONNECTING");}
       const ticket=generation;
-      $("auto").disabled=true;$("start").disabled=true;$("stop").disabled=false;enableHeartbeat(false);
+      if($("auto"))$("auto").disabled=true;if($("start"))$("start").disabled=true;$("stop").disabled=false;enableHeartbeat(false);
       connecting=true;const controller=new AbortController();aborter=controller;
       const timeout=schedule(()=>controller.abort(),45000);
       try{
@@ -183,11 +199,12 @@
         const serverPublicKey=await signaling.serverIdentity(MSIE,fetcher,controller.signal);
         const capabilities=heartbeat?await heartbeatCapabilities(controller.signal):{};
         const cueEnabled=capabilities.cue===true,diagnosticEnabled=!cueEnabled&&capabilities.diagnostics===true,noticesEnabled=!cueEnabled&&capabilities.notices===true;
+        if(compact&&!cueEnabled)throw Error("Cue bridge is unavailable. Try again when rigler.org is ready.");
         if(heartbeat&&cueStatus&&!cueEnabled)cueStatus.textContent="Cue bridge is not available yet.";
         if(ticket!==generation)return;
         $("status").textContent="Creating secure WebRTC offer…";
         active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,
-          onCue:state=>{if(ticket===generation&&liveWanted){cueFreshAt=now();renderCue(state);}},
+          onCue:state=>{if(ticket===generation&&liveWanted&&visible()){cueFreshAt=now();renderCue(state);}},
           onDiagnosticReady:()=>{if(ticket===generation){diagnosticStatus("Authenticated diagnostic channel ready.");flushDiagnostics();}},
           onDiagnosticResult:ack=>{if(ticket===generation){if(ack.stored)diagnosticStored++;diagnosticStatus(ack.stored?"Private diagnostics saved by rigler.org: "+diagnosticStored:"Diagnostic sample rejected or storage unavailable.");}},
           onStatus:status=>{
@@ -203,7 +220,8 @@
             if(minFreshTime!==null&&beat.generatedAt<minFreshTime)return;
             if(cueEnabled&&cueFreshAt!==null&&now()-cueFreshAt>6500)renderCue();
             flushDiagnostics();clearFresh();if(noticesEnabled)renderNotice(beat);else clearNotice();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
-            liveState("live","LIVE");$("status").textContent="Live · remote heartbeat received.";$("result").textContent=String(beat.value).padStart(6,"0");
+            if(compact&&!confirmedCue)renderCue();
+            liveState("live","LIVE");$("status").textContent=compact?"Authenticated connection to rigler.org.":"Live · remote heartbeat received.";$("result").textContent=String(beat.value).padStart(6,"0");
             if(heartbeatMeta)heartbeatMeta.textContent="Remote message #"+beat.sequence+" · generated "+new Date(beat.generatedAt*1000).toISOString();
           },
           onHostname:(hostname,address)=>{
@@ -226,16 +244,23 @@
         }
       }finally{cancel(timeout);if(ticket===generation)connecting=false;}
     }
-    if($("auto")&&signaling){
-      $("auto").onclick=()=>connect(false);
+    if(signaling){
+      if($("auto"))$("auto").onclick=()=>connect(false);
       if(heartbeatButton)heartbeatButton.onclick=()=>{
-        close();liveWanted=true;return connect(false,true);
+        close();liveWanted=true;rememberIntent(true);return connect(false,true);
       };
       const linked=document.getElementById("crypto-link-connect");if(linked&&cryptoLink)linked.onclick=()=>connect(true);
     }
     function visibilityChanged(){
       if(!visible())renderCue();
       if(!liveWanted)return;
+      // Compact Communication does not need a background lease. Reopen a
+      // fresh signed session on return; never accept pre-sleep cue frames.
+      if(compact){
+        if(!visible()){resetTransport("Paused while away. Reconnecting on return.",true);return;}
+        if(!active&&!connecting&&online())connect(false,true,true);
+        return;
+      }
       active?.refreshHeartbeatDeadline?.();
       if(!visible()){
         clearRetry();clearFresh();clearNotice();releaseWake();
@@ -263,7 +288,7 @@
     // some devices; only visible pages are allowed to start new sessions.
     document.addEventListener?.("resume",()=>{if(visible()&&liveWanted)visibilityChanged();});
     window.addEventListener("online",()=>{if(liveWanted&&!active)scheduleRetry();});
-    $("connect").onclick=async()=>{
+    if($("connect"))$("connect").onclick=async()=>{
       if(!active||$("connect").disabled)return;
       const ticket=generation;
       $("connect").disabled=true;
@@ -271,8 +296,13 @@
       try{await active.answer($("answer").value.trim());}
       catch{if(ticket===generation)close("Answer rejected or connection failed.");}
     };
-    $("stop").onclick=()=>close("Stopped by you. No further remote values.");
+    $("stop").onclick=()=>{rememberIntent(false);close("Stopped by you. No further remote values.");};
     window.addEventListener("pagehide",()=>close());
+    if(compact){
+      function restore(){if(!liveWanted&&rememberedIntent()&&visible()){liveWanted=true;connect(false,true);}}
+      window.addEventListener("pageshow",restore);
+      restore();
+    }
   }
   if(typeof module==="object"&&module.exports)module.exports={bind};
   else bind({document:root.document,MSIE:root.MogwaiMSIE,peer:root.MogwaiSSHPeer,signaling:root.MogwaiSSHSignaling,cryptoLink:root.MogwaiCryptoLink,fetcher:root.fetch.bind(root),window:root});

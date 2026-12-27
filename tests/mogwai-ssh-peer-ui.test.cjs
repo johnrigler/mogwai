@@ -197,3 +197,29 @@ test("the single connection automatically enables relay controls, without optimi
  options.onCue({paired:false,cue:"standby"});assert.equal(fields["headless-cue-go"].disabled,true);
  fields["headless-stop"].onclick();options.onCue({paired:true,cue:"go"});assert.equal(fields["headless-cue-result"].textContent,"WAITING");
 });
+
+function compactFixture(storage=new Map()){
+ const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box"];
+ const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{textContent:"",dataset:{},disabled:false}]));
+ const timers=new Map(),events={},sessions=[];let timer=0;
+ const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
+ const window={navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},addEventListener:(name,fn)=>events[name]=fn};
+ bind({document,window,now:()=>100000,schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},cancel:id=>timers.delete(id),
+  MSIE:{loadOrCreateKey:async()=>"same-enrolled-key"},signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true}})}),
+  peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;}};sessions.push(session);return session;}}});
+ return {fields,sessions,timers,events,storage,visibility(v){document.visibilityState=v;events.visibilitychange();},tick:()=>new Promise(setImmediate)};
+}
+test("compact cue toggles a single confirmed state and prevents duplicate taps or optimistic updates",async()=>{
+ const f=compactFixture();await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0],b=f.fields["headless-cue-toggle"],output=f.fields["headless-cue-result"];
+ assert.equal(f.storage.get("mogwai.cue.live.v1"),"1");assert.equal(b.disabled,true);
+ s.opts.onCue({paired:true,cue:"standby"});assert.equal(b.textContent,"Switch to Go");b.onclick();b.onclick();assert.deepEqual(s.sent,["go"]);assert.equal(output.textContent,"STANDBY");assert.equal(b.disabled,true);
+ s.opts.onCue({paired:true,cue:"standby"});assert.equal(b.disabled,true);s.opts.onCue({paired:true,cue:"go"});assert.equal(output.textContent,"GO");assert.equal(b.disabled,false);assert.equal(b.textContent,"Switch to Standby");
+ s.opts.onCue({paired:false,cue:"standby"});assert.equal(b.disabled,true);assert.equal(output.textContent,"WAITING");f.fields["headless-stop"].onclick();assert.equal(f.storage.size,0);
+});
+test("compact pause/reopen reconnects with existing key, rejects old cue frames, and never replays a tap",async()=>{
+ const f=compactFixture();await f.fields["headless-heartbeat"].onclick();const first=f.sessions[0],b=f.fields["headless-cue-toggle"],out=f.fields["headless-cue-result"];
+ first.opts.onCue({paired:true,cue:"standby"});b.onclick();assert.deepEqual(first.sent,["go"]);f.visibility("hidden");assert.equal(first.phase,"closed");assert.equal(b.disabled,true);
+ first.opts.onCue({paired:true,cue:"go"});assert.equal(out.textContent,"WAITING");f.visibility("visible");await f.tick();assert.equal(f.sessions.length,2);const second=f.sessions[1];assert.deepEqual(second.sent,[]);assert.equal(b.disabled,true);
+ second.opts.onCue({paired:true,cue:"go"});assert.equal(out.textContent,"GO");f.events.pagehide();assert.equal(f.storage.get("mogwai.cue.live.v1"),"1");
+ const g=compactFixture(f.storage);await g.tick();assert.equal(g.sessions.length,1);assert.deepEqual(g.sessions[0].sent,[]);assert.equal(g.fields["headless-cue-toggle"].disabled,true);g.sessions[0].opts.onCue({paired:true,cue:"standby"});assert.equal(g.fields["headless-cue-result"].textContent,"STANDBY");g.fields["headless-stop"].onclick();assert.equal(g.storage.size,0);
+});
