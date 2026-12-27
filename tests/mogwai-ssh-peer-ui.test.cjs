@@ -232,6 +232,6 @@ test("full screen and normal view are distinct confirmed layout controls",async(
  const f=compactFixture(new Map(),true);await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0],full=f.fields["headless-layout-full"],normal=f.fields["headless-layout-normal"],panel=f.fields["headless-layout-controls"];
  assert.equal(s.opts.layout,true);const state={paired:true,cue:"standby",pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0};
  s.opts.onCue(state);assert.equal(panel.hidden,false);full.onclick();full.onclick();assert.deepEqual(s.layoutSent,["full"]);assert.deepEqual(s.sent,[]);assert.equal(normal.disabled,true);
- s.opts.onCue({...state,layout:"full",layoutSequence:1});assert.equal(normal.disabled,false);normal.onclick();assert.deepEqual(s.layoutSent,["full","normal"]);
+ s.opts.onCue({...state,layout:"full",layoutSequence:1});assert.equal(normal.disabled,false);assert.equal(f.fields["headless-cue-toggle"].disabled,false);normal.onclick();assert.deepEqual(s.layoutSent,["full","normal"]);
  s.opts.onCue({...state,layoutSequence:2});assert.equal(full.disabled,false);s.opts.onCue({paired:false,cue:"standby",pairEpoch:null,layout:"normal",layoutSequence:0});assert.equal(panel.hidden,true);
 });

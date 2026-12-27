@@ -26,9 +26,9 @@
         compact?(liveWanted?(lastVisibleBeat?"Other device not connected. Open Communication there.":"Connecting to rigler.org…"):"Connect on both devices."):"Connect live on both devices.";
       if(cueGo)cueGo.disabled=!paired;
       if(cueStandby)cueStandby.disabled=!paired;
-      if(cueToggle){cueToggle.hidden=!paired;cueToggle.disabled=!paired||!!pendingCue||!!pendingLayout;cueToggle.textContent=paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";}
       const layoutReady=paired&&typeof state.pairEpoch==="string"&&Number.isSafeInteger(state.layoutSequence);
       if(!layoutReady||pendingLayout&&(pendingLayout.epoch!==state.pairEpoch||state.layoutSequence>pendingLayout.sequence))clearLayout();
+      if(cueToggle){cueToggle.hidden=!paired;cueToggle.disabled=!paired||!!pendingCue||!!pendingLayout;cueToggle.textContent=paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";}
       if(layoutPanel)layoutPanel.hidden=!layoutReady;
       if(layoutFull)layoutFull.disabled=!layoutReady||!!pendingLayout||!!pendingCue;
       if(layoutNormal)layoutNormal.disabled=!layoutReady||!!pendingLayout||!!pendingCue;
