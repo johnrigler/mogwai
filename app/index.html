@@ -21,6 +21,7 @@
 <script defer src="tools/media-notes/msie.js?v=0.4.259"></script>
 <script defer src="tools/media-notes/ssh-signaling.js?v=0.4.259"></script>
 <script defer src="tools/media-notes/ssh-peer.js?v=0.4.259"></script>
+<script defer src="cue-viewer.js?v=0.4.259"></script>
 <script defer src="tools/media-notes/ssh-peer-ui.js?v=0.4.259"></script>
 <script defer src="share-auth.js?v=0.4.259"></script>
 <script defer src="inbox.js?v=0.4.259"></script>
@@ -58,6 +59,18 @@
     <p id="headless-status" role="status">Open Communication on the other device.</p>
     <button class="section-action" type="button" id="headless-stop" hidden disabled>Disconnect</button>
     <a class="section-action" href="#identity">Identity</a>
+    <details id="cue-viewer"><summary>YouTube viewer (on the watching device)</summary>
+      <form id="cue-video-form">
+        <label for="cue-video-url">YouTube link</label>
+        <input id="cue-video-url" type="text" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link">
+        <button type="submit" class="section-action primary">Load video</button>
+      </form>
+      <div id="cue-video-player" hidden></div>
+      <p id="cue-video-status" role="status">No video loaded.</p>
+      <button type="button" class="section-action" id="cue-video-arm" disabled>Enable phone control</button>
+      <p id="cue-video-connection" class="hint" role="status">Connect both devices to enable phone control.</p>
+      <p class="hint">On the phone, stay in Communication: Go plays, Standby pauses. If Go is already showing, switch to Standby first. This is a cue test, not playback-state synchronization. Closing this viewer or leaving this screen pauses the video. Losing a connection disables phone control.</p>
+    </details>
     <details><summary>Other communication tools</summary>
       <div id="headless-live-box" data-state="stopped"><strong id="headless-live-badge">NOT LIVE</strong> · <output id="headless-result">—</output><p id="headless-heartbeat-meta" class="hint">Remote heartbeat appears here.</p></div>
       <p class="hint">Disconnect before opening a separate WebRTC test, which uses its own session.</p>

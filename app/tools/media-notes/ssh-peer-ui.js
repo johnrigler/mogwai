@@ -16,6 +16,7 @@
     function renderCue(state=null){
       const paired=state?.paired===true&&visible();
       confirmedCue=paired?state.cue:null;
+      if(compact)try{window.MogwaiCueViewer?.observe(confirmedCue);}catch{/* optional viewer must never interrupt cues */}
       if(!paired||pendingCue===confirmedCue)clearPending();
       if(cueOutput)cueOutput.textContent=paired?state.cue.toUpperCase():compact?(liveWanted?"WAITING":"DISCONNECTED"):"WAITING";
       if(cueBox)cueBox.dataset.cue=paired?state.cue:"waiting";

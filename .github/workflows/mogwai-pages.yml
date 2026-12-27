@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p _pages/app/tools/arcade _pages/app/tools/cue-original _pages/app/tools/cue-receiver _pages/app/tools/email _pages/app/tools/remote-services _pages/app/tools/image-factory _pages/app/tools/media-notes _pages/app/recorder _pages/app/vendor
           cp app/index.html app/app.css app/menu.css app/menu.js app/app.js app/core.js app/targets.js \
-             app/user-data.js app/inbox.js app/share-auth.js app/tool-registry.js app/home-launcher.js app/sections.js app/sw.js \
+             app/user-data.js app/inbox.js app/share-auth.js app/tool-registry.js app/home-launcher.js app/sections.js app/cue-viewer.js app/sw.js \
              app/manifest.webmanifest app/icon.svg app/icon-192.png \
              app/icon-512.png app/qr-scan.js app/qr-scan.css _pages/app/
           mkdir -p _pages/tools/recast
