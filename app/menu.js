@@ -27,7 +27,7 @@
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "menu-toggle";
-  toggle.innerHTML = '<span>Mogwai <small>v0.4.257</small></span><span>Menu</span>';
+  toggle.innerHTML = '<span>Mogwai <small>v0.4.258</small></span><span>Menu</span>';
   actions.id = "menu-actions";
   toggle.setAttribute("aria-controls", actions.id);
   header.prepend(toggle);
