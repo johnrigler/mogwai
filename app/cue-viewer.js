@@ -139,18 +139,24 @@
   }
   function selectVideo(id,sequence,epoch){
     if(!player?.cueVideoById)throw Error("Player unavailable.");
-    remoteVideo={id,sequence,epoch,result:null};
+    remoteVideo={id,sequence,epoch,result:null,cued:false};
     status.textContent="Loading video from phone…";
-    try{player.cueVideoById(id);publishVideo();}
+    try{
+      if(youtubeId(player.getVideoUrl())===id&&player.getPlayerState()===5){remoteVideo.cued=true;publishVideo();return;}
+    }catch{}
+    try{player.cueVideoById(id);}
     catch{remoteVideo.result="error";publishVideo();}
   }
   function publishVideo(){
     const pending=remoteVideo;
     if(!pending)return;
     if(!pending.result)try{
-      if(youtubeId(player.getVideoUrl())===pending.id&&[0,1,2,5].includes(player.getPlayerState()))pending.result="loaded";
+      // cueVideoById requests a cued, not playing, video. Wait for the
+      // matching video to actually reach CUED (5), not a stale playing state.
+      if(pending.cued&&youtubeId(player.getVideoUrl())===pending.id&&[0,1,2,5].includes(player.getPlayerState()))pending.result="loaded";
     }catch{}
     if(pending.result&&controller.reportVideo(pending.result,pending.sequence,pending.epoch)){
+      if(pending.result==="loaded")$("cue-video-url").value="https://youtu.be/"+pending.id;
       status.textContent=pending.result==="loaded"?"Video ready. Use Play or the video controls.":"This video could not load. Choose another video.";
     }
   }
@@ -228,6 +234,7 @@
         },
         onStateChange(e){
           if(generation!==token)return;
+          if(remoteVideo&&e.data===5)remoteVideo.cued=true;
           const state={0:"Video ended",1:"Playing",2:"Paused",3:"Buffering…",5:"Video ready"}[e.data];
           if(state)status.textContent=state;
           publishPlayer();
