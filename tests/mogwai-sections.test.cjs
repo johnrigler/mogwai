@@ -3,8 +3,8 @@ const {test}=require("node:test"),assert=require("node:assert/strict"),fs=requir
 const read=p=>fs.readFileSync(require("node:path").join(__dirname,"..",p),"utf8");
 const {sectionFor}=require("../app/sections.js");
 test("only explicit section hashes select a screen; normal share and settings fragments remain home",()=>{
-  for(const v of ["communication","watch","identity","lantern"])assert.equal(sectionFor("#"+v),v);
-  for(const v of ["", "#home", "#target-settings", "#share=payload", "#share-error=bad", "#inbox-panel"])assert.equal(sectionFor(v),"home");
+  for(const v of ["communication","watch","identity"])assert.equal(sectionFor("#"+v),v);
+  for(const v of ["", "#home", "#lantern", "#target-settings", "#share=payload", "#share-error=bad", "#inbox-panel"])assert.equal(sectionFor(v),"home");
 });
 test("switches sections and Back without replacing DOM or reloading the document",()=>{
   const homeSlot={append(el){el.parentNode=this;}},watchSlot={append:homeSlot.append};
@@ -19,11 +19,19 @@ test("switches sections and Back without replacing DOM or reloading the document
   page.MogwaiSections.navigate("#watch");assert.equal(main.dataset.section,"watch");assert.equal(connection.parentNode,watchSlot);
   click("#home",true);assert.equal(main.dataset.section,"communication");assert.equal(connection.parentNode,homeSlot);
   click("#identity");assert.equal(main.dataset.section,"identity");click("#home",true);assert.equal(main.dataset.section,"communication");assert.equal(main,retained);
-  click("#home",true);assert.equal(main.dataset.section,"home");click("#lantern");assert.equal(main.dataset.section,"lantern");
+  click("#home",true);assert.equal(main.dataset.section,"home");
+  const url = "https://johnrigler.github.io/lantern/lantern.html?server=local";
+  const lookup = doc.getElementById;
+  doc.getElementById = id => id==="lantern-launch" ? {href:url} : lookup(id);
+  page.location.replace = href => {page.replaced = href;};
+  page.location.hash = "#lantern";events.hashchange();
+  assert.equal(page.replaced,url);
 });
 test("home uses existing peer controller, one toggle, and direct large section links; ships offline",()=>{
  const html=read("app/index.html");
- for(const id of ["communication","watch","identity","lantern"])assert.match(html,new RegExp('href="#'+id+'"'));
+ for(const id of ["communication","watch","identity"])assert.match(html,new RegExp('href="#'+id+'"'));
+ assert.match(html,/id="lantern-launch"[^>]*href="https:\/\/johnrigler\.github\.io\/lantern\/lantern\.html"[^>]*><strong>Lantern<\/strong><\/a>/);
+ assert.doesNotMatch(html,/data-view="lantern"|lantern-game-previews|href="#lantern"/);
  const panel=html.match(/<section[^>]*id="communication"[\s\S]*?<\/section>/)[0];
  assert.match(panel,/id="headless-cue-toggle"/);assert.doesNotMatch(panel,/id="headless-cue-(go|standby)"/);
  assert.match(html,/tools\/media-notes\/ssh-peer-ui\.js/);assert.match(html,/tools\/media-notes\/ssh-peer\.js/);

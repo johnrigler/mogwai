@@ -149,22 +149,9 @@
           href.searchParams.set("from", "mogwai");
         a.href = href.href;
         a.rel = "noreferrer";
-        const isLantern = href.origin === new URL(DEFAULT).origin &&
-          /^\/lantern(?:\/|\/(?:index|lantern|world)\.html)?$/i.test(href.pathname);
-        if (isLantern) {
-          a.classList.add("lantern-tile");
-          const label = document.createElement("strong");
-          label.textContent = "Lantern";
-          const previews = document.createElement("span");
-          previews.className = "lantern-game-previews";
-          previews.setAttribute("aria-label","Lantern games");
-          a.append(label,previews);
-          root.MogwaiTargets?.renderLanternPreview?.(previews);
-        } else {
-          const label = document.createElement("strong");
-          label.textContent = row.name;
-          a.append(label);
-        }
+        const label = document.createElement("strong");
+        label.textContent = row.name;
+        a.append(label);
         $("home-projects").append(a);
       }
       $("launcher-status").textContent = rows.length ? "" :

@@ -16,6 +16,13 @@ test("multiple profiles are validated, including local services and unique names
   assert.throws(()=>T.config({active:0,profiles:[c.profiles[0],c.profiles[0]]}));
   assert.equal(new URL(T.lanternURL(c.profiles[1].lantern)).searchParams.get("server"),c.profiles[1].lantern);
 });
+test("the picker link carries only the selected server and never auto-starts a game",()=>{
+  const plain = "https://johnrigler.github.io/lantern/lantern.html";
+  assert.equal(T.lanternURL(""),plain);
+  const launch = new URL(T.lanternURL("http://127.0.0.1:7788"));
+  assert.equal(launch.origin + launch.pathname,plain);
+  assert.deepEqual([...launch.searchParams],[["server","http://127.0.0.1:7788/"]]);
+});
 test("Lantern discovery requires an actual Lantern response",async()=>{
   const base="https://rigler.org/lantern/";
   let url;

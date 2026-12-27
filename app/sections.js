@@ -1,6 +1,6 @@
 (function (root) {
   "use strict";
-  const views = new Set(["communication", "watch", "identity", "lantern"]);
+  const views = new Set(["communication", "watch", "identity"]);
   function sectionFor(hash) { const value = String(hash || "").slice(1); return views.has(value) ? value : value.startsWith("scene=") ? "watch" : "home"; }
   if (typeof module === "object" && module.exports) module.exports = {sectionFor};
   if (!root.document) return;
@@ -10,6 +10,11 @@
   const homeSlot = connection?.parentNode;
   let current;
   function render(focus = false) {
+    // Old bookmarks must not leave an obsolete interstitial in Back history.
+    if (root.location.hash === "#lantern") {
+      const link = doc.getElementById("lantern-launch");
+      if (link) { root.location.replace(link.href); return; }
+    }
     const next = sectionFor(root.location.hash);
     if (current === next) return;
     current = next;

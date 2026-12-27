@@ -87,9 +87,11 @@ every 30 seconds while the page is visible. Tap it for an immediate check.
 The number is the HTTPS request and JSON response time, not ICMP, SSH or
 WebRTC. A short-lived per-tab result carries across screens. A hidden page
 pauses polling, then refreshes an expired result on return. No background
-service, token or response payload is used. Lantern's launch link
-appears only after a valid Lantern response. A reachable API does not prove
-that game files or Frotz are installed.
+service, token or response payload is used. The Lantern tile opens the
+adventure picker directly, with the active profile's game server if configured.
+The check is informational; it never blocks access to the picker or local saves.
+Without a Lantern endpoint the public client uses its own server settings.
+A reachable API does not prove that game files or Frotz are installed.
 
 Home and tool choices are full visual banners with fixed local palettes and
 CSS-only artwork. The responsive grid stacks on narrow screens and expands

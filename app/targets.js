@@ -36,31 +36,9 @@
       return {...(known || {id,title:id,mark:id.slice(0,3).toUpperCase()}),present:game?.present===true};
     });
   }
-  let currentGames=gamePreviews();
-  function renderLanternPreview(container) {
-    if(!container || !root.document)return;
-    container.replaceChildren();
-    for(const game of currentGames) {
-      const item=root.document.createElement("span");
-      item.className="lantern-game-thumb";
-      item.dataset.game=game.id;
-      if(game.present===false) item.classList.add("unavailable");
-      const mark=root.document.createElement("b");
-      mark.setAttribute("aria-hidden","true");mark.textContent=game.mark;
-      const title=root.document.createElement("small");
-      title.textContent=game.title;
-      item.append(mark,title);
-      if(game.present===false){item.title="Not installed on this server";item.setAttribute("aria-label",game.title+" · unavailable");}
-      container.append(item);
-    }
-  }
-  function updateLanternPreviews(games) {
-    currentGames=games;
-    root.document.querySelectorAll(".lantern-game-previews").forEach(renderLanternPreview);
-  }
   function lanternURL(base) {
     const url = new URL("https://johnrigler.github.io/lantern/lantern.html");
-    url.searchParams.set("server", endpoint(base));
+    if (base) url.searchParams.set("server", endpoint(base));
     return url.href;
   }
   async function health(base, service, fetcher = root.fetch.bind(root)) {
@@ -163,7 +141,7 @@
     root.addEventListener("online", () => resumePing(true));
     resumePing();
   }
-  root.MogwaiTargets = {watchPing, ping:() => resumePing(true), endpoint, profile, config, defaults, fetchOptions, lanternURL, health, active, metadataURL, gamePreviews, renderLanternPreview};
+  root.MogwaiTargets = {watchPing, ping:() => resumePing(true), endpoint, profile, config, defaults, fetchOptions, lanternURL, health, active, metadataURL, gamePreviews};
   if (!root.document) return;
   const $ = id => root.document.getElementById(id);
   if (!$("target-select")) return;
@@ -179,15 +157,13 @@
   }
   async function check() {
     const token=++serial, p=active();
-    updateLanternPreviews(gamePreviews());
-    $("lantern-launch").hidden=true; $("lantern-launch").removeAttribute("href");
-    $("lantern-state").textContent=p.lantern?"Checking…":"Not configured";
+    // The picker is available even while the configured game server is offline.
+    $("lantern-launch").href=lanternURL(p.lantern);
+    $("lantern-state").textContent=p.lantern?"Lantern · Checking…":"Lantern · No server configured";
     resumePing(true);
     await health(p.lantern,"lantern").then(result=>{
       if(token!==serial)return;
-      $("lantern-state").textContent=result.message;
-      if(result.ok)updateLanternPreviews(result.games);
-      if(result.ok){$("lantern-launch").href=lanternURL(p.lantern);$("lantern-launch").hidden=false;}
+      $("lantern-state").textContent="Lantern · "+result.message;
     });
   }
   function apply(next) {

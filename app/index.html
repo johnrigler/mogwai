@@ -155,13 +155,6 @@
       </div>
     </div>
   </section>
-  <section class="panel direct-section" id="lantern" data-view="lantern" aria-labelledby="lantern-heading">
-    <a class="section-back" data-section-back href="#home">← Back</a><h2 id="lantern-heading" tabindex="-1">Lantern</h2>
-    <span class="lantern-game-previews" id="lantern-game-previews" aria-label="Lantern games"></span>
-    <p id="lantern-state" role="status">Checking configured server…</p>
-    <a class="section-action" id="lantern-launch" hidden>Open Lantern</a>
-    <a class="section-action" href="https://johnrigler.github.io/lantern/lantern.html" rel="noreferrer">Open public Lantern</a>
-  </section>
   <section class="panel launcher" aria-labelledby="home-heading">
     <h2 id="home-heading" tabindex="-1">Home</h2>
     <p><a id="launcher-source" href="https://johnrigler.github.io/" rel="noreferrer">johnrigler.github.io</a></p>
@@ -175,7 +168,7 @@
       <a class="tool-tile" data-banner-theme="media" href="./tools/media-notes/"><strong>Media Notes</strong><small>Watch &amp; react</small></a>
       <a class="tool-tile" data-banner-theme="media" href="./recorder/"><strong>Recorder</strong><small>Screen and audio</small></a>
       <a class="tool-tile" data-banner-theme="studio" href="./tools/image-factory/"><strong>Image Factory</strong><small>PNG and GIF</small></a>
-      <a class="tool-tile lantern-tile" data-banner-theme="world" href="#lantern"><strong>Lantern</strong><span class="lantern-game-previews" aria-label="Lantern games"></span></a>
+      <a class="tool-tile lantern-tile" id="lantern-launch" data-banner-theme="world" href="https://johnrigler.github.io/lantern/lantern.html" rel="noreferrer"><strong>Lantern</strong></a>
       <a id="orthoverse-tile" class="tool-tile" data-banner-theme="voxel" data-chisel-client-identity href="https://orthoverse.land/play/" target="_blank" rel="noopener noreferrer">
         <strong>Orthoverse</strong>
         <small>Ethereum land · Account, wallet or guest</small>
@@ -186,6 +179,7 @@
     </div>
     <p id="launcher-status" class="hint" role="status"></p>
     <div class="target-bar"><span>Target: <strong id="active-target-name">Rigler.org</strong></span><button id="check-targets" type="button">Check servers</button></div>
+    <p id="lantern-state" class="hint" role="status"></p>
     <p id="fileproxy-state" class="hint" role="status"></p>
     <details>
       <summary>Change home page</summary>
