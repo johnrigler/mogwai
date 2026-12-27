@@ -1,6 +1,12 @@
 # Mogwai Dispatch: reusable execution infrastructure
 
-Status: architecture decision, 2026-12-15. The Chisel prototype is working on rigler.org; generic Mogwai runtime and cutover are not implemented.
+## Where to start
+
+**Live on rigler.org:** one cron job calls [Chisel’s debug/dispatch.sh](https://github.com/johnrigler/chisel/blob/main/debug/dispatch.sh). It checks for approved jobs, runs them when idle and publishes results under Chisel’s `debug/`. Read [Chisel operations](https://github.com/johnrigler/chisel/blob/main/docs/OPERATIONS.md) and use `c.dispatch.status` for a current host check. A Git push is a request, not proof of execution. Mogwai’s `tools/publish-files.sh` publishes inventories; it does not run service releases.
+
+**Verified example, 2026-12-27:** Chisel Dispatch [staged Mogwai’s WebRTC v12 helper](https://github.com/johnrigler/chisel/blob/main/debug/mogwai-webrtc-heartbeat-stage-v12.ts), then [rolled out FileProxy 1.0.60](https://github.com/johnrigler/chisel/blob/main/debug/fileproxy-release-1-0-60-v1.ts). The latter report confirms the local and public versions. These are historical results, not a live status check.
+
+**Target:** Mogwai owns dispatch. Its generic runtime is not deployed. Chisel should not be required to deploy a non-ledger service.
 
 ## Ownership
 
@@ -8,9 +14,9 @@ Mogwai owns the reusable dispatch engine, job protocol, configuration schema, sc
 
 A solution can span multiple repositories. For Chisel these currently include Chisel core, FileProxy and annual archives; the profile describes roles and relationships rather than assuming every repository is writable. Private machine paths, credentials, authorization and enabled profiles stay in local configuration outside Git. Public example profiles and protocol documentation belong here.
 
-## Proven prototype
+**Chisel** owns crypto data: ledger reads, transaction construction, decoding, indexing and archive jobs. A Chisel job may use FileProxy without owning its deployment.
 
-The current one-minute cron runs Chisel debug/dispatch.sh, with locally enabled fast-forward synchronization and a shared worker gate. GitHub main is the request/source/result transport. The fixed smoke test returned [its transcript](https://github.com/johnrigler/chisel/blob/main/debug/dispatch-smoke-v1.ts), and the [read-only annual archive audit](https://github.com/johnrigler/chisel/blob/main/debug/archive-v2-audit-v1.ts) returned in commit 1c68903aa49d3b8b26bc52e20a520a243bb28735. That demonstrates real cron execution, synchronization, Python execution and Git publication. It does not demonstrate a generic queue, all failure modes, or a Mogwai deployment.
+**FileProxy** owns file access, catalogs and service-specific checks. The [standalone repo](https://github.com/johnrigler/fileProxy) is the release source. Mogwai can manage its installation and releases now without merging the code. If FileProxy later moves into Mogwai, keep the same service boundary and verify the CLI, API, local data and rollback path before retiring a copy.
 
 ## Intended contract
 
@@ -23,7 +29,9 @@ The current one-minute cron runs Chisel debug/dispatch.sh, with locally enabled 
 
 ## Transition
 
-Keep the proven Chisel cron, shell functions, scripts and current state untouched while archive work proceeds. Use the archive migration as the first real workload. Avoid adding more Chisel-specific assumptions to the generic mechanism. Design the request/result contract here first, then extract reusable code with regression tests and a Chisel profile; prove an independent non-Chisel example. Only after explicit operator-approved cutover, stop the old cron and install a single Mogwai dispatcher for the same host, retaining job history, locks and compatibility entry points. Never run both schedulers against the same jobs concurrently.
+1. Extract scheduling, locks, job status and result publication into Mogwai. Test with fixtures and a non-ledger job without running a second production scheduler.
+2. Move service work out of Chisel: stage a Mogwai helper and verify a FileProxy release with no Chisel checkout. Keep Chisel handlers for ledger jobs. Compare results and confirm that retries cannot repeat a restart.
+3. After explicit operator approval, drain active work, retain locks and job history, then replace the old cron with one Mogwai dispatcher. Keep `c.dispatch.*` as compatibility commands and verify rollback before retiring the old entry point.
 
 This is a design handoff, not authorization to migrate the runtime or change cron.
 

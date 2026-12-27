@@ -1,18 +1,19 @@
 # Mogwai
 
+**[Dispatch on rigler.org](docs/DISPATCH.md):** Mogwai owns the design. Today the server runs [Chisel’s dispatcher](https://github.com/johnrigler/chisel/blob/main/debug/dispatch.sh), including for Mogwai and FileProxy releases. Check `c.dispatch.status` on the host and the job’s result in [Chisel debug/](https://github.com/johnrigler/chisel/tree/main/debug). Mogwai’s inventory cron is separate.
+
+**[FileProxy](https://github.com/johnrigler/fileProxy)** is the release source. Mogwai’s [local copy](fileProxy/) is for compatibility. A future merge into Mogwai is an option, not a change to the current service.
+
 **[Content Guard](https://johnrigler.github.io/chisel/content-guard.html)** is Chisel’s shared ledger-safety policy. Mogwai delegates ledger retrieval to Chisel, which uses the Google Safe Browsing hash-prefix lookup model with local exact-hash verification. This is Chisel’s own policy, not a Google-operated list; general-purpose Mogwai shares remain separate.
 
 [Watch scenes](docs/WATCH-SCENES.md) covers audience replies, screening bundles, and the longer-term goal of user-selected matching.
-
-[Mogwai Dispatch](docs/DISPATCH.md) is the planned reusable execution layer for multi-repository solutions. Chisel is the first working prototype; the generic Mogwai runtime is not yet deployed.
 
 [BSV history scanner](docs/BSV-HISTORY-SCANNER.md) runs as a bounded Python
 background job, saves block/transaction checkpoints in SQLite, and exports
 data-heavy public transactions for Chisel's portal.
 
 Mogwai is the tools checkout for preparing, cataloging, browsing and publishing
-filesystem records. [FileProxy](fileProxy/) and [SB Shell](sbshell/) now live
-here alongside the annual archive starter and other tools.
+filesystem records. It includes [SB Shell](sbshell/), the annual archive starter and other tools.
 
 Daisy is John's working environment and one use of the record format.
 Personal annual archives and customer engagements keep their own repositories.
@@ -92,6 +93,8 @@ exposes these credentials.
 
 ## FileProxy and SB Shell
 
+These commands use the local compatibility copy. For the server, follow the [standalone FileProxy project](https://github.com/johnrigler/fileProxy) and the [dispatch notes](docs/DISPATCH.md).
+
 ```bash
 git -C "$HOME/mogwai" pull --ff-only
 source "$HOME/mogwai/fileProxy/shell/fp.sh"
@@ -149,8 +152,7 @@ birth dates or SSNs.
 
 Copy [config.example.json](config.example.json) to `~/config.json` for shared
 names, repository locations and local FileProxy settings. See
-[Home config](HOME-CONFIG.md). FileProxy and SB Shell are components of the
-Mogwai checkout, so the example no longer lists them as separate repositories.
+[Home config](HOME-CONFIG.md). The example uses the bundled FileProxy copy and SB Shell. It does not update a separate FileProxy checkout.
 Your sourced `d.pull` can update Mogwai and the other configured Git roots.
 The [earlier pull snapshot](tools/home-config/) remains available.
 

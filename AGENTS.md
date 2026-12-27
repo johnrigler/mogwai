@@ -1,8 +1,8 @@
 # Mogwai: implementation notes for assistants
 
-## Dispatch ownership (2026-12-15)
+## Dispatch ownership
 
-[Mogwai Dispatch](docs/DISPATCH.md) is the canonical design for reusable multi-repository job execution. Chisel is its first solution profile. Keep the current working Chisel dispatcher in place until an explicitly approved, tested cutover; generic protocol, configuration and engine belong in Mogwai, domain jobs in the solution. The earlier cron bootstrap below is historical, not the intended architecture.
+For server jobs, start with [Mogwai Dispatch](docs/DISPATCH.md). **Today:** the live dispatcher is [Chisel’s debug/dispatch.sh](https://github.com/johnrigler/chisel/blob/main/debug/dispatch.sh). Check the [operations notes](https://github.com/johnrigler/chisel/blob/main/docs/OPERATIONS.md) and the job result, not just the source commit. **Target:** Mogwai owns execution; Chisel owns crypto data and ledger jobs. Keep the single working dispatcher until a tested, explicitly approved cutover. Mogwai’s inventory cron below is not the release dispatcher.
 
 ## Cron bootstrap on rigler.org (2026-12-15)
 
@@ -45,7 +45,7 @@ Preserve those distinctions when adding decentralized features.
 - Save function snapshots with ALP/Daisy **content-derived Shoctal/checksum names**, optionally suffixed by source byte count. Short hashes are intentionally collision-capable; do not lengthen them merely to eliminate collisions. Full SHA-256 belongs in FileProxy's catalog, not every filename.
 - Daisy is standalone; a saved `daisy()` can load a particular hard-coded set of `d.*` functions. Mogwai supplies tools/UI but must not become a mandatory Daisy dependency.
 - Favor the **smallest functional Bash code**, pipes, built-ins, composition, few dependencies, no speculative flags or extra frameworks. Do not normalize filenames into generic `alp.sh`, `daisy.sh`, etc.
-- Two FileProxy implementations exist: `fileProxy/` here is the newer standalone Python catalog/API imported from `johnrigler/fileProxy`, while `johnrigler/chisel/tools/fileProxy/` is the legacy Chisel service. Do not confuse them.
+- Use [johnrigler/fileProxy](https://github.com/johnrigler/fileProxy) for the canonical service and releases. This checkout’s `fileProxy/` is a compatibility copy. The legacy Chisel handler is not a release source. Do not assume changes to one copy update the others.
 - The local standalone FileProxy catalog is **SQLite**, with full SHA-256 stored as 32-byte BLOB. User machines write it, then push the actual database to GitHub. An assistant retrieves the exact GitHub revision and opens it with Python `sqlite3`. GitHub is shared persistent visibility for concrete Web3 artifacts, not an SQL server.
 - Anchor references in actual GitHub files/commits, IPFS CIDs, and chain transaction IDs. Never fabricate source records or declare verification without inspecting the cited object.
 
@@ -72,7 +72,7 @@ source material outside public archives and their retained Git history.
 
 ## Consolidated tools and flexible naming
 
-FileProxy and SB Shell are maintained here, in `fileProxy/` and `sbshell/`.
+SB Shell and the compatibility copy of FileProxy live here in `sbshell/` and `fileProxy/`. A future FileProxy consolidation requires a separate decision and tested migration.
 Read [docs/CONSOLIDATION.md](docs/CONSOLIDATION.md) for exact source revisions,
 exclusions, local migration and IPFS boundaries. The original repositories
 retain their histories; do not delete them or move existing archive data.
