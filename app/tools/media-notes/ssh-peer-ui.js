@@ -126,7 +126,10 @@
     if(cueGo)cueGo.onclick=()=>sendCue("go");
     if(cueStandby)cueStandby.onclick=()=>sendCue("standby");
     if(cueToggle)cueToggle.onclick=()=>typeof confirmedState?.mediaRole==="string"?sendPlayback():sendCue(confirmedCue==="go"?"standby":"go");
-    const keepAwake=$("keep-awake"),wakeStatus=$("wake-status"),visible=()=>document.visibilityState!=="hidden";
+    // A visible video-only window is still a local watching device. This
+    // exception never applies to a hidden phone or the media-notes tools.
+    const floating=()=>compact&&window.MogwaiCueViewer?.isFloating?.()===true;
+    const keepAwake=$("keep-awake"),wakeStatus=$("wake-status"),visible=()=>document.visibilityState!=="hidden"||floating();
     const online=()=>window.navigator?.onLine!==false;
     const transientStatus=new Set(["No remote heartbeat received; connection closed.","Peer disconnected.","Network connection failed (ICE).",
       "Data channel failed.","Session expired; create a new offer.","Another connection is active. Wait briefly, then retry.",
@@ -386,7 +389,8 @@
         freshTimer=schedule(()=>{freshTimer=null;if(ticket===generation&&liveWanted&&visible())failed("No fresh heartbeat after resume.");},10000);
       }
     }
-    document.addEventListener?.("visibilitychange",visibilityChanged);
+    document.addEventListener?.("visibilitychange",()=>{if(!floating())visibilityChanged();});
+    document.addEventListener?.("mogwai-float-closed",()=>{if(!visible())visibilityChanged();});
     // Chromium's resume event is distinct from visibility transitions on
     // some devices; only visible pages are allowed to start new sessions.
     document.addEventListener?.("resume",()=>{if(visible()&&liveWanted)visibilityChanged();});

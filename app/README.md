@@ -33,6 +33,19 @@ URL stays in the field; tap **Load on Chromebook** again when enabled.
 The local player retains a normalized start time; the remote request sends
 only the video ID. Neither choice sends the receipt to Daisy or Chisel.
 
+With a local player loaded, Watch puts the video beside the controls in
+landscape windows at least 700 CSS pixels wide. Resizing and exiting full
+screen keep the same player. The phone controller stays single-column.
+
+On the Chromebook, select **Float** below the video to open a movable,
+resizable video-only window. Chrome uses document picture-in-picture when
+available; other desktop browsers can open a regular popup instead. Keep
+Watch open. YouTube loads a second player in the window, so the switch
+can buffer or require pressing Play. Mogwai passes the current position,
+volume and play/pause state to the new player. Close the window or select
+**Return to Watch** to switch back. If both windows are hidden, playback
+pauses and phone control waits for a fresh connection as before.
+
 The inbox is on the current browser origin under `mogwai.share-inbox.v1`,
 not in cookies or a remote account. Select a saved item to inspect its exact
 JSON, open it for review, export the inbox, or remove the selected item.

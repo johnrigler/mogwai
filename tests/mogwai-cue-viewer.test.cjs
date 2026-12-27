@@ -203,3 +203,110 @@ test("first paired remote link creates the actual viewer from an empty page, cue
  assert.deepEqual(reports.at(-1),["loaded",1,request.mediaEpoch]);
  assert.equal(element("cue-video-url").value,"https://youtu.be/abcdefghijk");
 });
+
+async function watchFixture(native=true){
+ const vm=require("node:vm"),fields=new Map(),events={},players=[],releases=[],results=[];
+ function element(id){
+  if(!fields.has(id))fields.set(id,{dataset:{},style:{},attributes:new Set(),
+   addEventListener(type,fn){events[id+":"+type]=fn;},
+   append(frame){this.frame=frame;},replaceChildren(){this.frame=null;},
+   toggleAttribute(k,on){on?this.attributes.add(k):this.attributes.delete(k);},
+   hasAttribute(k){return this.attributes.has(k);},contains(el){return this===el;}});
+  return fields.get(id);
+ }
+ const main=element("mogwai-main"),stage=element("cue-video-stage");
+ main.dataset.section="watch";element("cue-video-url").value="abcdefghijk";
+ const doc={visibilityState:"visible",getElementById:element,createElement:()=>({}),
+  addEventListener:(k,fn)=>events[k]=fn,dispatchEvent:e=>events[e.type]?.(),
+  exitFullscreen(){this.fullscreenElement=null;events.fullscreenchange();}};
+ stage.requestFullscreen=async()=>{doc.fullscreenElement=stage;events.fullscreenchange();};
+ class Player{
+  constructor(frame,{events}){this.events=events;this.id=new URL(frame.src).pathname.split("/").at(-1);this.state=5;this.time=0;players.push(this);}
+  ready(){this.events.onReady({target:this});}
+  getPlayerState(){return this.state;}
+  getVideoUrl(){return "https://youtu.be/"+this.id;}
+  getCurrentTime(){return this.time;}
+  change(data){this.state=data;this.events.onStateChange({target:this,data});}
+  playVideo(){this.change(1);}
+  pauseVideo(){this.change(2);}
+  cueVideoById(v){this.id=v.videoId||v;this.time=v.startSeconds||0;this.change(5);}
+  loadVideoById(v){this.cueVideoById(v);this.playVideo();}
+  destroy(){this.destroyed=true;}
+ }
+ const win={YT:{Player},document:{visibilityState:"visible",addEventListener:(k,fn)=>events["pip:"+k]=fn,body:element("pip"),head:element("pip-style"),createElement:()=>({})},
+  addEventListener:(name,fn)=>events["pip:"+name]=fn,close(){this.closed=true;events["pip:pagehide"]();}};
+ const ctx={URL,URLSearchParams,Event,location:{origin:"https://example.org"},document:doc,YT:{Player},
+  setTimeout:()=>1,clearTimeout(){},MutationObserver:class{constructor(fn){events.section=fn;}observe(){}},
+  matchMedia:()=>({matches:true}),open:(url,name,features)=>{win.features=features;return win;},
+  documentPictureInPicture:native?{requestWindow:async opts=>{win.size=opts;return win;}}:undefined};
+ vm.runInNewContext(fs.readFileSync(require.resolve("../app/cue-viewer"),"utf8"),ctx);
+ const click=id=>events["cue-video-"+id+":click"]();
+ events["cue-video-form:submit"]({preventDefault(){}});
+ await new Promise(setImmediate);
+ const inline=players[0];inline.ready();inline.playVideo();inline.time=42.5;click("arm");
+ const base={paired:true,pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"host",mediaEpoch:"b".repeat(32),mediaReady:true,playbackState:"playing",playbackSequence:0,videoReady:true,videoSequence:0,videoStatus:"none"};
+ const tx={report:()=>true,layout:()=>true,release:e=>releases.push(e),video:(...args)=>results.push(args)};
+ const observe=state=>ctx.MogwaiCueViewer.observe("standby",{...base,...state},tx);
+ observe({});
+ return {main,stage,doc,events,element,ctx,inline,win,players,releases,results,observe,click};
+}
+
+test("Watch returns from native or phone fullscreen to the same player without releasing control",async()=>{
+ const f=await watchFixture(),frame=f.element("cue-video-player").frame;
+ await f.click("browser-full");assert.equal(f.doc.fullscreenElement,f.stage);
+ f.click("exit");assert.equal(f.doc.fullscreenElement,null);
+ f.observe({layout:"full",layoutSequence:1});assert.equal(f.stage.hasAttribute("data-expanded"),true);
+ f.observe({layout:"normal",layoutSequence:2});assert.equal(f.stage.hasAttribute("data-expanded"),false);
+ assert.equal(f.players.length,1);assert.equal(f.element("cue-video-player").frame,frame);
+ assert.equal(f.inline.state,1);assert.equal(f.element("cue-video-arm").textContent,"Disable phone control");
+ assert.deepEqual(f.releases,[]);
+});
+
+test("Float transfers current position, accepts phone commands while the tab is hidden and restores paused video",async()=>{
+ const f=await watchFixture();f.observe({layout:"full",layoutSequence:1});
+ await f.click("float");
+ assert.equal(f.win.size.width,432);assert.equal(f.win.size.height,243);
+ assert.equal(f.stage.hasAttribute("data-expanded"),false);
+ assert.equal(f.inline.state,1);
+ const mini=f.players[1];f.inline.time=47.25;mini.ready();
+ assert.equal(f.inline.state,2);assert.equal(mini.state,1);assert.equal(mini.time,47.25);
+ assert.equal(f.win.document.body.frame.title,"YouTube video");
+ f.doc.visibilityState="hidden";f.events.visibilitychange();
+ assert.equal(f.ctx.MogwaiCueViewer.isFloating(),true);
+ f.observe({playbackSequence:1,playbackCommand:"pause"});assert.equal(mini.state,2);
+ f.observe({playbackSequence:2,playbackCommand:"play",playbackState:"paused"});assert.equal(mini.state,1);
+ f.observe({playbackSequence:2,videoSequence:1,videoStatus:"pending",videoId:"ABCDEFGHIJK"});
+ assert.equal(mini.id,"ABCDEFGHIJK");assert.equal(mini.state,5);assert.equal(f.results[0][0],"loaded");
+ mini.time=12;f.win.close();
+ assert.equal(f.ctx.MogwaiCueViewer.isFloating(),false);assert.equal(mini.destroyed,true);
+ assert.equal(f.inline.id,"ABCDEFGHIJK");assert.equal(f.inline.time,12);assert.notEqual(f.inline.state,1);
+ assert.deepEqual(f.releases,[]);
+});
+
+test("Closing the window before readiness, denied requests and late callbacks cannot interrupt Watch",async()=>{
+ const f=await watchFixture();await f.click("float");f.win.close();f.players[1].ready();
+ assert.equal(f.inline.state,1);assert.equal(f.stage.hasAttribute("data-floating"),false);
+ f.ctx.documentPictureInPicture.requestWindow=async()=>{throw Error("Not allowed");};
+ await f.click("float");assert.equal(f.inline.state,1);assert.equal(f.element("cue-video-float").disabled,false);
+ assert.match(f.element("cue-video-window-status").textContent,/could not open/i);assert.deepEqual(f.releases,[]);
+});
+
+test("Leaving Watch closes the floating window without playing again; remote fullscreen returns it to Watch",async()=>{
+ const f=await watchFixture();await f.click("float");f.players[1].ready();f.players[1].time=74;
+ f.observe({layout:"full",layoutSequence:1});
+ assert.equal(f.win.closed,true);assert.equal(f.inline.state,1);assert.equal(f.inline.time,74);
+ assert.equal(f.stage.hasAttribute("data-expanded"),true);assert.deepEqual(f.releases,[]);
+ const g=await watchFixture();await g.click("float");g.players[1].ready();g.main.dataset.section="home";g.events.section();
+ assert.equal(g.win.closed,true);assert.equal(g.inline.state,2);assert.equal(g.releases.length,1);
+});
+
+
+test("desktop popup fallback is video only and stops playback if both documents are hidden",async()=>{
+ const f=await watchFixture(false);await f.click("float");
+ assert.match(f.win.features,/popup,width=432,height=243,resizable=yes/);
+ f.players[1].ready();f.doc.visibilityState="hidden";f.events.visibilitychange();
+ assert.equal(f.players[1].state,1);
+ f.win.document.visibilityState="hidden";f.events["pip:visibilitychange"]();
+ assert.equal(f.win.closed,true);assert.equal(f.ctx.MogwaiCueViewer.isFloating(),false);
+ assert.notEqual(f.inline.state,1);
+});

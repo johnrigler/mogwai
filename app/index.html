@@ -75,31 +75,37 @@
     </details>
   </section>
   <section class="panel direct-section" id="watch" data-view="watch" aria-labelledby="watch-heading">
-    <a class="section-back" data-section-back href="#home">← Back</a>
-    <h2 id="watch-heading" tabindex="-1">Watch</h2>
+    <div class="watch-heading">
+      <a class="section-back" data-section-back href="#home">← Back</a>
+      <h2 id="watch-heading" tabindex="-1">Watch</h2>
+    </div>
     <div id="cue-viewer">
-      <form id="cue-video-form">
-        <label for="cue-video-url">YouTube link</label>
-        <input id="cue-video-url" type="text" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link">
-        <div class="actions">
-          <button type="submit" class="primary">Watch here</button>
-          <button id="headless-video-load" type="button" disabled>Load on Chromebook</button>
-        </div>
-        <p id="headless-video-status" role="status"></p>
-      </form>
       <div id="cue-video-stage">
         <div id="cue-video-player" hidden></div>
         <div id="cue-video-screen-actions" hidden>
-          <button type="button" id="cue-video-exit">Exit full screen</button>
-          <button type="button" id="cue-video-browser-full">Browser full screen</button>
+          <button type="button" id="cue-video-exit" hidden>Exit full screen</button>
+          <button type="button" id="cue-video-browser-full">Full screen</button>
+          <button type="button" id="cue-video-float" hidden>Float</button>
         </div>
+        <p id="cue-video-window-status" role="status"></p>
       </div>
-      <p id="cue-video-status" role="status"></p>
-      <button type="button" class="section-action" id="cue-video-arm" disabled hidden>Enable phone control</button>
-      <p id="cue-video-connection" class="hint" role="status" hidden></p>
+      <div id="cue-video-tools">
+        <form id="cue-video-form">
+          <label for="cue-video-url">YouTube link</label>
+          <input id="cue-video-url" type="text" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link">
+          <div class="actions">
+            <button type="submit" class="primary">Watch here</button>
+            <button id="headless-video-load" type="button" disabled>Load on Chromebook</button>
+          </div>
+          <p id="headless-video-status" role="status"></p>
+        </form>
+        <p id="cue-video-status" role="status"></p>
+        <button type="button" class="section-action" id="cue-video-arm" disabled hidden>Enable phone control</button>
+        <p id="cue-video-connection" class="hint" role="status" hidden></p>
+        <div id="watch-connection"></div>
+        <a class="section-action" href="#communication">Communication</a>
+      </div>
     </div>
-    <div id="watch-connection"></div>
-    <a class="section-action" href="#communication">Communication</a>
   </section>
   <section class="panel direct-section" id="lantern" data-view="lantern" aria-labelledby="lantern-heading">
     <a class="section-back" data-section-back href="#home">← Back</a><h2 id="lantern-heading" tabindex="-1">Lantern</h2>

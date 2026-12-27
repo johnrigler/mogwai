@@ -358,3 +358,20 @@ test("paired open-video button is enabled before either player exists",async()=>
  assert.equal(button.disabled,false);assert.equal(play.textContent,"Play");
  s.opts.onCue({paired:false,cue:"standby"});assert.equal(button.disabled,true);
 });
+
+test("only a visible floating player keeps the compact session live when Watch is hidden",async()=>{
+ let floating=true;
+ const f=compactFixture(new Map(),true,true,{isFloating:()=>floating});
+ await f.fields["headless-heartbeat"].onclick();
+ const s=f.sessions[0];
+ const host={paired:true,cue:"standby",pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"host",mediaEpoch:"b".repeat(32),mediaReady:true,playbackState:"playing",playbackSequence:0};
+ s.opts.onHeartbeat({value:1,sequence:1,generatedAt:100});s.opts.onCue(host);
+ f.visibility("hidden");
+ assert.equal(s.opts.heartbeatVisible(),true);
+ s.opts.onCue({...host,playbackState:"paused"});assert.equal(f.fields["headless-cue-result"].textContent,"PAUSED");
+ floating=false;f.events["mogwai-float-closed"]();
+ assert.equal(s.opts.heartbeatVisible(),false);
+ assert.equal(f.fields["headless-cue-result"].textContent,"WAITING");
+ s.opts.onCue(host);assert.equal(f.fields["headless-cue-result"].textContent,"WAITING");
+ assert.equal(f.sessions.length,1);f.fields["headless-stop"].onclick();
+});

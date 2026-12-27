@@ -120,9 +120,14 @@
   const viewer=$("cue-viewer"),main=$("mogwai-main"),form=$("cue-video-form");
   if(!viewer||!main||!form)return;
   const shell=$("cue-video-player"),stage=$("cue-video-stage"),screenActions=$("cue-video-screen-actions"),arm=$("cue-video-arm"),status=$("cue-video-status"),connection=$("cue-video-connection");
+  const exit=$("cue-video-exit"),browserFull=$("cue-video-browser-full"),floatButton=$("cue-video-float"),windowStatus=$("cue-video-window-status");
   let player=null,token=0,apiPromise=null,stateTimer=null,layoutTimer=null,exitingNative=false,wasNativeFull=false,remoteVideo=null;
+  let floating=null,openingFloat=false;
+  const nativeFloat=!!root.documentPictureInPicture?.requestWindow;
+  const canFloat=nativeFloat||root.matchMedia?.("(any-pointer:fine)").matches===true;
   const nativeFull=()=>!!doc.fullscreenElement&&!!stage?.contains(doc.fullscreenElement);
-  const visible=()=>main.dataset.section==="watch"&&doc.visibilityState!=="hidden";
+  const isFloating=()=>main.dataset.section==="watch"&&!!floating&&!floating.win.closed&&floating.win.document.visibilityState!=="hidden";
+  const visible=()=>main.dataset.section==="watch"&&(doc.visibilityState!=="hidden"||isFloating());
   const controller=createControl({
     visible,preserveOnHide:()=>main.dataset.section==="watch"&&doc.visibilityState==="hidden",
     applyLayout(layout){setExpanded(layout==="full");},
@@ -138,6 +143,7 @@
     snapshotPlayback(){try{return playbackState(player?.getPlayerState());}catch{return null;}},
     snapshotLayout(){return exitingNative?null:stage?.hasAttribute("data-expanded")||nativeFull()?"full":"normal";},
     changed(s){
+      renderScreen(s.ready);
       arm.hidden=connection.hidden=!s.ready||s.mediaRole==="controller";
       arm.disabled=!s.armed&&!s.canArm;
       arm.textContent=s.armed?"Disable phone control":"Enable phone control";
@@ -182,14 +188,27 @@
     }
   }
   // The authenticated cue UI is the only producer of these confirmed values.
-  root.MogwaiCueViewer=Object.freeze({youtubeId,observe(cue,meta,transport){
+  root.MogwaiCueViewer=Object.freeze({youtubeId,isFloating,observe(cue,meta,transport){
     if(remoteVideo&&(meta?.mediaEpoch!==remoteVideo.epoch||meta.videoSequence!==remoteVideo.sequence||meta.videoStatus!=="pending"))remoteVideo=null;
     controller.observe(cue,meta,transport);publishVideo();
   },disarm(){remoteVideo=null;controller.disarm();}});
+  function renderScreen(ready=controller.state().ready){
+    const full=stage.hasAttribute("data-expanded")||nativeFull();
+    screenActions.hidden=!ready;
+    exit.hidden=!full;
+    browserFull.hidden=!!floating||nativeFull();
+    browserFull.textContent=full?"Browser full screen":"Full screen";
+    floatButton.hidden=!canFloat;
+    floatButton.disabled=openingFloat;
+    floatButton.textContent=floating?"Return to Watch":"Float";
+    stage.toggleAttribute("data-floating",!!floating&&player!==floating.inline);
+  }
   function setExpanded(expanded){
     if(!stage||!screenActions)return;
+    if(expanded&&floating&&doc.visibilityState!=="hidden")closeFloat();
+    if(expanded&&floating)return;
     stage.toggleAttribute("data-expanded",expanded);
-    screenActions.hidden=!expanded;
+    renderScreen();
     if(!expanded&&nativeFull()&&!exitingNative){
       exitingNative=true;
       Promise.resolve(doc.exitFullscreen?.()).catch(()=>{}).finally(()=>{exitingNative=false;publishLayout();});
@@ -201,34 +220,175 @@
     layoutTimer=setTimeout(()=>controller.syncLayout(true),300);
   }
   function localExit(){setExpanded(false);publishLayout();}
-  $("cue-video-exit")?.addEventListener("click",localExit);
-  $("cue-video-browser-full")?.addEventListener("click",()=>stage.requestFullscreen?.().catch(()=>{}));
-  doc.addEventListener("keydown",e=>{if(e.key==="Escape"&&stage?.hasAttribute("data-expanded"))localExit();});
+  exit.addEventListener("click",localExit);
+  browserFull.addEventListener("click",()=>{
+    if(!stage.requestFullscreen){setExpanded(true);publishLayout();return;}
+    stage.requestFullscreen().catch(()=>{setExpanded(true);publishLayout();});
+  });
+  floatButton.addEventListener("click",()=>floating?closeFloat():openFloat());
+  doc.addEventListener("keydown",e=>{
+    if(e.key!=="Escape")return;
+    if(floating)closeFloat();
+    else if(stage.hasAttribute("data-expanded"))localExit();
+  });
   doc.addEventListener("fullscreenchange",()=>{
     const full=nativeFull();
     if(wasNativeFull&&!full)setExpanded(false);
+    renderScreen();
     if(full||wasNativeFull)publishLayout();
     wasNativeFull=full;
   });
-  function youtubeAPI(){
-    if(root.YT?.Player)return Promise.resolve();
-    if(!apiPromise)apiPromise=new Promise((resolve,reject)=>{
-      const script=doc.createElement("script");
+  // Reparenting a YouTube iframe into another document reloads it. Keep the
+  // inline player intact until the window is ready. Only one player owns
+  // playback and the existing phone session at a time.
+  function playbackPosition(source){
+    const time=source.getCurrentTime();
+    return {id:youtubeId(source.getVideoUrl()),time:Number.isFinite(time)?Math.max(0,time):0,
+      playing:[1,3].includes(source.getPlayerState()),volume:source.getVolume?.(),muted:source.isMuted?.()};
+  }
+  function resumeAt(target,position){
+    if(Number.isFinite(position.volume))target.setVolume?.(position.volume);
+    if(position.muted!==undefined)position.muted?target.mute?.():target.unMute?.();
+    const video={videoId:position.id,startSeconds:position.time};
+    if(position.playing&&visible())target.loadVideoById(video);
+    else target.cueVideoById(video);
+  }
+  function closeFloat(restore=true){
+    const session=floating;
+    if(!session)return;
+    floating=null;
+    clearTimeout(session.timeout);
+    const active=player!==session.inline;
+    let position;
+    if(active){
+      const preview=player;
+      try{position=playbackPosition(preview);}catch{}
+      player=session.inline;
+      try{preview.pauseVideo();}catch{}
+    }
+    try{session.preview?.destroy();}catch{}
+    if(!session.win.closed)session.win.close();
+    windowStatus.textContent="";
+    renderScreen();
+    if(restore&&doc.visibilityState==="hidden"){
+      visibilityChanged();
+      doc.dispatchEvent(new Event("mogwai-float-closed"));
+    }
+    if(restore&&active&&position){
+      try{resumeAt(player,position);}catch{windowStatus.textContent="Press Play to resume in Watch.";}
+    }
+  }
+  async function openFloat(){
+    if(!canFloat||openingFloat||floating||!visible()||!controller.state().ready)return;
+    const generation=token;
+    openingFloat=true;renderScreen();
+    windowStatus.textContent="";
+    let session;
+    try{
+      const win=nativeFloat?await root.documentPictureInPicture.requestWindow({width:432,height:243}):
+        root.open("about:blank","_blank","popup,width=432,height=243,resizable=yes");
+      if(!win)throw Error("Window blocked");
+      if(generation!==token||!visible()||!controller.state().ready){win.close();return;}
+      session=floating={win,inline:player};
+      const failed=()=>{
+        if(floating!==session)return;
+        closeFloat();
+        windowStatus.textContent="Could not play in the floating window. Use Watch instead.";
+      };
+      win.addEventListener("pagehide",()=>{if(floating===session)closeFloat();},{once:true});
+      win.document.addEventListener("visibilitychange",()=>{
+        if(floating===session&&!visible())closeFloat();
+      });
+      win.document.title="Mogwai · Video";
+      const body=win.document.body;
+      body.style.cssText="margin:0;width:100vw;height:100vh;background:#000;overflow:hidden";
+      const style=win.document.createElement("style");
+      style.textContent="iframe{display:block;border:0;width:100%;height:100%}";
+      win.document.head.append(style);
+      localExit();
+      windowStatus.textContent="Opening floating player…";
+      session.timeout=setTimeout(failed,12000);
+      // The iframe posts its events to its own parent window, not the opener.
+      await youtubeAPI(win);
+      if(floating!==session)return;
+      const initial=playbackPosition(player);
+      session.preview=createPlayer(body,initial.id,Math.floor(initial.time),target=>{
+        if(floating!==session)return;
+        clearTimeout(session.timeout);
+        try{
+          const position=playbackPosition(session.inline);
+          player=target;
+          session.inline.pauseVideo();
+          renderScreen();
+          resumeAt(target,position);
+          windowStatus.textContent="Video in floating window.";
+        }catch{failed();}
+      },failed,win);
+    }catch{
+      if(generation!==token||session&&session!==floating)return;
+      closeFloat();
+      windowStatus.textContent="Could not open the floating window. Check browser permissions and try again.";
+    }finally{openingFloat=false;renderScreen();}
+  }
+  function youtubeAPI(win=root){
+    if(win.YT?.Player)return Promise.resolve();
+    if(win===root&&apiPromise)return apiPromise;
+    const promise=new Promise((resolve,reject)=>{
+      const script=win.document.createElement("script");
       let timer;
       function finish(error){
         clearTimeout(timer);
         if(error){script.remove();reject(error);}else resolve();
       }
-      root.onYouTubeIframeAPIReady=()=>finish();
+      win.onYouTubeIframeAPIReady=()=>finish();
       script.src="https://www.youtube.com/iframe_api";
       script.referrerPolicy="strict-origin-when-cross-origin";
       script.onerror=()=>finish(Error("YouTube player could not load."));
       timer=setTimeout(()=>finish(Error("YouTube player timed out.")),15000);
-      doc.head.append(script);
-    }).catch(e=>{apiPromise=null;throw e;});
-    return apiPromise;
+      win.document.head.append(script);
+    }).catch(e=>{if(win===root)apiPromise=null;throw e;});
+    if(win===root)apiPromise=promise;
+    return promise;
+  }
+  function createPlayer(host,id,start,ready,failed,win=root){
+    const generation=token,inline=win===root;
+    const frame=win.document.createElement("iframe");
+    frame.title="YouTube video";
+    frame.referrerPolicy="strict-origin-when-cross-origin";
+    frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.allowFullscreen=inline;
+    const url=new URL("https://www.youtube.com/embed/"+id);
+    url.search=new URLSearchParams({enablejsapi:"1",origin:root.location.origin,playsinline:"1",autoplay:"0"});
+    if(start)url.searchParams.set("start",start);
+    frame.src=url.href;
+    host.append(frame);
+    let instance;
+    const active=()=>generation===token&&instance===player;
+    instance=new win.YT.Player(frame,{events:{
+      onReady(e){if(generation===token)ready(e.target);},
+      onStateChange(e){
+        if(!active())return;
+        if(remoteVideo&&e.data===5)remoteVideo.cued=true;
+        const state={0:"Video ended",1:"Playing",2:"Paused",3:"Buffering…",5:"Video ready"}[e.data];
+        if(state)status.textContent=state;
+        publishPlayer();
+      },
+      onAutoplayBlocked(e){
+        if(active()){status.textContent="Playback blocked by browser. Press Play on the video once, then try the phone again.";publishPlayer();}
+      },
+      onError(e){
+        if(generation!==token)return;
+        if(active()&&remoteVideo){remoteVideo.result="error";publishVideo();return;}
+        if(failed){failed();return;}
+        if(!active())return;
+        controller.setReady(false);
+        status.textContent="This video cannot play here. Try another embeddable video.";
+      }
+    }});
+    return instance;
   }
   async function load(id,start,pending=null){
+    closeFloat(false);
     const generation=++token;clearTimeout(stateTimer);clearTimeout(layoutTimer);
     remoteVideo=pending;controller.setReady(false,!!pending);setExpanded(false);
     try{player?.destroy();}catch{}
@@ -238,42 +398,11 @@
       await youtubeAPI();
       if(generation!==token)return;
       if(!visible()){shell.hidden=true;status.textContent="Viewer closed. Load the video again when ready.";return;}
-      const frame=doc.createElement("iframe");
-      frame.title="YouTube video";
-      frame.referrerPolicy="strict-origin-when-cross-origin";
-      frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
-      frame.allowFullscreen=true;
-      const url=new URL("https://www.youtube.com/embed/"+id);
-      url.search=new URLSearchParams({enablejsapi:"1",origin:root.location.origin,playsinline:"1",autoplay:"0"});
-      if(start)url.searchParams.set("start",start);
-      frame.src=url.href;
-      shell.append(frame);
-      player=new root.YT.Player(frame,{events:{
-        onReady(e){
-          if(generation!==token)return;
-          player=e.target;controller.setReady(true,!!pending&&remoteVideo===pending);
-          status.textContent="Video ready. Press Play on the video.";
-          if(pending&&remoteVideo===pending)selectVideo(pending.id,pending.sequence,pending.epoch);
-        },
-        onStateChange(e){
-          if(generation!==token)return;
-          if(remoteVideo&&e.data===5)remoteVideo.cued=true;
-          const state={0:"Video ended",1:"Playing",2:"Paused",3:"Buffering…",5:"Video ready"}[e.data];
-          if(state)status.textContent=state;
-          publishPlayer();
-        },
-        onAutoplayBlocked(){
-          if(generation===token){status.textContent="Playback blocked by browser. Press Play on the video once, then try the phone again.";publishPlayer();}
-        },
-        onError(){
-          if(generation!==token)return;
-          if(remoteVideo){
-            remoteVideo.result="error";publishVideo();return;
-          }
-          controller.setReady(false);
-          status.textContent="This video cannot play here. Try another embeddable video.";
-        }
-      }});
+      player=createPlayer(shell,id,start,target=>{
+        player=target;controller.setReady(true,!!pending&&remoteVideo===pending);
+        status.textContent="Video ready. Press Play on the video.";
+        if(pending&&remoteVideo===pending)selectVideo(pending.id,pending.sequence,pending.epoch);
+      });
     }catch(error){if(generation===token){if(pending&&remoteVideo===pending){pending.result="error";publishVideo();}else controller.setReady(false);status.textContent=error.message;}}
   }
   form.addEventListener("submit",event=>{
@@ -288,6 +417,7 @@
   arm.addEventListener("click",()=>controller.toggle());
   function visibilityChanged(){
     if(!visible()){
+      closeFloat(false);
       remoteVideo=null;
       if(main.dataset.section==="watch"&&doc.visibilityState==="hidden")controller.suspend();
       else controller.disarm();
@@ -296,6 +426,7 @@
     }else controller.refresh();
   }
   doc.addEventListener("visibilitychange",visibilityChanged);
+  root.addEventListener?.("pagehide",()=>closeFloat(false));
   new MutationObserver(visibilityChanged).observe(main,{attributes:true,attributeFilter:["data-section"]});
   controller.disarm();
 })(globalThis);
