@@ -54,6 +54,12 @@
       <output id="headless-cue-result" aria-live="polite">DISCONNECTED</output>
       <p id="headless-cue-status" role="status">Connect on both devices.</p>
       <button type="button" id="headless-cue-toggle" hidden disabled>Waiting for both devices</button>
+      <form id="headless-video-form" hidden>
+        <label for="headless-video-url">YouTube link</label>
+        <input id="headless-video-url" type="text" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link" required>
+        <button id="headless-video-load" type="submit" disabled>Load video</button>
+        <p id="headless-video-status" role="status"></p>
+      </form>
       <div id="headless-layout-controls" hidden>
         <button type="button" id="headless-layout-toggle" aria-pressed="false" disabled>Full screen</button>
         <p id="headless-layout-status" role="status"></p>

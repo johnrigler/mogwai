@@ -273,15 +273,24 @@ CUE_TTL = 5
 MEDIA_STATES=("playing","paused","buffering","ready","ended")
 MEDIA_OPERATIONS=("media-poll","media-leave","media-release","media-play","media-pause")+tuple("media-report-"+v for v in MEDIA_STATES)
 
-def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=None):
+VIDEO_OPERATIONS=("video-poll","video-leave","video-request","video-loaded","video-error")
+VIDEO_TTL=25
+
+def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=None, video_id=None, video_sequence=None):
     import re
-    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal")+MEDIA_OPERATIONS:
+    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal")+MEDIA_OPERATIONS+VIDEO_OPERATIONS:
         raise ValueError("Invalid cue operation")
-    media = action.startswith("media-")
+    video = action.startswith("video-")
+    media = video or action.startswith("media-")
     extended = media or action.startswith("layout-")
-    operation = action.removeprefix("media-") if media else action.removeprefix("layout-") if extended else action
+    operation = action.removeprefix("video-") if video else action.removeprefix("media-") if media else action.removeprefix("layout-") if extended else action
     if media_epoch is not None and (not isinstance(media_epoch,str) or not re.fullmatch(r"[a-f0-9]{32}",media_epoch)):
         raise ValueError("Invalid media epoch")
+    if (action=="video-request" and (not isinstance(video_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}",video_id) or media_epoch is None)
+        or action!="video-request" and video_id is not None
+        or action in ("video-loaded","video-error") and (type(video_sequence) is not int or not 1<=video_sequence<2**31 or media_epoch is None)
+        or action not in ("video-loaded","video-error") and video_sequence is not None):
+        raise ValueError("Invalid video operation")
     now = int(time.monotonic()) if now is None else now
     private_root(root)
     with locked_file(root, "cue-bridge-v1.lock", wait=.1):
@@ -363,6 +372,8 @@ def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=No
         reply = {**reply, **(layout if paired else {"pairEpoch":None,"layout":"normal","layoutSequence":0})}
         if media:
             reply.update(_media_state(root,epoch,slot,paired,operation,media_epoch))
+        if video:
+            reply.update(_video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_sequence,reply,now))
         return reply
 
 
@@ -424,6 +435,57 @@ def _media_state(root,epoch,slot,paired,operation,media_epoch):
             "playbackSequence":state["playbackSequence"],"playbackCommand":state["playbackCommand"]}
 
 
+def _video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_sequence,media,now):
+    """Private one-slot video request, bound to the current pair and player.
+    Only both capable members may use it; only the explicit host sees the ID.
+    An acknowledgment clears the ID; disconnect/expiry invalidates the request.
+    """
+    import re
+    path=root/"cue-video-v1.json"
+    current_epoch=media["mediaEpoch"]
+    neutral={"pairEpoch":epoch,"mediaEpoch":current_epoch,"peers":[],"sequence":0,
+             "status":"none","id":None,"deadline":0}
+    try:
+        state=parse_json(private_file(path,1024))
+    except FileNotFoundError:
+        state=neutral.copy()
+    if (not isinstance(state,dict) or set(state)!=set(neutral) or
+        state["pairEpoch"] is not None and (not isinstance(state["pairEpoch"],str) or not re.fullmatch(r"[a-f0-9]{64}",state["pairEpoch"])) or
+        state["mediaEpoch"] is not None and (not isinstance(state["mediaEpoch"],str) or not re.fullmatch(r"[a-f0-9]{32}",state["mediaEpoch"])) or
+        not isinstance(state["peers"],list) or len(state["peers"])>2 or any(x not in ("1","2") for x in state["peers"]) or len(set(state["peers"]))!=len(state["peers"]) or
+        type(state["sequence"]) is not int or not 0<=state["sequence"]<2**31 or
+        state["status"] not in ("none","pending","loaded","error") or
+        type(state["deadline"]) is not int or
+        (state["sequence"]==0)!=(state["status"]=="none") or
+        (state["status"]=="pending" and (not isinstance(state["id"],str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}",state["id"]) or state["deadline"]<=0)) or
+        (state["status"]!="pending" and (state["id"] is not None or state["deadline"]!=0))):
+        raise ValueError("Invalid video state")
+    before=dict(state)
+    if state["pairEpoch"]!=epoch or state["mediaEpoch"]!=current_epoch or not paired:
+        state=neutral.copy()
+    if paired and operation=="poll" and slot not in state["peers"]:
+        state["peers"]=sorted(state["peers"]+[slot])
+    if state["status"]=="pending" and not now<state["deadline"]<=now+VIDEO_TTL:
+        state.update(status="error",id=None,deadline=0)
+    ready=paired and media["mediaReady"] and len(state["peers"])==2
+    if ready and media_epoch==current_epoch:
+        if operation=="request" and media["mediaRole"]=="controller" and state["status"]!="pending":
+            if state["sequence"]>=2**31-1:raise ValueError("Video sequence exhausted")
+            state.update(sequence=state["sequence"]+1,status="pending",id=video_id,deadline=now+VIDEO_TTL)
+        elif operation in ("loaded","error") and media["mediaRole"]=="host" and state["status"]=="pending" and video_sequence==state["sequence"]:
+            state.update(status=operation,id=None,deadline=0)
+    if state!=before or not path.exists():
+        fd,tmp=tempfile.mkstemp(prefix=".cue-video-",dir=root)
+        try:
+            with os.fdopen(fd,"w") as out:json.dump(state,out,separators=(",",":"))
+            os.replace(tmp,path)
+        finally:
+            if os.path.exists(tmp):os.unlink(tmp)
+    return {"videoReady":ready,"videoSequence":state["sequence"] if ready else 0,
+            "videoStatus":state["status"] if ready else "none",
+            "videoId":state["id"] if ready and media["mediaRole"]=="host" and state["status"]=="pending" else None}
+
+
 async def serve_signed(raw, write_answer, key, pins, root):
     """Authenticate and lease before ICE, then maintain original peer lifetime.
 
@@ -441,6 +503,6 @@ async def serve_signed(raw, write_answer, key, pins, root):
             await _peer.serve(reader,lambda answer:write_answer(signed_answer(key,recipient,request_id,answer)),(key,{pin}),
                               diagnostics=lambda event: diagnostic_record(root,device,event),
                               join_notice=lambda now: pending_join_until(root,device,pins,now),
-                              cue=(lambda action, epoch=None: cue_bridge(root,device,request_id,action,media_epoch=epoch)) if len(pins)==2 else None)
+                              cue=(lambda action, epoch=None, video_id=None, video_sequence=None: cue_bridge(root,device,request_id,action,media_epoch=epoch,video_id=video_id,video_sequence=video_sequence)) if len(pins)==2 else None)
         finally:
             reader.feed_eof()

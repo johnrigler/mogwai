@@ -76,6 +76,8 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
     cue_mode = False
     layout_mode = False
     media_mode = False
+    video_mode = False
+    last_video_action = 0.0
     last_media_action = 0.0
     last_media_report = 0.0
     cue_task = None
@@ -137,11 +139,12 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
             while channel.readyState == "open" and not finished.is_set():
                 active = time.monotonic()-last_ack < HEARTBEAT_ACK_TIMEOUT and sent_sequence-ack_sequence < HEARTBEAT_MAX_PENDING
                 try:
-                    state = cue(("media-" if media_mode else "layout-" if layout_mode else "") + ("poll" if active else "leave"))
+                    state = cue(("video-" if video_mode else "media-" if media_mode else "layout-" if layout_mode else "") + ("poll" if active else "leave"))
                 except (OSError,ValueError,TypeError):
                     state = {"paired": False, "cue": "standby"}
                     if layout_mode:state.update({"pairEpoch":None,"layout":"normal","layoutSequence":0})
                     if media_mode:state.update({"mediaRole":"none","mediaEpoch":None,"mediaReady":False,"playbackState":"unavailable","playbackSequence":0,"playbackCommand":None})
+                    if video_mode:state.update({"videoReady":False,"videoSequence":0,"videoStatus":"none","videoId":None})
                 # State only, not a command queue. Bound writes and buffering.
                 if active and channel.bufferedAmount < 4096 and (state != last_state or time.monotonic()-sent_at >= 3):
                     channel.send(json.dumps({"schema": SCHEMA, "type": "cue-state", **state}))
@@ -149,7 +152,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                 await asyncio.sleep(.25)
         finally:
             try:
-                cue("media-leave" if media_mode else "layout-leave" if layout_mode else "leave")
+                cue("video-leave" if video_mode else "media-leave" if media_mode else "layout-leave" if layout_mode else "leave")
             except (OSError,ValueError,TypeError):
                 pass
 
@@ -180,7 +183,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
 
         @channel.on("message")
         def message(raw):
-            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count, notice_mode, cue_mode, layout_mode, media_mode, cue_task, last_cue_action, last_media_action, last_media_report
+            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count, notice_mode, cue_mode, layout_mode, media_mode, cue_task, last_cue_action, last_media_action, last_media_report, video_mode, last_video_action
             try:
                 if live_heartbeat:
                     if not session or not session.authorized or not isinstance(raw,str) or len(raw)>1024:
@@ -202,6 +205,22 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                         if time.monotonic()-last_ack < HEARTBEAT_ACK_TIMEOUT and time.monotonic()-last_cue_action >= .25:
                             last_cue_action=time.monotonic()
                             try:cue("layout-"+value["layout"])
+                            except (OSError,ValueError,TypeError):pass
+                        return
+                    if video_mode and isinstance(value,dict) and value.get("type") in ("video-request","video-result"):
+                        kind=value["type"]
+                        epoch=value.get("epoch")
+                        keys={"schema","type","epoch"}|({"id"} if kind=="video-request" else {"sequence","status"})
+                        if (set(value)!=keys or value["schema"]!=SCHEMA or not isinstance(epoch,str) or not re.fullmatch(r"[a-f0-9]{32}",epoch) or
+                            (kind=="video-request" and (not isinstance(value["id"],str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}",value["id"]))) or
+                            (kind=="video-result" and (type(value["sequence"]) is not int or not 1<=value["sequence"]<2**31 or value["status"] not in ("loaded","error")))):
+                            raise ValueError("Invalid video message")
+                        now=time.monotonic()
+                        if now-last_ack<HEARTBEAT_ACK_TIMEOUT and now-last_video_action>=.25:
+                            last_video_action=now
+                            try:
+                                if kind=="video-request":cue("video-request",epoch,video_id=value["id"])
+                                else:cue("video-"+value["status"],epoch,video_sequence=value["sequence"])
                             except (OSError,ValueError,TypeError):pass
                         return
                     if media_mode and isinstance(value,dict) and value.get("type") in ("media-report","media-release","media-command"):
@@ -276,8 +295,10 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                                     {"schema": SCHEMA, "type": "heartbeat-live-diagnostic-notice"},
                                     {"schema": SCHEMA, "type": "heartbeat-live-cue"},
                                     {"schema": SCHEMA, "type": "heartbeat-live-cue-layout"},
-                                    {"schema": SCHEMA, "type": "heartbeat-live-media"})):
-                        media_mode=value["type"]=="heartbeat-live-media"
+                                    {"schema": SCHEMA, "type": "heartbeat-live-media"},
+                                    {"schema": SCHEMA, "type": "heartbeat-live-video"})):
+                        video_mode=value["type"]=="heartbeat-live-video"
+                        media_mode=value["type"]=="heartbeat-live-media" or video_mode
                         layout_mode=value["type"]=="heartbeat-live-cue-layout" or media_mode
                         cue_mode=value["type"]=="heartbeat-live-cue" or layout_mode
                         if cue_mode and cue is None:

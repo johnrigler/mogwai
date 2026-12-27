@@ -7,21 +7,24 @@
     let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0,resumeCuePending=false,lastFailure="Connection lost.";
     const retryDelays=[3000,8000,15000,30000,70000];
     const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
-    let cueFreshAt=null, confirmedCue=null, confirmedState=null, pendingCue=null, pendingTimer=null,pendingLayout=null,layoutTimer=null,pendingPlayback=null,playbackTimer=null;
+    let cueFreshAt=null, confirmedCue=null, confirmedState=null, pendingCue=null, pendingTimer=null,pendingLayout=null,layoutTimer=null,pendingPlayback=null,playbackTimer=null,pendingVideo=null,videoTimer=null;
     const cueOutput=$("cue-result"),cueStatus=$("cue-status"),cueGo=$("cue-go"),cueStandby=$("cue-standby"),cueBox=$("cue-box"),cueToggle=$("cue-toggle");
     const layoutPanel=$("layout-controls"),layoutToggle=$("layout-toggle"),layoutStatus=$("layout-status");
+    const videoForm=$("video-form"),videoInput=$("video-url"),videoButton=$("video-load"),videoStatus=$("video-status");
     const compact=!!cueToggle, intentKey="mogwai.cue.live.v1";
     function rememberIntent(wanted){if(compact)try{if(wanted)window.localStorage.setItem(intentKey,"1");else window.localStorage.removeItem(intentKey);}catch{}}
     function rememberedIntent(){try{return compact&&window.localStorage.getItem(intentKey)==="1";}catch{return false;}}
     function clearPending(){if(pendingTimer!==null)cancel(pendingTimer);pendingTimer=null;pendingCue=null;}
     function clearLayout(){if(layoutTimer!==null)cancel(layoutTimer);layoutTimer=null;pendingLayout=null;}
     function clearPlayback(){if(playbackTimer!==null)cancel(playbackTimer);playbackTimer=null;pendingPlayback=null;}
+    function clearVideo(){if(videoTimer!==null)cancel(videoTimer);videoTimer=null;pendingVideo=null;}
     const playing=v=>v==="playing"||v==="buffering";
     const playbackLabels={playing:"PLAYING",paused:"PAUSED",buffering:"BUFFERING",ready:"READY",ended:"ENDED"};
     const playbackTransport={
       report:(state,epoch)=>visible()&&!!confirmedState&&active?.reportPlayback?.(state,epoch),
       release:epoch=>visible()&&!!confirmedState&&active?.releasePlayback?.(epoch),
-      layout:value=>visible()&&!!confirmedState?.pairEpoch&&active?.sendLayout?.(value)
+      layout:value=>visible()&&!!confirmedState?.pairEpoch&&active?.sendLayout?.(value),
+      video:(status,sequence,epoch)=>visible()&&confirmedState?.mediaEpoch===epoch&&active?.reportVideo?.(status,sequence,epoch)
     };
     function renderCue(state=null){
       const paired=state?.paired===true&&visible();
@@ -31,6 +34,12 @@
       const mediaMode=compact&&paired&&typeof state.mediaRole==="string";
       const actual=mediaMode&&state.mediaReady?state.playbackState:null;
       const playbackReady=mediaMode&&state.mediaReady&&state.mediaRole==="controller"&&!!playbackLabels[actual];
+      const videoReady=playbackReady&&state.videoReady===true;
+      if(!videoReady||pendingVideo&&(pendingVideo.epoch!==state.mediaEpoch||state.videoSequence>pendingVideo.sequence))clearVideo();
+      const loadingVideo=videoReady&&(!!pendingVideo||state.videoStatus==="pending");
+      if(videoForm)videoForm.hidden=!videoReady;
+      if(videoButton)videoButton.disabled=!videoReady||loadingVideo;
+      if(videoStatus)videoStatus.textContent=videoReady?(loadingVideo?"Loading on the watching device…":state.videoStatus==="loaded"?"Video ready on the watching device.":state.videoStatus==="error"?"Video could not be loaded. Try another link.":""):"";
       if(!playbackReady||pendingPlayback&&(pendingPlayback.epoch!==state.mediaEpoch||
         (pendingPlayback.command==="play"?actual==="playing":["paused","ready","ended"].includes(actual))))clearPlayback();
       if(cueOutput)cueOutput.textContent=paired?(mediaMode?(playbackLabels[actual]||"WAITING FOR VIDEO"):state.cue.toUpperCase()):compact?(liveWanted?"WAITING":"DISCONNECTED"):"WAITING";
@@ -44,7 +53,7 @@
       if(!layoutReady||pendingLayout&&(pendingLayout.epoch!==state.pairEpoch||state.layoutSequence>pendingLayout.sequence))clearLayout();
       if(cueToggle){
         cueToggle.hidden=mediaMode?!playbackReady:!paired;
-        cueToggle.disabled=mediaMode?!playbackReady||!!pendingPlayback:!paired||!!pendingCue||!!pendingLayout;
+        cueToggle.disabled=mediaMode?!playbackReady||!!pendingPlayback||loadingVideo:!paired||!!pendingCue||!!pendingLayout;
         cueToggle.textContent=mediaMode?(playing(actual)?"Pause":"Play"):paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";
       }
       if(layoutPanel)layoutPanel.hidden=!layoutReady;
@@ -77,7 +86,7 @@
     }
     function sendPlayback(){
       const state=confirmedState;
-      if(state?.mediaRole!=="controller"||!state.mediaReady||!visible()||pendingPlayback)return;
+      if(state?.mediaRole!=="controller"||!state.mediaReady||!visible()||pendingPlayback||pendingVideo||state.videoStatus==="pending")return;
       const command=playing(state.playbackState)?"pause":"play";
       if(active?.sendPlayback?.(command,state.mediaEpoch)){
         pendingPlayback={epoch:state.mediaEpoch,command};
@@ -85,6 +94,18 @@
         playbackTimer=schedule(()=>{clearPlayback();renderCue(confirmedState);if(cueStatus)cueStatus.textContent="Playback not confirmed. Check the viewer.";},4500);
       }
     }
+    if(videoForm)videoForm.onsubmit=event=>{
+      event.preventDefault();
+      const state=confirmedState;
+      if(state?.mediaRole!=="controller"||!state.mediaReady||!state.videoReady||pendingVideo||state.videoStatus==="pending"||!visible())return;
+      let id;
+      try{id=window.MogwaiCueViewer.youtubeId(videoInput.value);}catch{videoStatus.textContent="Paste a valid HTTPS YouTube link.";return;}
+      if(active?.sendVideo?.(id,state.mediaEpoch)){
+        pendingVideo={epoch:state.mediaEpoch,sequence:state.videoSequence};
+        renderCue(state);
+        videoTimer=schedule(()=>{clearVideo();renderCue(confirmedState);videoStatus.textContent="Request not confirmed. Check the watching device.";},5000);
+      }else videoStatus.textContent="Not connected. Try again after reconnecting.";
+    };
     if(layoutToggle)layoutToggle.onclick=()=>sendLayout(confirmedState?.layout==="full"?"normal":"full");
     if(cueGo)cueGo.onclick=()=>sendCue("go");
     if(cueStandby)cueStandby.onclick=()=>sendCue("standby");
@@ -138,7 +159,7 @@
         const response=await fetcher(new URL("../../health",signaling.RIGLER_URL+"/").href,{signal,credentials:"omit",cache:"no-store",redirect:"error"});
         if(!response.ok)return {};
         const capabilities=(await response.json())?.capabilities;
-        return {diagnostics:capabilities?.mogwaiWebRTCDiagnostics===true,notices:capabilities?.mogwaiWebRTCJoinNotices===true,cue:capabilities?.mogwaiWebRTCCueBridge===true,layout:capabilities?.mogwaiWebRTCCueLayout===true,media:capabilities?.mogwaiWebRTCPlayback===true};
+        return {diagnostics:capabilities?.mogwaiWebRTCDiagnostics===true,notices:capabilities?.mogwaiWebRTCJoinNotices===true,cue:capabilities?.mogwaiWebRTCCueBridge===true,layout:capabilities?.mogwaiWebRTCCueLayout===true,media:capabilities?.mogwaiWebRTCPlayback===true,video:capabilities?.mogwaiWebRTCVideoLoad===true};
       }catch{return {};}
     }
     function liveState(state,label){if(liveBox)liveBox.dataset.state=state;if(liveBadge)liveBadge.textContent=label;}
@@ -256,7 +277,7 @@
         if(heartbeat&&cueStatus&&!cueEnabled)cueStatus.textContent="Cue bridge is not available yet.";
         if(ticket!==generation)return;
         $("status").textContent="Creating secure WebRTC offer…";
-        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,layout:compact&&cueEnabled&&capabilities.layout===true,media:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true,
+        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,layout:compact&&cueEnabled&&capabilities.layout===true,media:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true,video:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true&&capabilities.video===true,
           onCue:state=>{if(ticket===generation&&liveWanted&&visible()&&!resumeCuePending){cueFreshAt=now();renderCue(state);}},
           onDiagnosticReady:()=>{if(ticket===generation){diagnosticStatus("Authenticated diagnostic channel ready.");flushDiagnostics();}},
           onDiagnosticResult:ack=>{if(ticket===generation){if(ack.stored)diagnosticStored++;diagnosticStatus(ack.stored?"Private diagnostics saved by rigler.org: "+diagnosticStored:"Diagnostic sample rejected or storage unavailable.");}},

@@ -213,6 +213,10 @@ input[type=checkbox],#daisy-remember-token,#remember{display:inline-block;flex:0
 /* Remote display layout fills the app window without needing a browser
    activation from the remote phone. The local browser-fullscreen control
    is available when the viewer is expanded. Never replace the iframe. */
+#headless-video-form{display:grid;gap:10px;margin-top:12px;font-size:18px}
+#headless-video-form input,#headless-video-form button{font-size:20px;min-height:54px;width:100%;box-sizing:border-box}
+#headless-video-form button{background:#f2f6f9;color:#10171d}
+#headless-video-status{margin:0;font-size:16px}
 #headless-layout-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:10px}
 #headless-layout-controls button{min-height:58px;font-size:20px;background:#f2f6f9;color:#10171d;white-space:normal}
 #headless-layout-status{grid-column:1/-1;margin:0;font-size:16px}

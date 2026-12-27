@@ -91,3 +91,19 @@ test("host synchronizes actual layout on arm, local exit and reconnect without e
  assert.deepEqual(sent,["full","normal","full"]);assert.equal(actual,"full");
  c.disarm();actual="normal";c.syncLayout(true);assert.deepEqual(sent,["full","normal","full"]);
 });
+
+test("fresh video request is applied once, on explicitly armed host, with scoped acknowledgement",()=>{
+ const actions=[],reports=[];const c=createControl({visible:()=>true,apply:()=>{},applyVideo:(...v)=>actions.push(v)});
+ const tx={report:()=>true,release:()=>true,video:(...v)=>(reports.push(v),true)};
+ const base={paired:true,pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"host",mediaEpoch:"b".repeat(32),mediaReady:true,playbackState:"playing",playbackSequence:0,videoReady:true,videoSequence:0,videoStatus:"none",videoId:null};
+ c.setReady(true);c.toggle();c.observe("standby",base,tx);
+ const next={...base,videoSequence:1,videoStatus:"pending",videoId:"abcdefghijk"};
+ c.observe("standby",next,tx);c.observe("standby",next,tx);assert.deepEqual(actions,[["abcdefghijk",1,base.mediaEpoch]]);
+ assert.equal(c.reportVideo("loaded",1,base.mediaEpoch),true);assert.deepEqual(reports,[["loaded",1,base.mediaEpoch]]);
+ c.observe("standby",{...next,videoStatus:"loaded",videoId:null},tx);
+ assert.equal(c.reportVideo("loaded",1,base.mediaEpoch),false);
+ c.observe(null);c.observe("standby",{...next,pairEpoch:"c".repeat(64),mediaEpoch:"d".repeat(32)},tx);
+ assert.equal(actions.length,1);
+ c.disarm();c.observe("standby",{...next,videoSequence:2,pairEpoch:"c".repeat(64),mediaEpoch:"d".repeat(32)},tx);
+ assert.equal(actions.length,1);
+});

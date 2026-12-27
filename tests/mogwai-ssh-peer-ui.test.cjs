@@ -199,14 +199,14 @@ test("the single connection automatically enables relay controls, without optimi
 });
 
 function compactFixture(storage=new Map(),layout=false,media=false,viewer=null){
- const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-toggle","layout-status"];
+ const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-toggle","layout-status","video-form","video-url","video-load","video-status"];
  const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{textContent:"",dataset:{},disabled:false}]));
  const timers=new Map(),events={},sessions=[];let timer=0;
  const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
  const window={MogwaiCueViewer:viewer,navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},addEventListener:(name,fn)=>events[name]=fn};
  bind({document,window,now:()=>100000,schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},cancel:id=>timers.delete(id),
   MSIE:{loadOrCreateKey:async()=>"same-enrolled-key"},signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true,mogwaiWebRTCCueLayout:layout,mogwaiWebRTCPlayback:media}})}),
-  peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],layoutSent:[],playbackSent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;},sendLayout(v){this.layoutSent.push(v);return true;},sendPlayback(v,e){this.playbackSent.push([v,e]);return true;}};sessions.push(session);return session;}}});
+  peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],layoutSent:[],playbackSent:[],videoSent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;},sendLayout(v){this.layoutSent.push(v);return true;},sendPlayback(v,e){this.playbackSent.push([v,e]);return true;},sendVideo(v,e){this.videoSent.push([v,e]);return true;}};sessions.push(session);return session;}}});
  return {fields,sessions,timers,events,storage,visibility(v){document.visibilityState=v;events.visibilitychange();},tick:()=>new Promise(setImmediate)};
 }
 test("compact cue toggles a single confirmed state and prevents duplicate taps or optimistic updates",async()=>{
@@ -266,4 +266,18 @@ test("starting a connection preserves a locally armed viewer; explicit Stop disa
  let disarmed=0;const f=compactFixture(new Map(),true,true,{observe(){},disarm(){disarmed++;}});
  await f.fields["headless-heartbeat"].onclick();assert.equal(disarmed,0);
  f.fields["headless-stop"].onclick();assert.equal(disarmed,1);
+});
+
+test("controller submits link once, waits for host-loaded status, keeps layout controls",async()=>{
+ const f=compactFixture(new Map(),true,true,{youtubeId:require("../app/cue-viewer").youtubeId});await f.fields["headless-heartbeat"].onclick();
+ const s=f.sessions[0],form=f.fields["headless-video-form"],button=f.fields["headless-video-load"],input=f.fields["headless-video-url"],status=f.fields["headless-video-status"],play=f.fields["headless-cue-toggle"];
+ const base={paired:true,cue:"standby",pairEpoch:"a".repeat(64),layout:"full",layoutSequence:1,mediaRole:"controller",mediaEpoch:"b".repeat(32),mediaReady:true,playbackState:"playing",playbackSequence:0,playbackCommand:null,videoReady:true,videoSequence:0,videoStatus:"none",videoId:null};
+ s.opts.onCue({...base,videoReady:false});assert.equal(form.hidden,true);
+ s.opts.onCue(base);assert.equal(form.hidden,false);assert.equal(button.disabled,false);
+ input.value="https://example.org/not-video";form.onsubmit({preventDefault(){}});assert.match(status.textContent,/valid HTTPS YouTube/);assert.deepEqual(s.videoSent,[]);
+ input.value="https://youtu.be/abcdefghijk";form.onsubmit({preventDefault(){}});form.onsubmit({preventDefault(){}});
+ assert.deepEqual(s.videoSent,[["abcdefghijk",base.mediaEpoch]]);assert.equal(button.disabled,true);assert.equal(play.disabled,true);
+ s.opts.onCue({...base,videoSequence:1,videoStatus:"pending"});assert.equal(button.disabled,true);assert.match(status.textContent,/Loading/);
+ s.opts.onCue({...base,videoSequence:1,videoStatus:"loaded",playbackState:"ready"});assert.equal(button.disabled,false);assert.equal(play.textContent,"Play");assert.match(status.textContent,/Video ready/);
+ assert.equal(f.fields["headless-layout-toggle"].textContent,"Exit full screen");
 });
