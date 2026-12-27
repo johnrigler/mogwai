@@ -270,12 +270,18 @@ def pending_join_until(root, device, pins, now):
 # No device can address a third party or submit arbitrary commands or text.
 CUE_TTL = 5
 
-def cue_bridge(root, device, request_id, action="poll", now=None):
+MEDIA_STATES=("playing","paused","buffering","ready","ended")
+MEDIA_OPERATIONS=("media-poll","media-leave","media-release","media-play","media-pause")+tuple("media-report-"+v for v in MEDIA_STATES)
+
+def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=None):
     import re
-    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal"):
+    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal")+MEDIA_OPERATIONS:
         raise ValueError("Invalid cue operation")
-    extended = action.startswith("layout-")
-    operation = action.removeprefix("layout-") if extended else action
+    media = action.startswith("media-")
+    extended = media or action.startswith("layout-")
+    operation = action.removeprefix("media-") if media else action.removeprefix("layout-") if extended else action
+    if media_epoch is not None and (not isinstance(media_epoch,str) or not re.fullmatch(r"[a-f0-9]{32}",media_epoch)):
+        raise ValueError("Invalid media epoch")
     now = int(time.monotonic()) if now is None else now
     private_root(root)
     with locked_file(root, "cue-bridge-v1.lock", wait=.1):
@@ -354,7 +360,68 @@ def cue_bridge(root, device, request_id, action="poll", now=None):
                 os.replace(tmp,layout_path)
             finally:
                 if os.path.exists(tmp):os.unlink(tmp)
-        return {**reply, **(layout if paired else {"pairEpoch":None,"layout":"normal","layoutSequence":0})}
+        reply = {**reply, **(layout if paired else {"pairEpoch":None,"layout":"normal","layoutSequence":0})}
+        if media:
+            reply.update(_media_state(root,epoch,slot,paired,operation,media_epoch))
+        return reply
+
+
+def _media_state(root,epoch,slot,paired,operation,media_epoch):
+    """Called only inside the paired cue lock, never by an unauthenticated peer.
+
+    One explicit watching device owns actual playback state. A fresh host
+    claim is confirmed before commands can be sent. The latest bounded command
+    has an epoch and sequence; it is not a queue and cannot survive re-pairing.
+    No URL, title, video ID or media bytes are collected.
+    """
+    import re
+    path=root/"cue-media-v1.json"
+    neutral={"pairEpoch":epoch,"host":None,"mediaEpoch":None,"hostReady":False,
+             "playbackState":"unavailable","playbackSequence":0,"playbackCommand":None}
+    try:
+        state=parse_json(private_file(path,1024))
+    except FileNotFoundError:
+        state=neutral.copy()
+    if (not isinstance(state,dict) or set(state)!=set(neutral) or
+        state["host"] not in (None,"1","2") or
+        state["pairEpoch"] is not None and (not isinstance(state["pairEpoch"],str) or not re.fullmatch(r"[a-f0-9]{64}",state["pairEpoch"])) or
+        state["mediaEpoch"] is not None and (not isinstance(state["mediaEpoch"],str) or not re.fullmatch(r"[a-f0-9]{32}",state["mediaEpoch"])) or
+        type(state["hostReady"]) is not bool or state["playbackState"] not in ("unavailable",*MEDIA_STATES) or
+        type(state["playbackSequence"]) is not int or not 0<=state["playbackSequence"]<2**31 or
+        state["playbackCommand"] not in (None,"play","pause") or
+        (state["host"] is None)!=(state["mediaEpoch"] is None) or
+        (state["host"] is None and (state["hostReady"] or state["playbackState"]!="unavailable" or state["playbackSequence"]!=0 or state["playbackCommand"] is not None))):
+        raise ValueError("Invalid playback state")
+    before=dict(state)
+    if state["pairEpoch"]!=epoch:state=neutral.copy()
+    if paired:
+        if operation.startswith("report-"):
+            actual=operation.removeprefix("report-")
+            if actual not in MEDIA_STATES:raise ValueError("Invalid player state")
+            if state["host"] is None and media_epoch is None:
+                state.update(host=slot,mediaEpoch=os.urandom(16).hex(),hostReady=False,playbackState=actual)
+            elif state["host"]==slot and media_epoch==state["mediaEpoch"]:
+                state.update(hostReady=True,playbackState=actual)
+        elif operation=="release" and state["host"]==slot and media_epoch==state["mediaEpoch"]:
+            state=neutral.copy()
+        elif (operation in ("play","pause") and state["hostReady"] and state["host"]!=slot and
+              media_epoch==state["mediaEpoch"]):
+            if state["playbackSequence"]>=2**31-1:raise ValueError("Playback sequence exhausted")
+            state["playbackSequence"]+=1
+            state["playbackCommand"]=operation
+    if state!=before or not path.exists():
+        fd,tmp=tempfile.mkstemp(prefix=".cue-media-",dir=root)
+        try:
+            with os.fdopen(fd,"w") as out:json.dump(state,out,separators=(",",":"))
+            os.replace(tmp,path)
+        finally:
+            if os.path.exists(tmp):os.unlink(tmp)
+    if not paired or state["host"] is None:
+        return {"mediaRole":"none","mediaEpoch":None,"mediaReady":False,"playbackState":"unavailable","playbackSequence":0,"playbackCommand":None}
+    return {"mediaRole":"host" if state["host"]==slot else "controller",
+            "mediaEpoch":state["mediaEpoch"],"mediaReady":state["hostReady"],
+            "playbackState":state["playbackState"] if state["hostReady"] else "unavailable",
+            "playbackSequence":state["playbackSequence"],"playbackCommand":state["playbackCommand"]}
 
 
 async def serve_signed(raw, write_answer, key, pins, root):
@@ -374,6 +441,6 @@ async def serve_signed(raw, write_answer, key, pins, root):
             await _peer.serve(reader,lambda answer:write_answer(signed_answer(key,recipient,request_id,answer)),(key,{pin}),
                               diagnostics=lambda event: diagnostic_record(root,device,event),
                               join_notice=lambda now: pending_join_until(root,device,pins,now),
-                              cue=(lambda action: cue_bridge(root,device,request_id,action)) if len(pins)==2 else None)
+                              cue=(lambda action, epoch=None: cue_bridge(root,device,request_id,action,media_epoch=epoch)) if len(pins)==2 else None)
         finally:
             reader.feed_eof()

@@ -25,7 +25,7 @@ test("viewer is optional, uses existing cue UI and ships offline",()=>{
  let read=p=>fs.readFileSync(require("node:path").join(__dirname,"..",p),"utf8");
  assert.match(read("app/index.html"),/<details id="cue-viewer">/);
  assert.match(read("app/index.html"),/cue-viewer\.js/);
- assert.match(read("app/tools/media-notes/ssh-peer-ui.js"),/if\(compact\)try\{window\.MogwaiCueViewer\?\.observe\(confirmedCue,confirmedState\)/);
+ assert.match(read("app/tools/media-notes/ssh-peer-ui.js"),/if\(compact\)try\{window\.MogwaiCueViewer\?\.observe\(confirmedCue,confirmedState,playbackTransport\)/);
  assert.match(read("app/sw.js"),/"cue-viewer\.js"/);
  assert.match(read(".github/workflows/mogwai-pages.yml"),/app\/cue-viewer\.js/);
 });
@@ -44,4 +44,22 @@ test("layout uses fresh sequence and membership, independent from playback",()=>
  c.observe("go",{...state,layout:"full",layoutSequence:1});assert.deepEqual(actions,["go"]);
  c.observe("standby",{...state,pairEpoch:"b".repeat(64),layoutSequence:0});assert.equal(c.state().armed,true);assert.deepEqual(actions,["go"]);assert.deepEqual(layouts,["full"]);
  c.observe("standby",{...state,pairEpoch:"b".repeat(64),layoutSequence:1});assert.deepEqual(layouts,["full","normal"]);
+});
+
+test("host reports actual state on arm, accepts fresh playback only and follows local native changes",()=>{
+ let actual="playing",reports=[],releases=[],actions=[],cueActions=[],time=1000;
+ const c=createControl({visible:()=>true,apply:v=>cueActions.push(v),applyPlayback:v=>actions.push(v),snapshotPlayback:()=>actual,now:()=>time});
+ const transport={report:(v,e)=>(reports.push([v,e]),true),release:e=>releases.push(e)};
+ const base={paired:true,pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"none",mediaEpoch:null,mediaReady:false,playbackState:"unavailable",playbackSequence:0,playbackCommand:null};
+ c.observe("standby",base,transport);c.setReady(true);c.toggle();assert.deepEqual(reports,[["playing",null]]);
+ const claimed={...base,mediaRole:"host",mediaEpoch:"b".repeat(32)};
+ c.observe("standby",claimed,transport);assert.deepEqual(reports.at(-1),["playing",claimed.mediaEpoch]);
+ const ready={...claimed,mediaReady:true,playbackState:"playing"};c.observe("standby",ready,transport);
+ const command={...ready,playbackSequence:1,playbackCommand:"pause"};c.observe("go",command,transport);c.observe("go",command,transport);
+ assert.deepEqual(actions,["pause"]);assert.deepEqual(cueActions,[]);
+ actual="paused";c.syncPlayback(true);assert.deepEqual(reports.at(-1),["paused",claimed.mediaEpoch]);
+ c.observe("standby",{...command,playbackState:"paused"},transport);
+ actual="playing";c.syncPlayback(true);assert.deepEqual(reports.at(-1),["playing",claimed.mediaEpoch]);
+ c.observe(null,null,null);c.observe("standby",{...base,pairEpoch:"c".repeat(64)},transport);
+ assert.equal(c.state().armed,true);assert.deepEqual(reports.at(-1),["playing",null]);assert.deepEqual(actions,["pause"]);
 });

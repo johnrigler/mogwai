@@ -183,6 +183,32 @@ class SignalTests(unittest.TestCase):
             self.assertNotEqual(z["pairEpoch"],y["pairEpoch"])
             self.assertEqual((z["cue"],z["layout"],z["layoutSequence"]),("standby","normal",0))
 
+    def test_authoritative_playback_claim_confirmation_and_reset(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);a,b,c="a"*64,"b"*64,"c"*64
+            def update(slot,req,action="media-poll",epoch=None,now=100):
+                return sig.cue_bridge(root,slot,req,action,now,media_epoch=epoch)
+            update(1,a);self.assertEqual(update(2,b)["playbackState"],"unavailable")
+            x=update(1,a,"media-report-playing");e=x["mediaEpoch"]
+            self.assertEqual(x["mediaRole"],"host");self.assertFalse(x["mediaReady"])
+            self.assertEqual(update(2,b,"media-pause",e)["playbackSequence"],0)
+            self.assertEqual(update(2,b,"media-report-paused")["mediaRole"],"controller")
+            x=update(1,a,"media-report-playing",e);self.assertTrue(x["mediaReady"])
+            self.assertEqual(update(2,b)["playbackState"],"playing")
+            y=update(2,b,"media-pause",e)
+            self.assertEqual((y["playbackCommand"],y["playbackSequence"],y["playbackState"]),("pause",1,"playing"))
+            self.assertEqual(update(1,a,"media-play",e)["playbackSequence"],1)
+            self.assertEqual(update(2,b,"media-report-paused",e)["playbackState"],"playing")
+            self.assertEqual(update(1,a,"media-report-paused",e)["playbackState"],"paused")
+            self.assertEqual(update(2,b)["playbackState"],"paused")
+            self.assertEqual(update(1,a,"media-report-playing",e)["playbackState"],"playing")
+            self.assertEqual(update(2,b,"media-release",e)["mediaRole"],"controller")
+            update(2,b,"media-leave");z=update(2,c)
+            self.assertEqual((z["mediaRole"],z["playbackState"],z["playbackSequence"]),("none","unavailable",0))
+            self.assertEqual(update(2,c,"media-pause",e)["playbackSequence"],0)
+            fresh=update(1,a,"media-report-playing");self.assertNotEqual(fresh["mediaEpoch"],e)
+            self.assertFalse(fresh["mediaReady"])
+
 @unittest.skipUnless(importlib.util.find_spec("aiortc"),"Install aiortc for real WebRTC tests")
 class RealSignaling(unittest.IsolatedAsyncioTestCase):
     async def test_real_signed_hostname(self):
@@ -232,7 +258,10 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
     async def test_real_two_signed_layout_peers(self):
         await self._real_two_signed_cue_peers(True)
 
-    async def _real_two_signed_cue_peers(self,layout):
+    async def test_real_two_signed_playback_peers(self):
+        await self._real_two_signed_cue_peers(True,True)
+
+    async def _real_two_signed_cue_peers(self,layout,media=False):
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
         server=generate()
         clients=[generate(),generate()]
@@ -254,7 +283,7 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                     if kind=="IDENTITY":ch.send(json.dumps(session.receive_identity(m)))
                     elif kind=="CHALLENGE":ch.send(json.dumps(session.receive_challenge(m)))
                     elif kind=="PROOF":
-                        if session.receive_proof(m):ch.send(json.dumps({"schema":schema,"type":"heartbeat-live-cue-layout" if layout else "heartbeat-live-cue"}))
+                        if session.receive_proof(m):ch.send(json.dumps({"schema":schema,"type":"heartbeat-live-media" if media else "heartbeat-live-cue-layout" if layout else "heartbeat-live-cue"}))
                     elif kind=="heartbeat-result":
                         ch.send(json.dumps({"schema":schema,"type":"heartbeat-ack","sequence":m["sequence"]}))
                     elif kind=="cue-state":queue.put_nowait(m)
@@ -295,6 +324,28 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(.3)
                     y[1].send(json.dumps({"schema":schema,"type":"cue-layout","layout":"normal"}))
                     await asyncio.gather(check_layout(x[2],"normal",2),check_layout(y[2],"normal",2))
+                if media:
+                    async def state(q,predicate):
+                        async def read():
+                            while True:
+                                m=await q.get()
+                                if predicate(m):return m
+                        return await asyncio.wait_for(read(),6)
+                    def report(ch,actual,epoch):
+                        ch.send(json.dumps({"schema":schema,"type":"media-report","state":actual,"epoch":epoch}))
+                    report(x[1],"playing",None)
+                    initial=await state(x[2],lambda m:m["mediaRole"]=="host" and not m["mediaReady"])
+                    epoch=initial["mediaEpoch"]
+                    report(x[1],"playing",epoch)
+                    await state(y[2],lambda m:m["mediaReady"] and m["playbackState"]=="playing")
+                    y[1].send(json.dumps({"schema":schema,"type":"media-command","command":"pause","epoch":epoch}))
+                    pending=await state(x[2],lambda m:m["playbackSequence"]==1 and m["playbackCommand"]=="pause")
+                    self.assertEqual(pending["playbackState"],"playing") # not optimistic
+                    report(x[1],"paused",epoch)
+                    await state(y[2],lambda m:m["playbackState"]=="paused")
+                    await asyncio.sleep(.15)
+                    report(x[1],"playing",epoch) # local native play
+                    await state(y[2],lambda m:m["playbackState"]=="playing")
                 await x[0].close()
                 await expect(y[2],False,"standby")
             finally:

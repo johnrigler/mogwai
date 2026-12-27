@@ -17,59 +17,99 @@
   // Use only a fresh, confirmed change in the existing paired cue state.
   // Arming, reconnecting, repeated heartbeats and replacing a player never
   // play an old cue. A lost peer suspends control; the first fresh paired state is a baseline. Closing the local viewer disarms it.
-  function createControl({visible,apply,applyLayout=()=>{},changed=()=>{}}){
+  const MEDIA_STATES=["playing","paused","buffering","ready","ended"];
+  function playbackState(n){return ({[-1]:"ready",0:"ended",1:"playing",2:"paused",3:"buffering",5:"ready"})[n]||null;}
+  function createControl({visible,apply,applyLayout=()=>{},applyPlayback=()=>{},snapshotPlayback=()=>null,changed=()=>{},now=Date.now}){
     let cue=null,ready=false,armed=false,epoch=null,layoutSequence=null;
-    const state=()=>({cue,ready,armed,canArm:!!cue&&ready&&visible()});
+    let mediaMeta=null,mediaTransport=null,mediaEpoch=null,playbackSequence=null,lastReport=null,lastReportAt=-Infinity;
+    const state=()=>({cue,ready,armed,mediaRole:mediaMeta?.mediaRole??null,mediaReady:mediaMeta?.mediaReady===true,
+      canArm:!!cue&&ready&&visible()&&mediaMeta?.mediaRole!=="controller"});
     const render=()=>changed(state());
-    function disarm(){armed=false;render();}
+    function syncPlayback(force=false){
+      if(!mediaMeta?.paired||!mediaTransport)return;
+      const role=mediaMeta.mediaRole,hostEpoch=mediaMeta.mediaEpoch;
+      if(role==="host"&&(!armed||!ready||!visible())){
+        mediaTransport.release(hostEpoch);return;
+      }
+      if(!armed||!ready||!visible()||role==="controller")return;
+      const actual=snapshotPlayback();
+      if(!MEDIA_STATES.includes(actual))return;
+      const reportEpoch=role==="host"?hostEpoch:null;
+      if(role==="host"&&mediaMeta.mediaReady&&mediaMeta.playbackState===actual)return;
+      const key=(reportEpoch||"claim")+":"+actual;
+      // A retry is a new current state reading, never a replayed command.
+      if(!force&&key===lastReport&&now()-lastReportAt<500)return;
+      if(mediaTransport.report(actual,reportEpoch)){lastReport=key;lastReportAt=now();}
+    }
+    function disarm(){armed=false;syncPlayback(true);render();}
     function setReady(value){ready=value===true;disarm();}
-    function observe(value,meta=null){
+    function observe(value,meta=null,transport=null){
       const prior=cue,previousEpoch=epoch,previousSequence=layoutSequence;
+      const previousMediaEpoch=mediaEpoch,previousPlaybackSequence=playbackSequence;
       cue=(value==="go"||value==="standby")?value:null;
       epoch=cue&&typeof meta?.pairEpoch==="string"?meta.pairEpoch:null;
       layoutSequence=epoch&&Number.isSafeInteger(meta.layoutSequence)?meta.layoutSequence:null;
-      if(!visible())armed=false;
+      mediaMeta=cue&&typeof meta?.mediaRole==="string"?meta:null;
+      mediaTransport=transport;
+      mediaEpoch=mediaMeta?.mediaEpoch??null;
+      playbackSequence=mediaEpoch&&Number.isSafeInteger(mediaMeta.playbackSequence)?mediaMeta.playbackSequence:null;
+      if(!visible()||mediaMeta?.mediaRole==="controller")armed=false;
       const samePair=previousEpoch===epoch;
-      if(armed&&samePair&&prior&&cue&&cue!==prior){
+      if(armed&&!mediaMeta&&samePair&&prior&&cue&&cue!==prior){
         try{apply(cue);}catch{armed=false;}
       }
-      if(armed&&epoch&&samePair&&previousSequence!==null&&layoutSequence>previousSequence&&["full","normal"].includes(meta.layout)){
+      if(armed&&epoch&&samePair&&previousSequence!==null&&layoutSequence>previousSequence&&["full","normal"].includes(meta.layout)&&(!mediaMeta||mediaMeta.mediaRole==="host")){
         try{applyLayout(meta.layout);}catch{armed=false;}
       }
-      // A stale duplicate must not lower the high-water mark.
       if(epoch&&samePair&&previousSequence!==null&&layoutSequence<previousSequence)layoutSequence=previousSequence;
-      render();
+      const sameMedia=mediaEpoch&&mediaEpoch===previousMediaEpoch;
+      if(armed&&sameMedia&&mediaMeta.mediaRole==="host"&&mediaMeta.mediaReady&&previousPlaybackSequence!==null&&playbackSequence>previousPlaybackSequence&&["play","pause"].includes(mediaMeta.playbackCommand)){
+        try{applyPlayback(mediaMeta.playbackCommand);}catch{armed=false;}
+      }
+      if(sameMedia&&previousPlaybackSequence!==null&&playbackSequence<previousPlaybackSequence)playbackSequence=previousPlaybackSequence;
+      if(!sameMedia){lastReport=null;lastReportAt=-Infinity;}
+      syncPlayback();render();
     }
     function toggle(){
       if(armed){disarm();return false;}
       if(!state().canArm)return false;
-      armed=true;render();return true;
+      armed=true;syncPlayback(true);render();return true;
     }
-    return {observe,setReady,disarm,toggle,state,refresh:render};
+    return {observe,setReady,disarm,toggle,state,refresh:render,syncPlayback};
   }
-  if(typeof module==="object"&&module.exports){module.exports={youtubeId,createControl};return;}
+  if(typeof module==="object"&&module.exports){module.exports={youtubeId,createControl,playbackState};return;}
   const doc=root.document,$=id=>doc.getElementById(id);
   const details=$("cue-viewer"),main=$("mogwai-main"),form=$("cue-video-form");
   if(!details||!main||!form)return;
   const shell=$("cue-video-player"),stage=$("cue-video-stage"),screenActions=$("cue-video-screen-actions"),arm=$("cue-video-arm"),status=$("cue-video-status"),connection=$("cue-video-connection");
-  let player=null,token=0,apiPromise=null;
+  let player=null,token=0,apiPromise=null,stateTimer=null;
   const visible=()=>details.open&&main.dataset.section==="communication"&&doc.visibilityState!=="hidden";
   const controller=createControl({
     visible,
     applyLayout(layout){setExpanded(layout==="full");},
-    apply(cue){
-      if(!player)throw Error("Player unavailable.");
-      status.textContent=cue==="go"?"Play requested…":"Pause requested…";
-      try{if(cue==="go")player.playVideo();else player.pauseVideo();}
-      catch(e){status.textContent="The player could not accept the command. Try its own controls.";throw e;}
-    },
+    apply(cue){applyPlayer(cue==="go"?"play":"pause");},
+    applyPlayback:applyPlayer,
+    snapshotPlayback(){try{return playbackState(player?.getPlayerState());}catch{return null;}},
     changed(s){
       arm.disabled=!s.armed&&!s.canArm;
       arm.textContent=s.armed?"Disable phone control":"Enable phone control";
-      connection.textContent=s.armed?(s.cue?"Phone control enabled: Go plays; Standby pauses.":"Phone control waiting for the other device to reconnect."):
-        s.cue?"Both devices connected. Load a video and enable phone control.":"Connect both devices to enable phone control.";
+      connection.textContent=s.armed?(s.cue?(s.mediaRole===null?"Phone control enabled: Go plays; Standby pauses.":s.mediaReady?"Phone control enabled. The phone follows actual playback.":"Connecting the player to the phone…"):"Phone control waiting for the other device to reconnect."):
+        s.mediaRole==="controller"?"The other device is hosting the player.":s.cue?"Both devices connected. Load a video and enable phone control.":"Connect both devices to enable phone control.";
     }
   });
+  function publishPlayer(){
+    controller.syncPlayback(true);
+    clearTimeout(stateTimer);
+    // Coalesce rapid buffering/playing callbacks; report the current native
+    // player reading again after the gateway’s short message-rate floor.
+    stateTimer=setTimeout(()=>controller.syncPlayback(true),180);
+  }
+  function applyPlayer(action){
+    if(!player)throw Error("Player unavailable.");
+    status.textContent=action==="play"?"Play requested…":"Pause requested…";
+    try{if(action==="play")player.playVideo();else player.pauseVideo();}
+    catch(e){status.textContent="The player could not accept the command. Try its own controls.";throw e;}
+  }
   // The authenticated cue UI is the only producer of these confirmed values.
   root.MogwaiCueViewer=Object.freeze({observe:controller.observe,disarm:controller.disarm});
   function setExpanded(expanded){
@@ -100,7 +140,7 @@
     return apiPromise;
   }
   async function load(id){
-    const generation=++token;
+    const generation=++token;clearTimeout(stateTimer);
     controller.setReady(false);setExpanded(false);
     try{player?.destroy();}catch{}
     player=null;shell.replaceChildren();shell.hidden=false;
@@ -122,15 +162,16 @@
         onReady(e){
           if(generation!==token)return;
           player=e.target;controller.setReady(true);
-          status.textContent="Video ready. Enable phone control, then tap Go on the phone.";
+          status.textContent="Video ready. Enable phone control to share its actual playback state.";
         },
         onStateChange(e){
           if(generation!==token)return;
           const state={0:"Video ended",1:"Playing",2:"Paused",3:"Buffering…",5:"Video ready"}[e.data];
           if(state)status.textContent=state;
+          publishPlayer();
         },
         onAutoplayBlocked(){
-          if(generation===token)status.textContent="Playback blocked by browser. Press Play on the video once, then try the phone again.";
+          if(generation===token){status.textContent="Playback blocked by browser. Press Play on the video once, then try the phone again.";publishPlayer();}
         },
         onError(){
           if(generation!==token)return;

@@ -198,15 +198,15 @@ test("the single connection automatically enables relay controls, without optimi
  fields["headless-stop"].onclick();options.onCue({paired:true,cue:"go"});assert.equal(fields["headless-cue-result"].textContent,"WAITING");
 });
 
-function compactFixture(storage=new Map(),layout=false){
+function compactFixture(storage=new Map(),layout=false,media=false){
  const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-full","layout-normal","layout-status"];
  const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{textContent:"",dataset:{},disabled:false}]));
  const timers=new Map(),events={},sessions=[];let timer=0;
  const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
  const window={navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},addEventListener:(name,fn)=>events[name]=fn};
  bind({document,window,now:()=>100000,schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},cancel:id=>timers.delete(id),
-  MSIE:{loadOrCreateKey:async()=>"same-enrolled-key"},signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true,mogwaiWebRTCCueLayout:layout}})}),
-  peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],layoutSent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;},sendLayout(v){this.layoutSent.push(v);return true;}};sessions.push(session);return session;}}});
+  MSIE:{loadOrCreateKey:async()=>"same-enrolled-key"},signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true,mogwaiWebRTCCueLayout:layout,mogwaiWebRTCPlayback:media}})}),
+  peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],layoutSent:[],playbackSent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;},sendLayout(v){this.layoutSent.push(v);return true;},sendPlayback(v,e){this.playbackSent.push([v,e]);return true;}};sessions.push(session);return session;}}});
  return {fields,sessions,timers,events,storage,visibility(v){document.visibilityState=v;events.visibilitychange();},tick:()=>new Promise(setImmediate)};
 }
 test("compact cue toggles a single confirmed state and prevents duplicate taps or optimistic updates",async()=>{
@@ -234,4 +234,17 @@ test("full screen and normal view are distinct confirmed layout controls",async(
  s.opts.onCue(state);assert.equal(panel.hidden,false);full.onclick();full.onclick();assert.deepEqual(s.layoutSent,["full"]);assert.deepEqual(s.sent,[]);assert.equal(normal.disabled,true);
  s.opts.onCue({...state,layout:"full",layoutSequence:1});assert.equal(normal.disabled,false);assert.equal(f.fields["headless-cue-toggle"].disabled,false);normal.onclick();assert.deepEqual(s.layoutSent,["full","normal"]);
  s.opts.onCue({...state,layoutSequence:2});assert.equal(full.disabled,false);s.opts.onCue({paired:false,cue:"standby",pairEpoch:null,layout:"normal",layoutSequence:0});assert.equal(panel.hidden,true);
+});
+
+test("phone displays actual player state rather than a cue; command waits for observed state",async()=>{
+ const f=compactFixture(new Map(),true,true);await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0],button=f.fields["headless-cue-toggle"],out=f.fields["headless-cue-result"];
+ assert.equal(s.opts.media,true);
+ const frame={paired:true,cue:"standby",pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"none",mediaEpoch:null,mediaReady:false,playbackState:"unavailable",playbackSequence:0,playbackCommand:null};
+ s.opts.onCue(frame);assert.equal(button.hidden,true);assert.equal(out.textContent,"WAITING FOR VIDEO");
+ const actual={...frame,mediaRole:"controller",mediaEpoch:"b".repeat(32),mediaReady:true,playbackState:"playing"};
+ s.opts.onCue(actual);assert.equal(out.textContent,"PLAYING");assert.equal(button.textContent,"Pause");
+ button.onclick();button.onclick();assert.deepEqual(s.playbackSent,[["pause",actual.mediaEpoch]]);assert.deepEqual(s.sent,[]);assert.equal(button.disabled,true);
+ s.opts.onCue({...actual,playbackSequence:1,playbackCommand:"pause"});assert.equal(out.textContent,"PLAYING");assert.equal(button.disabled,true);
+ s.opts.onCue({...actual,playbackState:"paused",playbackSequence:1,playbackCommand:"pause"});assert.equal(out.textContent,"PAUSED");assert.equal(button.textContent,"Play");assert.equal(button.disabled,false);
+ s.opts.onCue({...actual,playbackState:"playing",playbackSequence:1,playbackCommand:"pause"});assert.equal(button.textContent,"Pause");
 });
