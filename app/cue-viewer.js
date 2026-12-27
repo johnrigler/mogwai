@@ -16,7 +16,7 @@
   }
   // Use only a fresh, confirmed change in the existing paired cue state.
   // Arming, reconnecting, repeated heartbeats and replacing a player never
-  // play an old cue. Closing the viewer or dropping either peer disarms it.
+  // play an old cue. A lost peer suspends control; the first fresh paired state is a baseline. Closing the local viewer disarms it.
   function createControl({visible,apply,changed=()=>{}}){
     let cue=null,ready=false,armed=false;
     const state=()=>({cue,ready,armed,canArm:!!cue&&ready&&visible()});
@@ -26,8 +26,8 @@
     function observe(value){
       const prior=cue;
       cue=(value==="go"||value==="standby")?value:null;
-      if(!cue||!visible())armed=false;
-      if(armed&&prior&&cue!==prior){
+      if(!visible())armed=false;
+      if(armed&&prior&&cue&&cue!==prior){
         try{apply(cue);}catch{armed=false;}
       }
       render();
@@ -57,12 +57,12 @@
     changed(s){
       arm.disabled=!s.armed&&!s.canArm;
       arm.textContent=s.armed?"Disable phone control":"Enable phone control";
-      connection.textContent=s.armed?"Phone control enabled: Go plays; Standby pauses.":
+      connection.textContent=s.armed?(s.cue?"Phone control enabled: Go plays; Standby pauses.":"Phone control waiting for the other device to reconnect."):
         s.cue?"Both devices connected. Load a video and enable phone control.":"Connect both devices to enable phone control.";
     }
   });
   // The authenticated cue UI is the only producer of these confirmed values.
-  root.MogwaiCueViewer=Object.freeze({observe:controller.observe});
+  root.MogwaiCueViewer=Object.freeze({observe:controller.observe,disarm:controller.disarm});
   function youtubeAPI(){
     if(root.YT?.Player)return Promise.resolve();
     if(!apiPromise)apiPromise=new Promise((resolve,reject)=>{

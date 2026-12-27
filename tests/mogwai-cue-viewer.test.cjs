@@ -12,9 +12,9 @@ test("fresh confirmed Go and Standby only operate an explicitly enabled ready vi
  assert.equal(c.toggle(),false);c.observe("go");assert.equal(c.toggle(),false);
  c.setReady(true);assert.equal(c.toggle(),true);assert.deepEqual(actions,[]);
  c.observe("go");c.observe("standby");c.observe("standby");c.observe("go");assert.deepEqual(actions,["standby","go"]);
- c.observe(null);assert.equal(c.state().armed,false);c.observe("standby");c.observe("go");assert.deepEqual(actions,["standby","go"]);
- assert.equal(c.toggle(),true);visible=false;c.observe("standby");assert.equal(c.state().armed,false);
- visible=true;c.observe("go");assert.deepEqual(actions,["standby","go"]);
+ c.observe(null);assert.equal(c.state().armed,true);c.observe("standby");assert.deepEqual(actions,["standby","go"]);c.observe("go");assert.deepEqual(actions,["standby","go","go"]);
+ visible=false;c.observe("standby");assert.equal(c.state().armed,false);
+ visible=true;c.observe("go");assert.deepEqual(actions,["standby","go","go"]);
 });
 test("loading another video disarms and transport reconnect does not replay",()=>{
  let actions=[];const c=createControl({visible:()=>true,apply:v=>actions.push(v)});

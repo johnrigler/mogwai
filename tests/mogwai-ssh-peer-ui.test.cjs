@@ -216,10 +216,14 @@ test("compact cue toggles a single confirmed state and prevents duplicate taps o
  s.opts.onCue({paired:true,cue:"standby"});assert.equal(b.disabled,true);s.opts.onCue({paired:true,cue:"go"});assert.equal(output.textContent,"GO");assert.equal(b.disabled,false);assert.equal(b.textContent,"Switch to Standby");
  s.opts.onCue({paired:false,cue:"standby"});assert.equal(b.disabled,true);assert.equal(output.textContent,"WAITING");f.fields["headless-stop"].onclick();assert.equal(f.storage.size,0);
 });
-test("compact pause/reopen reconnects with existing key, rejects old cue frames, and never replays a tap",async()=>{
+test("compact background app switch preserves lease and waits for fresh heartbeat before any cue",async()=>{
  const f=compactFixture();await f.fields["headless-heartbeat"].onclick();const first=f.sessions[0],b=f.fields["headless-cue-toggle"],out=f.fields["headless-cue-result"];
- first.opts.onCue({paired:true,cue:"standby"});b.onclick();assert.deepEqual(first.sent,["go"]);f.visibility("hidden");assert.equal(first.phase,"closed");assert.equal(b.disabled,true);
- first.opts.onCue({paired:true,cue:"go"});assert.equal(out.textContent,"WAITING");f.visibility("visible");await f.tick();assert.equal(f.sessions.length,2);const second=f.sessions[1];assert.deepEqual(second.sent,[]);assert.equal(b.disabled,true);
- second.opts.onCue({paired:true,cue:"go"});assert.equal(out.textContent,"GO");f.events.pagehide();assert.equal(f.storage.get("mogwai.cue.live.v1"),"1");
+ first.opts.onHeartbeat({value:1,sequence:1,generatedAt:100});first.opts.onCue({paired:true,cue:"standby"});b.onclick();assert.deepEqual(first.sent,["go"]);f.visibility("hidden");assert.equal(first.phase,"heartbeat");assert.equal(b.disabled,true);
+ first.opts.onCue({paired:true,cue:"go"});assert.equal(out.textContent,"WAITING");f.visibility("visible");await f.tick();assert.equal(f.sessions.length,1);
+ first.opts.onCue({paired:true,cue:"go"});assert.equal(b.disabled,true);
+ first.opts.onHeartbeat({value:2,sequence:2,generatedAt:100});first.opts.onCue({paired:true,cue:"go"});assert.equal(b.disabled,true);
+ first.opts.onHeartbeat({value:3,sequence:3,generatedAt:103});first.opts.onCue({paired:true,cue:"go"});assert.equal(out.textContent,"GO");assert.equal(b.disabled,false);assert.deepEqual(first.sent,["go"]);
+ f.visibility("hidden");first.phase="closed";first.opts.onStatus("Peer disconnected.");f.visibility("visible");await f.tick();assert.equal(f.sessions.length,2);const second=f.sessions[1];assert.deepEqual(second.sent,[]);assert.equal(b.disabled,true);
+ first.opts.onCue({paired:true,cue:"standby"});assert.equal(b.disabled,true);second.opts.onCue({paired:true,cue:"go"});assert.equal(out.textContent,"GO");f.events.pagehide();assert.equal(f.storage.get("mogwai.cue.live.v1"),"1");
  const g=compactFixture(f.storage);await g.tick();assert.equal(g.sessions.length,1);assert.deepEqual(g.sessions[0].sent,[]);assert.equal(g.fields["headless-cue-toggle"].disabled,true);g.sessions[0].opts.onCue({paired:true,cue:"standby"});assert.equal(g.fields["headless-cue-result"].textContent,"STANDBY");g.fields["headless-stop"].onclick();assert.equal(g.storage.size,0);
 });

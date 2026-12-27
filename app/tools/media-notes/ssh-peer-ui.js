@@ -4,7 +4,7 @@
                  schedule=setTimeout,cancel=clearTimeout,now=Date.now}){
     const $=id=>document.getElementById("headless-"+id);
     let active=null,generation=0,aborter=null,connecting=false,liveWanted=false,retryTimer=null,retries=0,freshTimer=null;
-    let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0;
+    let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0,resumeCuePending=false;
     const retryDelays=[3000,8000,15000,30000,70000];
     const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
     let cueFreshAt=null, confirmedCue=null, pendingCue=null, pendingTimer=null;
@@ -126,7 +126,7 @@
       if(!window.navigator?.wakeLock?.request){keepAwake.disabled=true;setWakeStatus("Screen wake lock not available on this browser.");}
     }
     function resetTransport(status,keepLive=false){
-      cueFreshAt=null;lastVisibleBeat=null;renderCue();
+      cueFreshAt=null;lastVisibleBeat=null;resumeCuePending=false;renderCue();
       generation++;connecting=false;const old=active;active=null;old?.stop();aborter?.abort();aborter=null;
       clearRetry();clearFresh();clearNotice();
       if($("start"))$("start").disabled=keepLive;$("stop").disabled=!keepLive;if($("connect"))$("connect").disabled=true;if($("auto"))$("auto").disabled=keepLive;enableHeartbeat(!keepLive);
@@ -135,6 +135,7 @@
     }
     function close(status="Session closed."){
       liveWanted=false;retries=0;releaseWake();resetTransport(status);
+      if(compact)try{window.MogwaiCueViewer?.disarm();}catch{}
     }
     function scheduleRetry(){
       if(!liveWanted||active||connecting||retryTimer!==null)return;
@@ -205,7 +206,7 @@
         if(ticket!==generation)return;
         $("status").textContent="Creating secure WebRTC offer…";
         active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,
-          onCue:state=>{if(ticket===generation&&liveWanted&&visible()){cueFreshAt=now();renderCue(state);}},
+          onCue:state=>{if(ticket===generation&&liveWanted&&visible()&&!resumeCuePending){cueFreshAt=now();renderCue(state);}},
           onDiagnosticReady:()=>{if(ticket===generation){diagnosticStatus("Authenticated diagnostic channel ready.");flushDiagnostics();}},
           onDiagnosticResult:ack=>{if(ticket===generation){if(ack.stored)diagnosticStored++;diagnosticStatus(ack.stored?"Private diagnostics saved by rigler.org: "+diagnosticStored:"Diagnostic sample rejected or storage unavailable.");}},
           onStatus:status=>{
@@ -219,6 +220,7 @@
             // transport, but do not label them live until the remote time
             // approaches where our last visible reading would now be.
             if(minFreshTime!==null&&beat.generatedAt<minFreshTime)return;
+            resumeCuePending=false;
             if(cueEnabled&&cueFreshAt!==null&&now()-cueFreshAt>6500)renderCue();
             flushDiagnostics();clearFresh();if(noticesEnabled)renderNotice(beat);else clearNotice();retries=0;lastVisibleBeat={generatedAt:beat.generatedAt,receivedAt:now()};
             if(compact&&!confirmedCue)renderCue();
@@ -255,12 +257,13 @@
     function visibilityChanged(){
       if(!visible())renderCue();
       if(!liveWanted)return;
-      // Compact Communication does not need a background lease. Reopen a
-      // fresh signed session on return; never accept pre-sleep cue frames.
+      // A short app switch should retain the existing authenticated lease.
+      // If Android freezes it, reconnect with the same enrolled key on return.
+      // Render no queued cues until a fresh heartbeat confirms the resumed path.
       if(compact){
-        if(!visible()){resetTransport("Paused while away. Reconnecting on return.",true);return;}
-        if(!active&&!connecting&&online())connect(false,true,true);
-        return;
+        if(!visible())resumeCuePending=true;
+        else if(!active&&!connecting&&online()){clearRetry();connect(false,true,true);return;}
+        else if(active){resumeCuePending=true;renderCue();}
       }
       active?.refreshHeartbeatDeadline?.();
       if(!visible()){
@@ -279,7 +282,7 @@
         // is no clock reference for distinguishing queued readings. Begin
         // a fresh authenticated session instead of calling a backlog live.
         if(!lastVisibleBeat){failed("No fresh heartbeat after resume.");return;}
-        minFreshTime=lastVisibleBeat.generatedAt+Math.max(0,Math.floor((now()-lastVisibleBeat.receivedAt)/1000)-2);
+        minFreshTime=lastVisibleBeat.generatedAt+Math.max(compact?1:0,Math.floor((now()-lastVisibleBeat.receivedAt)/1000)-2);
         const ticket=generation;
         freshTimer=schedule(()=>{freshTimer=null;if(ticket===generation&&liveWanted&&visible())failed("No fresh heartbeat after resume.");},10000);
       }
