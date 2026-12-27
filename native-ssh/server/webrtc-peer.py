@@ -77,6 +77,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
     layout_mode = False
     media_mode = False
     video_mode = False
+    open_video = False
     last_video_action = 0.0
     last_media_action = 0.0
     last_media_report = 0.0
@@ -139,7 +140,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
             while channel.readyState == "open" and not finished.is_set():
                 active = time.monotonic()-last_ack < HEARTBEAT_ACK_TIMEOUT and sent_sequence-ack_sequence < HEARTBEAT_MAX_PENDING
                 try:
-                    state = cue(("video-" if video_mode else "media-" if media_mode else "layout-" if layout_mode else "") + ("poll" if active else "leave"))
+                    state = cue(("video-open-" if open_video else "video-" if video_mode else "media-" if media_mode else "layout-" if layout_mode else "") + ("poll" if active else "leave"))
                 except (OSError,ValueError,TypeError):
                     state = {"paired": False, "cue": "standby"}
                     if layout_mode:state.update({"pairEpoch":None,"layout":"normal","layoutSequence":0})
@@ -152,7 +153,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                 await asyncio.sleep(.25)
         finally:
             try:
-                cue("video-leave" if video_mode else "media-leave" if media_mode else "layout-leave" if layout_mode else "leave")
+                cue("video-open-leave" if open_video else "video-leave" if video_mode else "media-leave" if media_mode else "layout-leave" if layout_mode else "leave")
             except (OSError,ValueError,TypeError):
                 pass
 
@@ -183,7 +184,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
 
         @channel.on("message")
         def message(raw):
-            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count, notice_mode, cue_mode, layout_mode, media_mode, cue_task, last_cue_action, last_media_action, last_media_report, video_mode, last_video_action
+            nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count, notice_mode, cue_mode, layout_mode, media_mode, cue_task, last_cue_action, last_media_action, last_media_report, video_mode, last_video_action, open_video
             try:
                 if live_heartbeat:
                     if not session or not session.authorized or not isinstance(raw,str) or len(raw)>1024:
@@ -219,8 +220,8 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                         if now-last_ack<HEARTBEAT_ACK_TIMEOUT and now-last_video_action>=.25:
                             last_video_action=now
                             try:
-                                if kind=="video-request":cue("video-request",epoch,video_id=value["id"])
-                                else:cue("video-"+value["status"],epoch,video_sequence=value["sequence"])
+                                if kind=="video-request":cue("video-open-request" if open_video else "video-request",epoch,video_id=value["id"])
+                                else:cue(("video-open-" if open_video else "video-")+value["status"],epoch,video_sequence=value["sequence"])
                             except (OSError,ValueError,TypeError):pass
                         return
                     if media_mode and isinstance(value,dict) and value.get("type") in ("media-report","media-release","media-command"):
@@ -296,8 +297,10 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                                     {"schema": SCHEMA, "type": "heartbeat-live-cue"},
                                     {"schema": SCHEMA, "type": "heartbeat-live-cue-layout"},
                                     {"schema": SCHEMA, "type": "heartbeat-live-media"},
-                                    {"schema": SCHEMA, "type": "heartbeat-live-video"})):
-                        video_mode=value["type"]=="heartbeat-live-video"
+                                    {"schema": SCHEMA, "type": "heartbeat-live-video"},
+                                    {"schema": SCHEMA, "type": "heartbeat-live-video-open"})):
+                        open_video=value["type"]=="heartbeat-live-video-open"
+                        video_mode=value["type"]=="heartbeat-live-video" or open_video
                         media_mode=value["type"]=="heartbeat-live-media" or video_mode
                         layout_mode=value["type"]=="heartbeat-live-cue-layout" or media_mode
                         cue_mode=value["type"]=="heartbeat-live-cue" or layout_mode

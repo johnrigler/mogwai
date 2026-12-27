@@ -317,3 +317,17 @@ test("compact restored from hidden or offline recovers saved intent without manu
  s.opts.onHeartbeat({value:2,sequence:2,generatedAt:120});s.opts.onCue({paired:true,cue:"standby"});assert.equal(f.fields["headless-cue-result"].textContent,"STANDBY");
  f.fields["headless-stop"].onclick();f.events.focus();await f.tick();assert.equal(f.sessions.length,1);
 });
+
+test("paired open-video button is enabled before either player exists",async()=>{
+ const f=compactFixture(new Map(),true,true,{youtubeId:require("../app/cue-viewer").youtubeId});await f.fields["headless-heartbeat"].onclick();
+ const s=f.sessions[0],button=f.fields["headless-video-load"],input=f.fields["cue-video-url"],play=f.fields["headless-cue-toggle"];
+ const blank={paired:true,cue:"standby",pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"none",mediaEpoch:null,mediaReady:false,playbackState:"unavailable",playbackSequence:0,playbackCommand:null,videoOpen:true,videoReady:true,videoSequence:0,videoStatus:"none",videoId:null};
+ s.opts.onCue(blank);assert.equal(button.disabled,false);assert.equal(play.hidden,true);
+ input.value="https://youtu.be/abcdefghijk";button.onclick();button.onclick();
+ assert.deepEqual(s.videoSent,[["abcdefghijk",blank.pairEpoch.slice(0,32)]]);assert.equal(button.disabled,true);
+ const pending={...blank,mediaRole:"controller",mediaEpoch:"b".repeat(32),videoSequence:1,videoStatus:"pending"};
+ s.opts.onCue(pending);assert.equal(button.disabled,true);assert.equal(play.hidden,true);
+ s.opts.onCue({...pending,videoStatus:"loaded",mediaReady:true,playbackState:"ready"});
+ assert.equal(button.disabled,false);assert.equal(play.textContent,"Play");
+ s.opts.onCue({paired:false,cue:"standby"});assert.equal(button.disabled,true);
+});

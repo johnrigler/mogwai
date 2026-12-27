@@ -157,3 +157,49 @@ test("sleep preserves the locally enabled viewer but rebases playback and video 
  c.observe("go",{...base,playbackSequence:2,playbackCommand:"play",videoSequence:1,videoStatus:"pending",videoId:"abcdefghijk"},tx);
  assert.deepEqual(actions,["play"]);assert.deepEqual(video,[]);c.disarm();assert.equal(c.state().armed,false);
 });
+
+test("paired open-video loads an empty Chromebook exactly once without a local arm click",()=>{
+ const requests=[],reports=[],play=[];
+ const c=createControl({visible:()=>true,apply:()=>{},openVideo:(...v)=>requests.push(v),applyPlayback:v=>play.push(v),snapshotPlayback:()=>"ready"});
+ const tx={report:(s,e)=>(reports.push([s,e]),true),release:()=>true,video:()=>true};
+ const blank={paired:true,pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"none",mediaEpoch:null,mediaReady:false,playbackState:"unavailable",playbackSequence:0,videoOpen:true,videoReady:true,videoSequence:0,videoStatus:"none",videoId:null};
+ c.observe("standby",blank,tx);
+ const request={...blank,mediaRole:"host",mediaEpoch:"b".repeat(32),videoSequence:1,videoStatus:"pending",videoId:"abcdefghijk"};
+ c.observe("standby",request,tx);c.observe("standby",request,tx);
+ assert.deepEqual(requests,[["abcdefghijk",1,request.mediaEpoch]]);
+ assert.equal(c.state().armed,true);assert.equal(c.state().ready,false);assert.equal(reports.length,0);
+ c.setReady(true,true);
+ assert.deepEqual(reports.at(-1),["ready",request.mediaEpoch]);
+ assert.equal(c.reportVideo("loaded",1,request.mediaEpoch),true);
+ c.suspend();c.observe("standby",request,tx);
+ assert.equal(requests.length,1);assert.deepEqual(play,[]);
+});
+
+test("first paired remote link creates the actual viewer from an empty page, cues but never autoplays",async()=>{
+ const vm=require("node:vm"),fields=new Map(),callbacks={},reports=[],playerActions=[];
+ function element(id){
+  if(!fields.has(id))fields.set(id,{dataset:{},addEventListener(type,fn){callbacks[id+":"+type]=fn;},replaceChildren(){},append(frame){this.frame=frame;},toggleAttribute(){},hasAttribute(){return false;}});
+  return fields.get(id);
+ }
+ element("mogwai-main").dataset.section="watch";
+ const doc={visibilityState:"visible",getElementById:element,createElement:()=>({}),addEventListener(){}};
+ const ctx={URL,URLSearchParams,setTimeout,clearTimeout,location:{origin:"https://example.org"},document:doc,
+ MutationObserver:class{observe(){}},YT:{Player:class{
+  constructor(frame,{events}){this.events=events;this.id=new URL(frame.src).pathname.split("/").at(-1);this.state=-1;queueMicrotask(()=>events.onReady({target:this}));}
+  getVideoUrl(){return "https://youtu.be/"+this.id;}
+  getPlayerState(){return this.state;}
+  cueVideoById(id){this.id=id;this.state=5;playerActions.push(["cue",id]);this.events.onStateChange({data:5});}
+  playVideo(){playerActions.push(["play"]);}
+ }}};
+ vm.runInNewContext(fs.readFileSync(require.resolve("../app/cue-viewer"),"utf8"),ctx);
+ const transport={report:()=>true,release:()=>true,video:(...v)=>(reports.push(v),true)};
+ const base={paired:true,pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"none",mediaEpoch:null,mediaReady:false,playbackState:"unavailable",playbackSequence:0,videoOpen:true,videoReady:true,videoSequence:0,videoStatus:"none",videoId:null};
+ ctx.MogwaiCueViewer.observe("standby",base,transport);
+ const request={...base,mediaRole:"host",mediaEpoch:"b".repeat(32),videoSequence:1,videoStatus:"pending",videoId:"abcdefghijk"};
+ ctx.MogwaiCueViewer.observe("standby",request,transport);
+ await new Promise(setImmediate);
+ assert.equal(new URL(element("cue-video-player").frame.src).searchParams.get("autoplay"),"0");
+ assert.deepEqual(playerActions,[["cue","abcdefghijk"]]);
+ assert.deepEqual(reports.at(-1),["loaded",1,request.mediaEpoch]);
+ assert.equal(element("cue-video-url").value,"https://youtu.be/abcdefghijk");
+});

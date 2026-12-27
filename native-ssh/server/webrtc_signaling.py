@@ -275,11 +275,14 @@ MEDIA_OPERATIONS=("media-poll","media-leave","media-release","media-play","media
 
 VIDEO_OPERATIONS=("video-poll","video-leave","video-request","video-loaded","video-error")
 VIDEO_TTL=25
+OPEN_VIDEO_OPERATIONS=tuple(v.replace("video-","video-open-",1) for v in VIDEO_OPERATIONS)
 
 def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=None, video_id=None, video_sequence=None):
     import re
-    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal")+MEDIA_OPERATIONS+VIDEO_OPERATIONS:
+    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal")+MEDIA_OPERATIONS+VIDEO_OPERATIONS+OPEN_VIDEO_OPERATIONS:
         raise ValueError("Invalid cue operation")
+    open_video = action.startswith("video-open-")
+    if open_video: action=action.replace("video-open-","video-",1)
     video = action.startswith("video-")
     media = video or action.startswith("media-")
     extended = media or action.startswith("layout-")
@@ -373,7 +376,7 @@ def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=No
         if media:
             reply.update(_media_state(root,epoch,slot,paired,operation,media_epoch))
         if video:
-            reply.update(_video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_sequence,reply,now))
+            reply.update(_video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_sequence,reply,now,open_video))
         return reply
 
 
@@ -413,6 +416,8 @@ def _media_state(root,epoch,slot,paired,operation,media_epoch):
                 state.update(host=slot,mediaEpoch=os.urandom(16).hex(),hostReady=False,playbackState=actual)
             elif state["host"]==slot and media_epoch==state["mediaEpoch"]:
                 state.update(hostReady=True,playbackState=actual)
+        elif operation=="reserve-other" and state["host"] is None:
+            state.update(host="2" if slot=="1" else "1",mediaEpoch=os.urandom(16).hex())
         elif operation=="release" and state["host"]==slot and media_epoch==state["mediaEpoch"]:
             state=neutral.copy()
         elif (operation in ("play","pause") and state["hostReady"] and state["host"]!=slot and
@@ -435,13 +440,13 @@ def _media_state(root,epoch,slot,paired,operation,media_epoch):
             "playbackSequence":state["playbackSequence"],"playbackCommand":state["playbackCommand"]}
 
 
-def _video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_sequence,media,now):
+def _video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_sequence,media,now,open_video=False):
     """Private one-slot video request, bound to the current pair and player.
     Only both capable members may use it; only the explicit host sees the ID.
     An acknowledgment clears the ID; disconnect/expiry invalidates the request.
     """
     import re
-    path=root/"cue-video-v1.json"
+    path=root/("cue-video-open-v1.json" if open_video else "cue-video-v1.json")
     current_epoch=media["mediaEpoch"]
     neutral={"pairEpoch":epoch,"mediaEpoch":current_epoch,"peers":[],"sequence":0,
              "status":"none","id":None,"deadline":0}
@@ -467,7 +472,15 @@ def _video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_seq
         state["peers"]=sorted(state["peers"]+[slot])
     if state["status"]=="pending" and not now<state["deadline"]<=now+VIDEO_TTL:
         state.update(status="error",id=None,deadline=0)
-    ready=paired and media["mediaReady"] and len(state["peers"])==2
+    ready=paired and (open_video or media["mediaReady"]) and len(state["peers"])==2
+    # New peers explicitly permit selecting a video on the paired device.
+    # Reserve the other device as host only for a fresh request, never on poll.
+    if (ready and open_video and operation=="request" and media["mediaRole"]=="none"
+        and media_epoch==epoch[:32] and state["status"]!="pending"):
+        media.update(_media_state(root,epoch,slot,paired,"reserve-other",None))
+        current_epoch=media["mediaEpoch"]
+        state.update(mediaEpoch=current_epoch)
+        media_epoch=current_epoch
     if ready and media_epoch==current_epoch:
         if operation=="request" and media["mediaRole"]=="controller" and state["status"]!="pending":
             if state["sequence"]>=2**31-1:raise ValueError("Video sequence exhausted")

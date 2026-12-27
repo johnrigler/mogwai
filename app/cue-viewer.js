@@ -19,8 +19,8 @@
   // play an old cue. A lost peer suspends control; the first fresh paired state is a baseline. Closing the local viewer disarms it.
   const MEDIA_STATES=["playing","paused","buffering","ready","ended"];
   function playbackState(n){return ({[-1]:"ready",0:"ended",1:"playing",2:"paused",3:"buffering",5:"ready"})[n]||null;}
-  function createControl({visible,preserveOnHide=()=>false,apply,applyLayout=()=>{},applyPlayback=()=>{},applyVideo=()=>{},snapshotPlayback=()=>null,snapshotLayout=()=>null,changed=()=>{},now=Date.now}){
-    let cue=null,ready=false,armed=false,epoch=null,layoutSequence=null;
+  function createControl({visible,preserveOnHide=()=>false,apply,applyLayout=()=>{},applyPlayback=()=>{},applyVideo=()=>{},allowOpen=visible,openVideo=applyVideo,snapshotPlayback=()=>null,snapshotLayout=()=>null,changed=()=>{},now=Date.now}){
+    let cue=null,ready=false,armed=false,opening=false,epoch=null,layoutSequence=null;
     let layoutMeta=null,lastLayoutReport=null,lastLayoutReportAt=-Infinity;
     let mediaMeta=null,mediaTransport=null,mediaEpoch=null,playbackSequence=null,videoSequence=0,lastReport=null,lastReportAt=-Infinity;
     const state=()=>({cue,ready,armed,mediaRole:mediaMeta?.mediaRole??null,mediaReady:mediaMeta?.mediaReady===true,
@@ -29,6 +29,7 @@
     function syncPlayback(force=false){
       if(!mediaMeta?.paired||!mediaTransport)return;
       const role=mediaMeta.mediaRole,hostEpoch=mediaMeta.mediaEpoch;
+      if(role==="host"&&opening)return;
       if(role==="host"&&(!armed||!ready||!visible())){
         mediaTransport.release(hostEpoch);return;
       }
@@ -52,12 +53,12 @@
       if(!force&&key===lastLayoutReport&&now()-lastLayoutReportAt<500)return;
       if(mediaTransport.layout(actual)){lastLayoutReport=key;lastLayoutReportAt=now();}
     }
-    function disarm(){armed=false;syncPlayback(true);render();}
-    function setReady(value){ready=value===true;disarm();}
+    function disarm(){opening=false;armed=false;syncPlayback(true);render();}
+    function setReady(value,keepArm=false){ready=value===true;if(keepArm&&armed){opening=!ready;syncPlayback(true);render();}else disarm();}
     function suspend(){
       // A sleeping viewer keeps the local permission but not the session
       // baseline. No queued command may cross the sleep boundary.
-      cue=null;epoch=null;layoutSequence=null;layoutMeta=null;lastLayoutReport=null;lastLayoutReportAt=-Infinity;
+      opening=false;cue=null;epoch=null;layoutSequence=null;layoutMeta=null;lastLayoutReport=null;lastLayoutReportAt=-Infinity;
       mediaMeta=null;mediaTransport=null;mediaEpoch=null;playbackSequence=null;videoSequence=0;lastReport=null;lastReportAt=-Infinity;
       render();
     }
@@ -90,7 +91,12 @@
       }
       if(sameMedia&&previousPlaybackSequence!==null&&playbackSequence<previousPlaybackSequence)playbackSequence=previousPlaybackSequence;
       videoSequence=mediaMeta?.videoReady&&Number.isSafeInteger(mediaMeta.videoSequence)?mediaMeta.videoSequence:0;
-      if(armed&&ready&&sameMedia&&mediaMeta.mediaRole==="host"&&mediaMeta.videoReady&&mediaMeta.videoStatus==="pending"&&videoSequence>previousVideoSequence&&idPattern.test(mediaMeta.videoId||"")){
+      const freshOpen=mediaMeta?.videoOpen===true&&samePair&&epoch&&allowOpen()&&mediaMeta.mediaRole==="host"&&mediaMeta.videoReady&&mediaMeta.videoStatus==="pending"&&
+        (!sameMedia||videoSequence>previousVideoSequence)&&idPattern.test(mediaMeta.videoId||"");
+      if(freshOpen){
+        armed=true;opening=!ready;
+        try{openVideo(mediaMeta.videoId,videoSequence,mediaEpoch);}catch{reportVideo("error",videoSequence,mediaEpoch);}
+      }else if(armed&&ready&&sameMedia&&mediaMeta.mediaRole==="host"&&mediaMeta.videoReady&&mediaMeta.videoStatus==="pending"&&videoSequence>previousVideoSequence&&idPattern.test(mediaMeta.videoId||"")){
         try{applyVideo(mediaMeta.videoId,videoSequence,mediaEpoch);}catch{reportVideo("error",videoSequence,mediaEpoch);}
       }
       if(sameMedia&&videoSequence<previousVideoSequence)videoSequence=previousVideoSequence;
@@ -98,7 +104,7 @@
       syncLayout();syncPlayback();render();
     }
     function reportVideo(status,sequence,expectedEpoch){
-      if(!armed||!ready||!visible()||mediaMeta?.mediaRole!=="host"||!mediaMeta.videoReady||
+      if(!armed||(!ready&&!(opening&&status==="error"))||!visible()||mediaMeta?.mediaRole!=="host"||!mediaMeta.videoReady||
         mediaMeta.videoStatus!=="pending"||mediaMeta.videoSequence!==sequence||mediaEpoch!==expectedEpoch)return false;
       return !!mediaTransport?.video?.(status,sequence,expectedEpoch);
     }
@@ -123,6 +129,12 @@
     apply(cue){applyPlayer(cue==="go"?"play":"pause");},
     applyPlayback:applyPlayer,
     applyVideo:selectVideo,
+    allowOpen:()=>doc.visibilityState!=="hidden"&&["watch","communication"].includes(main.dataset.section),
+    openVideo(id,sequence,epoch){
+      if(main.dataset.section!=="watch")root.MogwaiSections?.navigate("#watch");
+      if(controller.state().ready&&player?.cueVideoById)selectVideo(id,sequence,epoch);
+      else load(id,null,{id,sequence,epoch,result:null,cued:false});
+    },
     snapshotPlayback(){try{return playbackState(player?.getPlayerState());}catch{return null;}},
     snapshotLayout(){return exitingNative?null:stage?.hasAttribute("data-expanded")||nativeFull()?"full":"normal";},
     changed(s){
@@ -216,9 +228,9 @@
     }).catch(e=>{apiPromise=null;throw e;});
     return apiPromise;
   }
-  async function load(id,start){
+  async function load(id,start,pending=null){
     const generation=++token;clearTimeout(stateTimer);clearTimeout(layoutTimer);
-    remoteVideo=null;controller.setReady(false);setExpanded(false);
+    remoteVideo=pending;controller.setReady(false,!!pending);setExpanded(false);
     try{player?.destroy();}catch{}
     player=null;shell.replaceChildren();shell.hidden=false;
     status.textContent="Loading YouTube player…";
@@ -239,8 +251,9 @@
       player=new root.YT.Player(frame,{events:{
         onReady(e){
           if(generation!==token)return;
-          player=e.target;controller.setReady(true);
+          player=e.target;controller.setReady(true,!!pending&&remoteVideo===pending);
           status.textContent="Video ready. Press Play on the video.";
+          if(pending&&remoteVideo===pending)selectVideo(pending.id,pending.sequence,pending.epoch);
         },
         onStateChange(e){
           if(generation!==token)return;
@@ -261,7 +274,7 @@
           status.textContent="This video cannot play here. Try another embeddable video.";
         }
       }});
-    }catch(error){if(generation===token){controller.setReady(false);status.textContent=error.message;}}
+    }catch(error){if(generation===token){if(pending&&remoteVideo===pending){pending.result="error";publishVideo();}else controller.setReady(false);status.textContent=error.message;}}
   }
   form.addEventListener("submit",event=>{
     event.preventDefault();

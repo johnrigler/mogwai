@@ -32,9 +32,9 @@
   const MEDIA_FIELDS=["mediaRole","mediaEpoch","mediaReady","playbackState","playbackSequence","playbackCommand"];
   const VIDEO_FIELDS=["videoReady","videoSequence","videoStatus","videoId"];
   const videoId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{11}$/.test(v);
-  function validVideo(v){return typeof v.videoReady==="boolean"&&Number.isSafeInteger(v.videoSequence)&&v.videoSequence>=0&&v.videoSequence<2**31&&
+  function validVideo(v,openVideo=false){return typeof v.videoReady==="boolean"&&Number.isSafeInteger(v.videoSequence)&&v.videoSequence>=0&&v.videoSequence<2**31&&
     ["none","pending","loaded","error"].includes(v.videoStatus)&&(v.videoSequence===0)===(v.videoStatus==="none")&&
-    (v.videoReady?v.mediaReady: v.videoSequence===0)&&
+    (v.videoReady?(openVideo?v.paired:v.mediaReady):v.videoSequence===0)&&
     (v.videoReady&&v.mediaRole==="host"&&v.videoStatus==="pending"?videoId(v.videoId):v.videoId===null);}
   const MEDIA_STATES=["playing","paused","buffering","ready","ended"];
   const mediaEpoch=v=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
@@ -45,7 +45,8 @@
       (v.mediaRole==="none"?v.mediaEpoch===null&&!v.mediaReady&&v.playbackState==="unavailable"&&v.playbackSequence===0:
         v.paired&&mediaEpoch(v.mediaEpoch)&&(v.mediaReady?MEDIA_STATES.includes(v.playbackState):v.playbackState==="unavailable"&&v.playbackSequence===0));
   }
-  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,notices=false,cue=false,layout=false,media=false,video=false,onCue=()=>{},onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
+  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,notices=false,cue=false,layout=false,media=false,video=false,openVideo=false,onCue=()=>{},onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
+    if(openVideo&&!video)throw Error("Open video requires video selection.");
     if(video&&!media)throw Error("Video selection requires playback.");
     if(media&&(!cue||!layout))throw Error("Playback requires the paired layout channel.");
     if(heartbeat&&(!identity||cryptoIdentity))throw Error("Heartbeat requires the enrolled device identity.");
@@ -93,13 +94,13 @@
           phase=heartbeat?"heartbeat":"hostname";
           onStatus(heartbeat?"Peer proof and pin verified; waiting for remote heartbeat.":"Peer proof and pin verified; requesting hostname.");
           if(heartbeat)heartbeatDeadline();
-          reply=heartbeat?{schema,type:cue?(video?"heartbeat-live-video":media?"heartbeat-live-media":layout?"heartbeat-live-cue-layout":"heartbeat-live-cue"):"heartbeat-live"+(diagnostics?"-diagnostic":"")+(notices?"-notice":"")}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
+          reply=heartbeat?{schema,type:cue?(openVideo?"heartbeat-live-video-open":video?"heartbeat-live-video":media?"heartbeat-live-media":layout?"heartbeat-live-cue-layout":"heartbeat-live-cue"):"heartbeat-live"+(diagnostics?"-diagnostic":"")+(notices?"-notice":"")}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
         }else return stop();
         if(phase!=="closed")channel.send(JSON.stringify(reply));
       }else if(phase==="heartbeat"){
-        if(cue&&session.authorized&&(!media||validMedia(value||{}))&&(!video||validVideo(value||{}))&&exact(value,["schema","type","paired","cue",...(layout?["pairEpoch","layout","layoutSequence"]:[]),...(media?MEDIA_FIELDS:[]),...(video?VIDEO_FIELDS:[])])&&value.schema===schema&&value.type==="cue-state"&&
+        if(cue&&session.authorized&&(!media||validMedia(value||{}))&&(!video||validVideo(value||{},openVideo))&&exact(value,["schema","type","paired","cue",...(layout?["pairEpoch","layout","layoutSequence"]:[]),...(media?MEDIA_FIELDS:[]),...(video?VIDEO_FIELDS:[])])&&value.schema===schema&&value.type==="cue-state"&&
            typeof value.paired==="boolean"&&["go","standby"].includes(value.cue)&& (value.paired||value.cue==="standby")&&(!layout||(["full","normal"].includes(value.layout)&&Number.isSafeInteger(value.layoutSequence)&&value.layoutSequence>=0&&value.layoutSequence<2**31&&(value.paired?/^[a-f0-9]{64}$/.test(value.pairEpoch||""):value.pairEpoch===null&&value.layout==="normal"&&value.layoutSequence===0)))){
-          cuePaired=value.paired;onCue(value);return;
+          cuePaired=value.paired;onCue(openVideo?{...value,videoOpen:true}:value);return;
         }
         if(diagnostics&&session.authorized&&exact(value,["schema","type"])&&value.schema===schema&&value.type==="diagnostic-ready"){
           diagnosticReady=true;onDiagnosticReady();return;

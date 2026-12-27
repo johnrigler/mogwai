@@ -243,6 +243,34 @@ class SignalTests(unittest.TestCase):
             fresh=update(2,c,now=127)
             self.assertEqual((fresh["videoReady"],fresh["videoSequence"],fresh["videoId"]),(False,0,None))
 
+    def test_paired_empty_player_accepts_first_video_without_manual_host(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);a,b,c="a"*64,"b"*64,"c"*64
+            def update(slot,req,action="video-open-poll",epoch=None,now=100,**kwargs):
+                return sig.cue_bridge(root,slot,req,action,now,media_epoch=epoch,**kwargs)
+            self.assertFalse(update(1,a)["videoReady"])
+            self.assertFalse(update(2,b)["videoReady"])
+            before=update(1,a)
+            self.assertTrue(before["videoReady"])
+            self.assertEqual(before["mediaRole"],"none")
+            self.assertFalse(before["mediaReady"])
+            self.assertEqual(update(2,b,"video-open-request","0"*32,video_id="abcdefghijk")["mediaRole"],"none")
+            result=update(2,b,"video-open-request",before["pairEpoch"][:32],video_id="abcdefghijk")
+            self.assertEqual((result["mediaRole"],result["mediaReady"],result["videoStatus"],result["videoId"]),("controller",False,"pending",None))
+            epoch=result["mediaEpoch"]
+            host=update(1,a)
+            self.assertEqual((host["mediaRole"],host["videoId"],host["videoSequence"]),("host","abcdefghijk",1))
+            self.assertEqual(update(2,b,"media-play",epoch)["playbackSequence"],0)
+            update(1,a,"media-report-ready",epoch)
+            result=update(1,a,"video-open-loaded",epoch,video_sequence=1)
+            self.assertTrue(result["mediaReady"])
+            self.assertEqual(result["videoStatus"],"loaded")
+            self.assertNotIn("abcdefghijk",(root/"cue-video-open-v1.json").read_text())
+            self.assertEqual(update(2,b,"media-play",epoch)["playbackSequence"],1)
+            update(2,b,"video-open-leave")
+            fresh=update(2,c)
+            self.assertEqual((fresh["videoReady"],fresh["mediaRole"],fresh["videoSequence"]),(False,"none",0))
+
 @unittest.skipUnless(importlib.util.find_spec("aiortc"),"Install aiortc for real WebRTC tests")
 class RealSignaling(unittest.IsolatedAsyncioTestCase):
     async def test_real_signed_hostname(self):
@@ -298,7 +326,10 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
     async def test_real_two_signed_video_peers(self):
         await self._real_two_signed_cue_peers(True,True,True)
 
-    async def _real_two_signed_cue_peers(self,layout,media=False,video=False):
+    async def test_real_paired_open_video_without_host(self):
+        await self._real_two_signed_cue_peers(True,True,True,True)
+
+    async def _real_two_signed_cue_peers(self,layout,media=False,video=False,open_video=False):
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
         server=generate()
         clients=[generate(),generate()]
@@ -320,7 +351,7 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                     if kind=="IDENTITY":ch.send(json.dumps(session.receive_identity(m)))
                     elif kind=="CHALLENGE":ch.send(json.dumps(session.receive_challenge(m)))
                     elif kind=="PROOF":
-                        if session.receive_proof(m):ch.send(json.dumps({"schema":schema,"type":"heartbeat-live-video" if video else "heartbeat-live-media" if media else "heartbeat-live-cue-layout" if layout else "heartbeat-live-cue"}))
+                        if session.receive_proof(m):ch.send(json.dumps({"schema":schema,"type":"heartbeat-live-video-open" if open_video else "heartbeat-live-video" if video else "heartbeat-live-media" if media else "heartbeat-live-cue-layout" if layout else "heartbeat-live-cue"}))
                     elif kind=="heartbeat-result":
                         ch.send(json.dumps({"schema":schema,"type":"heartbeat-ack","sequence":m["sequence"]}))
                     elif kind=="cue-state":queue.put_nowait(m)
@@ -370,6 +401,22 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                         return await asyncio.wait_for(read(),6)
                     def report(ch,actual,epoch):
                         ch.send(json.dumps({"schema":schema,"type":"media-report","state":actual,"epoch":epoch}))
+                    if open_video:
+                        blank=await state(y[2],lambda m:m["videoReady"] and m["mediaRole"]=="none")
+                        y[1].send(json.dumps({"schema":schema,"type":"video-request","epoch":blank["pairEpoch"][:32],"id":"abcdefghijk"}))
+                        host=await state(x[2],lambda m:m["videoStatus"]=="pending" and m["mediaRole"]=="host")
+                        self.assertEqual(host["videoId"],"abcdefghijk")
+                        self.assertFalse(host["mediaReady"])
+                        controller=await state(y[2],lambda m:m["videoStatus"]=="pending")
+                        self.assertIsNone(controller["videoId"])
+                        report(x[1],"ready",host["mediaEpoch"])
+                        await state(y[2],lambda m:m["mediaReady"])
+                        x[1].send(json.dumps({"schema":schema,"type":"video-result","epoch":host["mediaEpoch"],"sequence":1,"status":"loaded"}))
+                        await state(y[2],lambda m:m["videoStatus"]=="loaded")
+                        self.assertIsNone(json.loads((Path(d)/"cue-video-open-v1.json").read_text())["id"])
+                        await x[0].close()
+                        await expect(y[2],False,"standby")
+                        return
                     report(x[1],"playing",None)
                     initial=await state(x[2],lambda m:m["mediaRole"]=="host" and not m["mediaReady"])
                     epoch=initial["mediaEpoch"]
