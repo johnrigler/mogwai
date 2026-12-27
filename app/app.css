@@ -24,8 +24,7 @@ main{padding-top:24px}.send-panel h1{font-size:26px;line-height:1.2;letter-spaci
 
 #inbox-select{width:100%;min-width:0;background:#10181f;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:10px;font:14px system-ui}#daisy-write-panel{margin-top:16px}#daisy-write-panel button{margin-top:8px}
 
-/* Each launcher choice is a complete, visual banner, with original CSS-only
-   artwork. No external logo, tracking request, or remote asset is needed. */
+/* Launcher banners use local artwork, with no remote requests. */
 .launcher .tool-grid{grid-auto-rows:1fr}
 .launcher .tool-grid.single-choice{grid-template-columns:minmax(0,1fr)}
 .launcher .tool-tile{
@@ -53,6 +52,15 @@ main{padding-top:24px}.send-panel h1{font-size:26px;line-height:1.2;letter-spaci
 .launcher .tool-tile[data-banner-theme="media"]{--banner-base:#543148;--banner-accent:#a76482;--banner-shape:#e9a7bf}
 .launcher .tool-tile[data-banner-theme="studio"]{--banner-base:#3b2859;--banner-accent:#8069aa;--banner-shape:#cab2ed}
 .launcher .tool-tile[data-banner-theme="world"]{--banner-base:#44355a;--banner-accent:#9977ac;--banner-shape:#d5b5e4}
+.launcher #lantern-launch {
+  align-items:center;
+  min-height:174px;
+  background:#fff url("lantern-zork.png") center calc(50% + 12px) / min(100%, 330px) auto no-repeat;
+  color:#18222b;
+  border-color:#b9a57b;
+}
+.launcher #lantern-launch::before, .launcher #lantern-launch::after {content:none}
+.launcher #lantern-launch strong {text-shadow:none; margin-bottom:min(55%, 156px)}
 .launcher .tool-tile[data-banner-theme="security"]{--banner-base:#26485a;--banner-accent:#5893a3;--banner-shape:#a2ecdf}
 .launcher .tool-tile[data-banner-theme="voxel"]{
   --banner-base:#263c69;--banner-accent:#7b8d46;--banner-shape:#c1d071;

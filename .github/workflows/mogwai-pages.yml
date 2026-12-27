@@ -34,7 +34,7 @@ jobs:
           cp app/index.html app/app.css app/menu.css app/menu.js app/app.js app/core.js app/targets.js \
              app/user-data.js app/inbox.js app/share-auth.js app/tool-registry.js app/home-launcher.js app/sections.js app/cue-viewer.js app/watch-scenes.js app/sw.js \
              app/manifest.webmanifest app/icon.svg app/icon-192.png \
-             app/icon-512.png app/qr-scan.js app/qr-scan.css _pages/app/
+             app/icon-512.png app/lantern-zork.png app/qr-scan.js app/qr-scan.css _pages/app/
           mkdir -p _pages/tools/recast
           cp tools/recast/storage.js _pages/tools/recast/
           cp app/vendor/jsQR.js app/vendor/jsQR.LICENSE.txt _pages/app/vendor/
