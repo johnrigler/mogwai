@@ -62,6 +62,13 @@ function controller(share, options = {}) {
     localStorage: makeStorage(storage), sessionStorage: makeStorage(session), addEventListener(type, handler) {events[type] = handler;}});
   ctx.window = ctx;
   if(options.shareAuth)ctx.MogwaiShareAuth=options.shareAuth;
+  if(options.watch) {
+    ctx.Event=Event;
+    ctx.MogwaiSections={navigate:hash=>options.watch.push(hash)};
+    nodes.get("cue-video-url").dispatchEvent=()=>{};
+    nodes.get("cue-video-form").requestSubmit=()=>options.watch.push("local");
+    nodes.get("headless-video-load").click=()=>options.watch.push("remote");
+  }
   vm.runInContext(core + "\n" + userData + "\n" + daisyStorage + "\n" + inbox + "\n" + app, ctx);
   return {nodes, navigations, storage, session, history, events, location};
 }
@@ -84,6 +91,25 @@ test("a fresh YouTube share stays in Mogwai before metadata, and never redispatc
   assert.equal(controller(null,{storage:[...ui.storage]}).nodes.get("inbox-count").textContent,"1");
 });
 
+test("YouTube shares offer both watch destinations without dispatching on receipt", () => {
+  const watch=[],shared={text:"Title "+short+"?t=1m30s&si=tracking"};
+  const ui=controller(shared,{watch,fetch:()=>assert.fail("No metadata request")});
+  const get=id=>ui.nodes.get(id);
+  assert.equal(get("watch-actions").hidden,false);
+  assert.deepEqual(watch,[]);
+  get("watch-remote").listeners.click();
+  assert.deepEqual(watch,["#watch","remote"]);
+  assert.equal(get("cue-video-url").value,short+"?t=90");
+  get("watch-here").listeners.click();
+  assert.deepEqual(watch,["#watch","remote","#watch","local"]);
+  assert.deepEqual(JSON.parse(ui.storage.get("mogwai.share-inbox.v1"))[0].fields,shared);
+  assert.equal(ui.navigations.length,0);
+  get("shared-url").value="https://youtube.com.example.test/watch?v="+id;
+  get("shared-url").listeners.input();
+  assert.equal(get("watch-actions").hidden,true);
+  get("watch-remote").listeners.click();
+  assert.equal(watch.length,4);
+});
 const metadataFixture = {
   ok: true, cached: false,
   metadata: {videoId: id, title: "Synthetic video <script>text</script>", authorName: "Synthetic channel", thumbnailUrl: "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", provider: "YouTube", metadataSource: "https://www.youtube.com/oembed", fetchedAt: "2026-10-31T12:00:00+00:00"},

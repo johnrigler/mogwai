@@ -103,12 +103,12 @@
   }
   if(typeof module==="object"&&module.exports){module.exports={youtubeId,createControl,playbackState};return;}
   const doc=root.document,$=id=>doc.getElementById(id);
-  const details=$("cue-viewer"),main=$("mogwai-main"),form=$("cue-video-form");
-  if(!details||!main||!form)return;
+  const viewer=$("cue-viewer"),main=$("mogwai-main"),form=$("cue-video-form");
+  if(!viewer||!main||!form)return;
   const shell=$("cue-video-player"),stage=$("cue-video-stage"),screenActions=$("cue-video-screen-actions"),arm=$("cue-video-arm"),status=$("cue-video-status"),connection=$("cue-video-connection");
   let player=null,token=0,apiPromise=null,stateTimer=null,layoutTimer=null,exitingNative=false,wasNativeFull=false,remoteVideo=null;
   const nativeFull=()=>!!doc.fullscreenElement&&!!stage?.contains(doc.fullscreenElement);
-  const visible=()=>details.open&&main.dataset.section==="communication"&&doc.visibilityState!=="hidden";
+  const visible=()=>main.dataset.section==="watch"&&doc.visibilityState!=="hidden";
   const controller=createControl({
     visible,
     applyLayout(layout){setExpanded(layout==="full");},
@@ -118,6 +118,7 @@
     snapshotPlayback(){try{return playbackState(player?.getPlayerState());}catch{return null;}},
     snapshotLayout(){return exitingNative?null:stage?.hasAttribute("data-expanded")||nativeFull()?"full":"normal";},
     changed(s){
+      arm.hidden=connection.hidden=!s.ready||s.mediaRole==="controller";
       arm.disabled=!s.armed&&!s.canArm;
       arm.textContent=s.armed?"Disable phone control":"Enable phone control";
       connection.textContent=s.armed?(s.cue?(s.mediaRole===null?"Phone control enabled: Go plays; Standby pauses.":s.mediaReady?"Phone control enabled. The phone follows actual playback.":"Connecting the player to the phone…"):"Phone control waiting for the other device to reconnect."):
@@ -207,7 +208,7 @@
     }).catch(e=>{apiPromise=null;throw e;});
     return apiPromise;
   }
-  async function load(id){
+  async function load(id,start){
     const generation=++token;clearTimeout(stateTimer);clearTimeout(layoutTimer);
     remoteVideo=null;controller.setReady(false);setExpanded(false);
     try{player?.destroy();}catch{}
@@ -224,13 +225,14 @@
       frame.allowFullscreen=true;
       const url=new URL("https://www.youtube.com/embed/"+id);
       url.search=new URLSearchParams({enablejsapi:"1",origin:root.location.origin,playsinline:"1",autoplay:"0"});
+      if(start)url.searchParams.set("start",start);
       frame.src=url.href;
       shell.append(frame);
       player=new root.YT.Player(frame,{events:{
         onReady(e){
           if(generation!==token)return;
           player=e.target;controller.setReady(true);
-          status.textContent="Video ready. Enable phone control to share its actual playback state.";
+          status.textContent="Video ready. Press Play on the video.";
         },
         onStateChange(e){
           if(generation!==token)return;
@@ -255,17 +257,20 @@
   }
   form.addEventListener("submit",event=>{
     event.preventDefault();
-    try{load(youtubeId($("cue-video-url").value));}
+    try{
+      const value=$("cue-video-url").value.trim(),id=youtubeId(value);
+      const start=value===id?null:new URL(value).searchParams.get("t");
+      load(id,/^[1-9][0-9]{0,8}$/.test(start)?start:null);
+    }
     catch{controller.disarm();status.textContent="Use a valid HTTPS YouTube video link or video ID.";}
   });
   arm.addEventListener("click",()=>controller.toggle());
   function visibilityChanged(){
     if(!visible()){
       remoteVideo=null;controller.disarm();setExpanded(false);
-      try{if(player?.getPlayerState?.()===1)player.pauseVideo();}catch{}
+      try{if([1,3].includes(player?.getPlayerState?.()))player.pauseVideo();}catch{}
     }else controller.refresh();
   }
-  details.addEventListener("toggle",visibilityChanged);
   doc.addEventListener("visibilitychange",visibilityChanged);
   new MutationObserver(visibilityChanged).observe(main,{attributes:true,attributeFilter:["data-section"]});
   controller.disarm();

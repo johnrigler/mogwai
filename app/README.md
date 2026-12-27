@@ -22,6 +22,17 @@ a clean launcher without redispatching. Restored drafts and manual pastes
 do not automatically navigate. No external tool can register a default
 action. The optional share console remains a separate diagnostic log.
 
+### Watch a shared video
+
+For a YouTube share, **Watch here** opens the embedded player on this device.
+**Load on Chromebook** sends the video ID to the connected viewer. Both use
+the same **Watch** screen as the Home tile. On the Chromebook, open Watch,
+load a video, enable phone control and connect both devices. The phone's
+**Play** button is separate from loading. If a connection is not ready, the
+URL stays in the field; tap **Load on Chromebook** again when enabled.
+The local player retains a normalized start time; the remote request sends
+only the video ID. Neither choice sends the receipt to Daisy or Chisel.
+
 The inbox is on the current browser origin under `mogwai.share-inbox.v1`,
 not in cookies or a remote account. Select a saved item to inspect its exact
 JSON, open it for review, export the inbox, or remove the selected item.
@@ -309,15 +320,14 @@ to 200,000 UTF-8 bytes, are held in this window's session storage so shares
 that navigate/reload the app do not erase the console. New fragment shares
 are also processed while the same page remains open. These receipts are not
 uploaded. **Clear console** erases its log; **Clear received data** also
-erases it; turning the console off erases its history. Fresh YouTube shares still dispatch automatically after recording the receipt. Copying the console requires its own button.
+erases it; turning the console off erases its history. YouTube shares stay in Mogwai until you choose an action. Copying the console requires its own button.
 Updating retains the log without appending the restored receipt a second time.
 
 If browser storage is blocked, the toggle and log work for the current page
 only. Cross-window history is not aggregated. The standard share fields still
 cannot identify which app sent a share.
 
-An installed receiver for shared **text and web links**. Fresh YouTube links
-dispatch to Chisel; other links and plain text stay in Mogwai for review. Unrecognized shares show the fields
+An installed receiver for shared **text and web links**. YouTube links, other links and plain text stay in Mogwai for review. Unrecognized shares show the fields
 received rather than disappearing into a URL error. This remains a small,
 vanilla-JavaScript web app with no build or package dependencies.
 

@@ -1,16 +1,22 @@
 (function (root) {
   "use strict";
-  const views = new Set(["communication", "identity", "lantern"]);
+  const views = new Set(["communication", "watch", "identity", "lantern"]);
   function sectionFor(hash) { const value = String(hash || "").slice(1); return views.has(value) ? value : "home"; }
   if (typeof module === "object" && module.exports) module.exports = {sectionFor};
   if (!root.document) return;
   const doc = root.document, main = doc.getElementById("mogwai-main");
   if (!main) return;
+  const connection = doc.getElementById("cue-connection");
+  const homeSlot = connection?.parentNode;
   let current;
   function render(focus = false) {
     const next = sectionFor(root.location.hash);
     if (current === next) return;
-    current = next;main.dataset.section = current;
+    current = next;
+    // Move the controls, not the live session or its event handlers.
+    const slot = current === "watch" ? doc.getElementById("watch-connection") : homeSlot;
+    if (connection && slot && connection.parentNode !== slot) slot.append(connection);
+    main.dataset.section = current;
     if (focus && (current !== "home" || ["", "#home"].includes(root.location.hash))) {
       root.scrollTo(0, 0);
       const heading = doc.getElementById(current === "home" ? "home-heading" : current)?.querySelector?.("h2") || doc.getElementById("home-heading");
@@ -22,6 +28,7 @@
     root.history.pushState({...root.history.state, mogwaiSectionBack:true}, "", hash);
     render(true);
   }
+  root.MogwaiSections = Object.freeze({navigate});
   main.addEventListener("click", event => {
     const link = event.target.closest("a[href]");
     if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;

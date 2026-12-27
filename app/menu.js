@@ -65,7 +65,7 @@
   }
   function reset() {
     header.toggleAttribute("data-mobile", phone.matches);
-    const section = ["#communication", "#identity", "#lantern"].includes(window.location?.hash);
+    const section = ["#communication", "#watch", "#identity", "#lantern"].includes(window.location?.hash);
     const initial = phone.matches && home && !section && scrollY === 0;
     header.toggleAttribute("data-initial", initial);
     show(initial);
@@ -73,6 +73,7 @@
   reset();
   phone.addEventListener("change", reset);
   window.addEventListener("pageshow", reset);
+  window.addEventListener("hashchange", reset);
   window.addEventListener("scroll", () => {
     if (header.hasAttribute("data-initial") && scrollY > 64 &&
         !header.contains(document.activeElement)) show(false);

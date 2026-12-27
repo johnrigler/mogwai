@@ -23,7 +23,9 @@ test("loading another video disarms and transport reconnect does not replay",()=
 });
 test("viewer is optional, uses existing cue UI and ships offline",()=>{
  let read=p=>fs.readFileSync(require("node:path").join(__dirname,"..",p),"utf8");
- assert.match(read("app/index.html"),/<details id="cue-viewer">/);
+ const html=read("app/index.html");
+ assert.match(html,/<section[^>]+id="watch"[\s\S]*?<div id="cue-viewer">/);
+ assert.doesNotMatch(html.match(/<section[^>]+id="communication"[\s\S]*?<\/section>/)[0],/cue-video-form|headless-video-load/);
  assert.match(read("app/index.html"),/cue-viewer\.js/);
  assert.match(read("app/tools/media-notes/ssh-peer-ui.js"),/if\(compact\)try\{window\.MogwaiCueViewer\?\.observe\(confirmedCue,confirmedState,playbackTransport\)/);
  assert.match(read("app/sw.js"),/"cue-viewer\.js"/);
@@ -106,4 +108,38 @@ test("fresh video request is applied once, on explicitly armed host, with scoped
  assert.equal(actions.length,1);
  c.disarm();c.observe("standby",{...next,videoSequence:2,pairEpoch:"c".repeat(64),mediaEpoch:"d".repeat(32)},tx);
  assert.equal(actions.length,1);
+});
+
+test("Watch loads the shared start time without autoplay and releases control on exit", async()=>{
+ const vm=require("node:vm");
+ const fields=new Map(),events={};
+ function element(id){
+  if(!fields.has(id))fields.set(id,{dataset:{},addEventListener(type,fn){events[id+":"+type]=fn;},
+   replaceChildren(){},append(frame){this.frame=frame;},toggleAttribute(){},hasAttribute(){return false;}});
+  return fields.get(id);
+ }
+ const main=element("mogwai-main");
+ main.dataset.section="watch";
+ element("cue-video-url").value="https://youtu.be/abcdefghijk?t=90";
+ let paused=0;
+ const context={URL,URLSearchParams,clearTimeout,location:{origin:"https://example.org"},
+  document:{getElementById:element,createElement:()=>({}),addEventListener(){}},
+  MutationObserver:class{constructor(fn){events.change=fn;}observe(){}},
+  YT:{Player:class{
+   constructor(frame,{events}){events.onReady({target:this});}
+   getPlayerState(){return 1;}
+   pauseVideo(){paused++;}
+  }}};
+ vm.runInNewContext(fs.readFileSync(require.resolve("../app/cue-viewer"),"utf8"),context);
+ events["cue-video-form:submit"]({preventDefault(){}});
+ await new Promise(setImmediate);
+ const url=new URL(element("cue-video-player").frame.src);
+ assert.equal(url.origin+url.pathname,"https://www.youtube.com/embed/abcdefghijk");
+ assert.equal(url.searchParams.get("start"),"90");
+ assert.equal(url.searchParams.get("autoplay"),"0");
+ const arm=element("cue-video-arm");
+ assert.equal(arm.disabled,false);events["cue-video-arm:click"]();
+ assert.equal(arm.textContent,"Disable phone control");
+ main.dataset.section="home";events.change();
+ assert.equal(paused,1);assert.equal(arm.textContent,"Enable phone control");
 });

@@ -353,6 +353,7 @@ $("import-data").addEventListener("change", async event => {
 function renderPortal() {
   $("tx-preview").hidden = !selected || selected.kind === "chisel-link";
   $("portal-data").textContent = selected && selected.kind !== "chisel-link" ? JSON.stringify(MogwaiShare.portalPreview(selected, media?.state === "ready" ? media.cards : []), null, 2) : "";
+  $("watch-actions").hidden = selected?.kind !== "youtube";
   $("youtube-preview").hidden = selected?.kind !== "youtube";
   $("metadata-details").hidden = selected?.kind !== "youtube";
   $("metadata-image").hidden = true;
@@ -524,6 +525,21 @@ function openChisel(event) {
     location.assign(launch.href);
   } catch (error) { status(error.message, true); }
 }
+function watchShare(remote) {
+  if (selected?.kind !== "youtube") return;
+  const input = $("cue-video-url");
+  input.value = selected.content;
+  input.dispatchEvent(new Event("input"));
+  window.MogwaiSections.navigate("#watch");
+  if (remote) {
+    // A disabled button leaves the link ready for an explicit tap after reconnect.
+    $("headless-video-load").click();
+  } else {
+    $("cue-video-form").requestSubmit();
+  }
+}
+$("watch-here").addEventListener("click", () => watchShare(false));
+$("watch-remote").addEventListener("click", () => watchShare(true));
 $("share-form").addEventListener("submit", openChisel);
 $("shared-url").addEventListener("input", () => { status(); preview(); });
 $("chisel-url").addEventListener("input", () => { updateChiselHome(); preview(); });

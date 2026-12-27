@@ -10,7 +10,7 @@
     let cueFreshAt=null, confirmedCue=null, confirmedState=null, pendingCue=null, pendingTimer=null,pendingLayout=null,layoutTimer=null,pendingPlayback=null,playbackTimer=null,pendingVideo=null,videoTimer=null;
     const cueOutput=$("cue-result"),cueStatus=$("cue-status"),cueGo=$("cue-go"),cueStandby=$("cue-standby"),cueBox=$("cue-box"),cueToggle=$("cue-toggle");
     const layoutPanel=$("layout-controls"),layoutToggle=$("layout-toggle"),layoutStatus=$("layout-status");
-    const videoForm=$("video-form"),videoInput=$("video-url"),videoButton=$("video-load"),videoStatus=$("video-status");
+    const videoInput=document.getElementById("cue-video-url"),videoButton=$("video-load"),videoStatus=$("video-status");
     const compact=!!cueToggle, intentKey="mogwai.cue.live.v1";
     function rememberIntent(wanted){if(compact)try{if(wanted)window.localStorage.setItem(intentKey,"1");else window.localStorage.removeItem(intentKey);}catch{}}
     function rememberedIntent(){try{return compact&&window.localStorage.getItem(intentKey)==="1";}catch{return false;}}
@@ -26,6 +26,13 @@
       layout:value=>visible()&&!!confirmedState?.pairEpoch&&active?.sendLayout?.(value),
       video:(status,sequence,epoch)=>visible()&&confirmedState?.mediaEpoch===epoch&&active?.reportVideo?.(status,sequence,epoch)
     };
+    function renderVideo(state,ready,loading){
+      if(!videoButton)return;
+      videoButton.disabled=!ready||loading;
+      videoButton.hidden=state?.mediaRole==="host";
+      videoStatus.textContent=videoButton.hidden?"":!ready?"For Chromebook playback, connect both devices. On the Chromebook, load a video in Watch and enable phone control.":
+        loading?"Loading on the Chromebook…":state.videoStatus==="loaded"?"Video ready on the Chromebook.":state.videoStatus==="error"?"Video could not be loaded. Try another link.":"";
+    }
     function renderCue(state=null){
       const paired=state?.paired===true&&visible();
       confirmedCue=paired?state.cue:null;confirmedState=paired?state:null;
@@ -37,16 +44,15 @@
       const videoReady=playbackReady&&state.videoReady===true;
       if(!videoReady||pendingVideo&&(pendingVideo.epoch!==state.mediaEpoch||state.videoSequence>pendingVideo.sequence))clearVideo();
       const loadingVideo=videoReady&&(!!pendingVideo||state.videoStatus==="pending");
-      if(videoForm)videoForm.hidden=!videoReady;
-      if(videoButton)videoButton.disabled=!videoReady||loadingVideo;
-      if(videoStatus)videoStatus.textContent=videoReady?(loadingVideo?"Loading on the watching device…":state.videoStatus==="loaded"?"Video ready on the watching device.":state.videoStatus==="error"?"Video could not be loaded. Try another link.":""):"";
+      renderVideo(confirmedState,videoReady,loadingVideo);
       if(!playbackReady||pendingPlayback&&(pendingPlayback.epoch!==state.mediaEpoch||
         (pendingPlayback.command==="play"?actual==="playing":["paused","ready","ended"].includes(actual))))clearPlayback();
       if(cueOutput)cueOutput.textContent=paired?(mediaMode?(playbackLabels[actual]||"WAITING FOR VIDEO"):state.cue.toUpperCase()):compact?(liveWanted?"WAITING":"DISCONNECTED"):"WAITING";
+      cueBox?.toggleAttribute?.("data-playback",playbackReady);
       if(cueBox)cueBox.dataset.cue=paired?(mediaMode?(actual?playing(actual)?"go":"standby":"waiting"):state.cue):"waiting";
-      if(cueStatus)cueStatus.textContent=paired?(mediaMode?(pendingPlayback?"Waiting for actual playback…":state.mediaRole==="host"?"Sharing this device’s playback state.":actual?"Connected to the viewer.":"Open YouTube viewer and enable phone control on the watching device."):
+      if(cueStatus)cueStatus.textContent=paired?(mediaMode?(pendingPlayback?"Waiting for actual playback…":state.mediaRole==="host"?"Sharing this device’s playback state.":actual?"Connected to the viewer.":"Open Watch and enable phone control on the watching device."):
         (pendingCue?"Waiting for confirmation…":"Both devices connected through rigler.org.")):
-        compact?(liveWanted?(lastVisibleBeat?"Other device not connected. Open Communication there.":"Connecting to rigler.org…"):"Connect on both devices."):"Connect live on both devices.";
+        compact?(liveWanted?(lastVisibleBeat?"Other device not connected. Connect on both devices.":"Connecting to rigler.org…"):"Connect on both devices."):"Connect live on both devices.";
       if(cueGo)cueGo.disabled=!paired;
       if(cueStandby)cueStandby.disabled=!paired;
       const layoutReady=paired&&typeof state.pairEpoch==="string"&&Number.isSafeInteger(state.layoutSequence)&&(!mediaMode||playbackReady);
@@ -94,8 +100,7 @@
         playbackTimer=schedule(()=>{clearPlayback();renderCue(confirmedState);if(cueStatus)cueStatus.textContent="Playback not confirmed. Check the viewer.";},4500);
       }
     }
-    if(videoForm)videoForm.onsubmit=event=>{
-      event.preventDefault();
+    if(videoButton)videoButton.onclick=()=>{
       const state=confirmedState;
       if(state?.mediaRole!=="controller"||!state.mediaReady||!state.videoReady||pendingVideo||state.videoStatus==="pending"||!visible())return;
       let id;
@@ -106,6 +111,9 @@
         videoTimer=schedule(()=>{clearVideo();renderCue(confirmedState);videoStatus.textContent="Request not confirmed. Check the watching device.";},5000);
       }else videoStatus.textContent="Not connected. Try again after reconnecting.";
     };
+    videoInput?.addEventListener?.("input",()=>{
+      if(!videoButton.disabled)videoStatus.textContent="";
+    });
     if(layoutToggle)layoutToggle.onclick=()=>sendLayout(confirmedState?.layout==="full"?"normal":"full");
     if(cueGo)cueGo.onclick=()=>sendCue("go");
     if(cueStandby)cueStandby.onclick=()=>sendCue("standby");
@@ -377,6 +385,7 @@
     if(compact){
       function restore(){if(!liveWanted&&rememberedIntent()&&visible()){liveWanted=true;connect(false,true);}}
       window.addEventListener("pageshow",restore);
+      renderCue();
       restore();
     }
   }
