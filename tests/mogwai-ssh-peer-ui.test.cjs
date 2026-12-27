@@ -201,6 +201,7 @@ test("the single connection automatically enables relay controls, without optimi
 function compactFixture(storage=new Map(),layout=false,media=false,viewer=null,{initialVisibility="visible",online=true}={}){
  const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-toggle","layout-status","video-load","video-status"];
  const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{textContent:"",dataset:{},disabled:false}]));
+ fields["headless-cue-box"].toggleAttribute=(key,on)=>{fields["headless-cue-box"][key]=on;};
  fields["cue-video-url"]={value:""};
  const timers=new Map(),events={},sessions=[];let timer=0,time=100000;
  const document={visibilityState:initialVisibility,getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
@@ -244,6 +245,32 @@ test("one fullscreen toggle follows confirmed layout, prevents duplicate taps an
  s.opts.onCue({...state,pairEpoch:"b".repeat(64),layout:"full",layoutSequence:1});assert.equal(toggle.textContent,"Exit full screen");assert.equal(toggle.disabled,false);
 });
 
+test("exiting full screen keeps phone control; a lost link disables the panel until a fresh player returns",async()=>{
+ const f=compactFixture(new Map(),true,true);await f.fields["headless-heartbeat"].onclick();
+ const s=f.sessions[0],box=f.fields["headless-cue-box"],out=f.fields["headless-cue-result"];
+ const play=f.fields["headless-cue-toggle"],layout=f.fields["headless-layout-toggle"],panel=f.fields["headless-layout-controls"];
+ const full={paired:true,cue:"standby",pairEpoch:"a".repeat(64),layout:"full",layoutSequence:1,mediaRole:"controller",mediaEpoch:"b".repeat(32),mediaReady:true,playbackState:"playing",playbackSequence:0,playbackCommand:null};
+ s.opts.onHeartbeat({value:1,sequence:1,generatedAt:100});s.opts.onCue(full);
+ layout.onclick();assert.deepEqual(s.layoutSent,["normal"]);assert.equal(play.disabled,false);
+ const normal={...full,layout:"normal",layoutSequence:2};
+ s.opts.onCue(normal);assert.equal(layout.textContent,"Full screen");assert.equal(play.textContent,"Pause");
+ assert.equal(s.phase,"heartbeat");assert.equal(f.sessions.length,1);assert.deepEqual(s.playbackSent,[]);
+ const checkWaiting=()=>{
+  assert.equal(box["data-playback"],true);assert.equal(play.hidden,false);assert.equal(panel.hidden,false);
+  assert.equal(play.disabled,true);assert.equal(layout.disabled,true);
+  play.onclick();layout.onclick();assert.deepEqual(s.playbackSent,[]);assert.deepEqual(s.layoutSent,["normal"]);
+ };
+ s.opts.onCue({paired:false,cue:"standby"});checkWaiting();assert.equal(out.textContent,"WAITING");
+ s.opts.onCue(normal);assert.equal(play.disabled,false);
+ s.phase="closed";s.opts.onStatus("Peer disconnected.");checkWaiting();assert.equal(out.textContent,"RECONNECTING");
+ await f.run(3000);const next=f.sessions[1];s.opts.onCue(full);checkWaiting();
+ next.opts.onCue({...normal,pairEpoch:"c".repeat(64),mediaRole:"none",mediaReady:false,mediaEpoch:null,playbackState:"unavailable"});checkWaiting();
+ assert.match(f.fields["headless-cue-status"].textContent,/Waiting for playback status/);
+ next.opts.onCue({...normal,pairEpoch:"c".repeat(64),mediaEpoch:"d".repeat(32),playbackState:"paused"});
+ assert.equal(play.textContent,"Play");assert.equal(play.disabled,false);assert.equal(layout.disabled,false);
+ assert.deepEqual(next.layoutSent,[]);assert.deepEqual(next.playbackSent,[]);
+ f.fields["headless-stop"].onclick();assert.equal(box["data-playback"],false);assert.equal(out.textContent,"DISCONNECTED");
+});
 test("phone displays actual player state rather than a cue; command waits for observed state",async()=>{
  const f=compactFixture(new Map(),true,true);await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0],button=f.fields["headless-cue-toggle"],out=f.fields["headless-cue-result"];
  assert.equal(s.opts.media,true);

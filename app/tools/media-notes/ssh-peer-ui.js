@@ -12,6 +12,7 @@
     const layoutPanel=$("layout-controls"),layoutToggle=$("layout-toggle"),layoutStatus=$("layout-status");
     const videoInput=document.getElementById("cue-video-url"),videoButton=$("video-load"),videoStatus=$("video-status");
     const compact=!!cueToggle, intentKey="mogwai.cue.live.v1";
+    let remotePanel=false;
     function rememberIntent(wanted){if(compact)try{if(wanted)window.localStorage.setItem(intentKey,"1");else window.localStorage.removeItem(intentKey);}catch{}}
     function rememberedIntent(){try{return compact&&window.localStorage.getItem(intentKey)==="1";}catch{return false;}}
     function clearPending(){if(pendingTimer!==null)cancel(pendingTimer);pendingTimer=null;pendingCue=null;}
@@ -41,6 +42,11 @@
       const mediaMode=compact&&paired&&typeof state.mediaRole==="string";
       const actual=mediaMode&&state.mediaReady?state.playbackState:null;
       const playbackReady=mediaMode&&state.mediaReady&&state.mediaRole==="controller"&&!!playbackLabels[actual];
+      // Keep the phone's panel in place across missed updates, not its authority
+      // to send commands. Only a fresh controller state can enable the buttons.
+      if(playbackReady)remotePanel=true;
+      else if(!liveWanted||paired&&(!mediaMode||state.mediaRole==="host"))remotePanel=false;
+      const recovering=remotePanel&&!playbackReady;
       const videoReady=mediaMode&&state.videoReady===true&&(state.videoOpen?state.mediaRole!=="host":playbackReady);
       if(!videoReady||pendingVideo&&(pendingVideo.epoch!==state.mediaEpoch||state.videoSequence>pendingVideo.sequence))clearVideo();
       const loadingVideo=videoReady&&(!!pendingVideo||state.videoStatus==="pending");
@@ -48,24 +54,26 @@
       if(!playbackReady||pendingPlayback&&(pendingPlayback.epoch!==state.mediaEpoch||
         (pendingPlayback.command==="play"?actual==="playing":["paused","ready","ended"].includes(actual))))clearPlayback();
       if(cueOutput)cueOutput.textContent=paired?(mediaMode?(playbackLabels[actual]||"WAITING FOR VIDEO"):state.cue.toUpperCase()):compact?(liveWanted?"WAITING":"DISCONNECTED"):"WAITING";
-      cueBox?.toggleAttribute?.("data-playback",playbackReady);
+      if(recovering&&!paired&&!lastVisibleBeat&&cueOutput)cueOutput.textContent="RECONNECTING";
+      cueBox?.toggleAttribute?.("data-playback",remotePanel);
       if(cueBox)cueBox.dataset.cue=paired?(mediaMode?(actual?playing(actual)?"go":"standby":"waiting"):state.cue):"waiting";
       if(cueStatus)cueStatus.textContent=paired?(mediaMode?(pendingPlayback?"Waiting for actual playback…":state.mediaRole==="host"?"Sharing this device’s playback state.":actual?"Connected to the viewer.":state.videoOpen?"Both devices connected. Load a video from either device.":"Open Watch and enable phone control on the watching device."):
         (pendingCue?"Waiting for confirmation…":"Both devices connected through rigler.org.")):
         compact?(liveWanted?(lastVisibleBeat?(cueFreshAt===null?"Checking the shared connection…":"Connected to rigler.org. Waiting for the other device."):"Connecting to rigler.org…"):"Connect on both devices."):"Connect live on both devices.";
+      if(cueStatus&&recovering&&paired)cueStatus.textContent="Waiting for playback status from the Chromebook.";
       if(cueGo)cueGo.disabled=!paired;
       if(cueStandby)cueStandby.disabled=!paired;
       const layoutReady=paired&&typeof state.pairEpoch==="string"&&Number.isSafeInteger(state.layoutSequence)&&(!mediaMode||playbackReady);
       if(!layoutReady||pendingLayout&&(pendingLayout.epoch!==state.pairEpoch||state.layoutSequence>pendingLayout.sequence))clearLayout();
       if(cueToggle){
-        cueToggle.hidden=mediaMode?!playbackReady:!paired;
+        cueToggle.hidden=!remotePanel&&(mediaMode||!paired);
         cueToggle.disabled=mediaMode?!playbackReady||!!pendingPlayback||loadingVideo:!paired||!!pendingCue||!!pendingLayout;
-        cueToggle.textContent=mediaMode?(playing(actual)?"Pause":"Play"):paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";
+        cueToggle.textContent=recovering?"Play / Pause":mediaMode?(playing(actual)?"Pause":"Play"):paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";
       }
-      if(layoutPanel)layoutPanel.hidden=!layoutReady;
+      if(layoutPanel)layoutPanel.hidden=!layoutReady&&!remotePanel;
       if(layoutToggle){
         const expanded=layoutReady&&state.layout==="full";
-        layoutToggle.textContent=expanded?"Exit full screen":"Full screen";
+        layoutToggle.textContent=recovering?"Screen size":expanded?"Exit full screen":"Full screen";
         layoutToggle.setAttribute?.("aria-pressed",String(expanded));
         layoutToggle.disabled=!layoutReady||!!pendingLayout||!!pendingCue;
       }
@@ -83,7 +91,7 @@
       }
     }
     function sendLayout(value){
-      if(!confirmedState?.pairEpoch||pendingLayout||pendingCue||!visible())return;
+      if(!confirmedState?.pairEpoch||pendingLayout||pendingCue||!visible()||layoutToggle?.disabled)return;
       if(active?.sendLayout?.(value)){
         pendingLayout={epoch:confirmedState.pairEpoch,sequence:confirmedState.layoutSequence};
         renderCue(confirmedState);
