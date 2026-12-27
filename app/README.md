@@ -541,3 +541,10 @@ persisted or sent to Daisy; only explicit media notes enter the local draft.
 The Recorder's optional face camera displays a mirrored floating self-view in the Recorder page. Drag its title bar with a finger or mouse; dragging to the right edge docks it in a compact tab. Use **Dock / Expand**, **Reset position**, or **Show self-view** to restore it. Where the browser exposes native video picture-in-picture, choose **Float across tabs** before switching tabs; permission and background camera support depend on the device/browser. Mogwai never requests an extra face stream for the preview. The screen recording remains the browser's selected screen/tab stream and the optional face recording remains a separate downloaded WebM. The preview is not composited into the screen file (though a screen capture of the view can naturally include what is visible). No preview or recording is uploaded automatically.
 
 The face preview is muted in both in-page and native PiP modes. Captured display and microphone audio feed only the recording mixer (never the device's speakers). Stop releases the display, camera, microphone and mixed audio tracks and closes the audio context immediately, including during final video assembly. Audio already playing in another tab or app is controlled by that source, not Recorder.
+
+### Watch: scene replies
+
+Use **Scene** in Watch to exchange timestamped reactions by QR and review
+a local bundle. This is separate from Media Notes and its weekly Fiona
+storage. See [Watch scenes](../docs/WATCH-SCENES.md) for the steps,
+the Chisel draft boundary and the future user-selected matching design.

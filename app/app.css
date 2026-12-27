@@ -253,3 +253,26 @@ input[type=checkbox],#daisy-remember-token,#remember{display:inline-block;flex:0
   #cue-video-stage:not([data-expanded],:fullscreen) #cue-video-screen-actions{justify-content:flex-start}
   #cue-video-stage:not([data-expanded],:fullscreen) #cue-video-screen-actions button{flex:1 1 auto}
 }
+
+/* Scene replies live beside the player. Never draw over the YouTube frame. */
+#scene-panel{margin:0 0 18px;padding:14px;border:1px solid #687f8d;border-radius:10px;background:#10181f;overflow-wrap:anywhere}
+#scene-panel h3{font-size:20px;margin:0 0 4px}
+#scene-panel label,#scene-panel p,#scene-panel summary{font-size:16px;line-height:1.45}
+#scene-panel textarea{font:inherit;min-height:76px}
+#scene-panel button{width:100%;font-size:17px;min-height:48px;margin-top:8px;white-space:normal}
+#scene-panel :is(#scene-accept,#scene-add,#scene-show,#scene-draft):not(:disabled){background:var(--accent);color:var(--bg)}
+#scene-panel summary{padding:12px 0;cursor:pointer}
+#scene-panel :is(pre,li,p){white-space:pre-wrap;overflow-wrap:anywhere}
+#scene-panel ol{padding-left:1.4em;font-size:17px;color:var(--text)}
+#scene-panel li button{display:block;width:auto;padding:5px 12px;margin:6px 0;font-size:15px}
+#scene-panel #scene-review{padding:12px;margin:16px 0;border:1px solid var(--accent);border-radius:8px}
+#scene-panel #scene-incoming{color:var(--text);font-size:20px}
+.scene-qr{background:white;padding:16px;margin:10px auto;max-width:320px;width:100%;border-radius:6px}
+.scene-qr :is(img,canvas){max-width:100%;height:auto;image-rendering:pixelated}
+#scene-panel :is(#scene-form,#scene-invite,#scene-review,#scene-bundle){margin-top:14px}
+#scene-panel #scene-link{display:inline-block;min-height:44px;padding:8px 0}
+#scene-panel #scene-size{font-variant-numeric:tabular-nums}
+#scene-panel #scene-preview{font-size:16px;line-height:1.45}
+#scene-panel #scene-invite p{margin:0}
+#scene-panel #scene-url{font-size:16px}
+#scene-panel #scene-invite summary{min-height:44px}

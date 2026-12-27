@@ -188,7 +188,15 @@
     }
   }
   // The authenticated cue UI is the only producer of these confirmed values.
-  root.MogwaiCueViewer=Object.freeze({youtubeId,isFloating,observe(cue,meta,transport){
+  root.MogwaiCueViewer=Object.freeze({youtubeId,isFloating,
+    scene(){
+      if(!visible()||!controller.state().ready||!player)throw Error("Load a video in Watch first.");
+      const id=youtubeId(player.getVideoUrl()),time=player.getCurrentTime();
+      if(!Number.isFinite(time)||time<0)throw Error("Playback position unavailable.");
+      if(stage.hasAttribute("data-expanded")||nativeFull())localExit();
+      return {id,seconds:Math.floor(time)};
+    },
+    observe(cue,meta,transport){
     if(remoteVideo&&(meta?.mediaEpoch!==remoteVideo.epoch||meta.videoSequence!==remoteVideo.sequence||meta.videoStatus!=="pending"))remoteVideo=null;
     controller.observe(cue,meta,transport);publishVideo();
   },disarm(){remoteVideo=null;controller.disarm();}});

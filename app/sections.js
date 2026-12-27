@@ -1,7 +1,7 @@
 (function (root) {
   "use strict";
   const views = new Set(["communication", "watch", "identity", "lantern"]);
-  function sectionFor(hash) { const value = String(hash || "").slice(1); return views.has(value) ? value : "home"; }
+  function sectionFor(hash) { const value = String(hash || "").slice(1); return views.has(value) ? value : value.startsWith("scene=") ? "watch" : "home"; }
   if (typeof module === "object" && module.exports) module.exports = {sectionFor};
   if (!root.document) return;
   const doc = root.document, main = doc.getElementById("mogwai-main");

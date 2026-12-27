@@ -22,6 +22,8 @@
 <script defer src="tools/media-notes/ssh-signaling.js?v=0.4.273"></script>
 <script defer src="tools/media-notes/ssh-peer.js?v=0.4.273"></script>
 <script defer src="cue-viewer.js?v=0.4.273"></script>
+<script defer src="tools/media-notes/qrcode.min.js?v=0.4.273"></script>
+<script defer src="watch-scenes.js?v=0.4.273"></script>
 <script defer src="tools/media-notes/ssh-peer-ui.js?v=0.4.273"></script>
 <script defer src="share-auth.js?v=0.4.273"></script>
 <script defer src="inbox.js?v=0.4.273"></script>
@@ -86,10 +88,56 @@
           <button type="button" id="cue-video-exit" hidden>Exit full screen</button>
           <button type="button" id="cue-video-browser-full">Full screen</button>
           <button type="button" id="cue-video-float" hidden>Float</button>
+          <button type="button" id="scene-mark">Scene</button>
         </div>
         <p id="cue-video-window-status" role="status"></p>
       </div>
       <div id="cue-video-tools">
+        <section id="scene-panel" aria-labelledby="scene-heading" hidden>
+          <h3 id="scene-heading">Scene</h3>
+          <a id="scene-link" target="_blank" rel="noopener noreferrer"></a>
+          <div id="scene-invite" hidden>
+            <p>Scan to respond to this moment.</p>
+            <div id="scene-qr" class="scene-qr"></div>
+            <button type="button" id="scene-scan" data-mogwai-qr="scene">Scan reply</button>
+            <details>
+              <summary>Paste a reply link</summary>
+              <form id="scene-paste">
+                <input id="scene-url" aria-label="Reply link" type="text" maxlength="1500" required autocomplete="off" spellcheck="false">
+                <button type="submit">Review reply</button>
+              </form>
+            </details>
+          </div>
+          <form id="scene-form">
+            <label for="scene-text">Your reaction or question</label>
+            <textarea id="scene-text" rows="2" required maxlength="160" autocomplete="off" placeholder="What would you say?"></textarea>
+            <button type="submit" id="scene-add">Add to bundle</button>
+            <button type="button" id="scene-show">Show reply QR</button>
+          </form>
+          <div id="scene-response" hidden>
+            <p>Anyone who scans this code can read your words.</p>
+            <div id="scene-reply-qr" class="scene-qr"></div>
+            <button type="button" id="scene-copy">Copy reply link</button>
+          </div>
+          <div id="scene-review" hidden>
+            <strong>Incoming reply</strong>
+            <p id="scene-incoming" dir="auto"></p>
+            <button type="button" id="scene-accept">Add reply</button>
+            <button type="button" id="scene-reject">Ignore</button>
+          </div>
+          <p id="scene-status" role="status"></p>
+          <div id="scene-bundle" hidden>
+            <h3>Screening bundle</h3>
+            <p>Kept in this tab until you reload. Download to keep a copy.</p>
+            <ol id="scene-list"></ol>
+            <p id="scene-size"></p>
+            <details><summary>Preview Chisel text</summary><pre id="scene-preview"></pre></details>
+            <button type="button" id="scene-draft">Open Chisel draft</button>
+            <button type="button" id="scene-export">Download JSON</button>
+          </div>
+          <button type="button" id="scene-new" hidden>Mark a new moment</button>
+          <button type="button" id="scene-close">Close scene</button>
+        </section>
         <form id="cue-video-form">
           <label for="cue-video-url">YouTube link</label>
           <input id="cue-video-url" type="text" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link">

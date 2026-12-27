@@ -310,3 +310,17 @@ test("desktop popup fallback is video only and stops playback if both documents 
  assert.equal(f.win.closed,true);assert.equal(f.ctx.MogwaiCueViewer.isFloating(),false);
  assert.notEqual(f.inline.state,1);
 });
+
+test("a scene reads the actual player clock, not the form, and keeps playback and phone control intact",async()=>{
+ const f=await watchFixture();
+ f.element("cue-video-url").value="different00";
+ await f.click("browser-full");
+ const scene=f.ctx.MogwaiCueViewer.scene();
+ assert.equal(scene.id,"abcdefghijk");assert.equal(scene.seconds,42);
+ assert.equal(f.doc.fullscreenElement,null);assert.equal(f.inline.state,1);
+ assert.equal(f.element("cue-video-arm").textContent,"Disable phone control");
+ await f.click("float");const mini=f.players[1];mini.ready();mini.time=130.9;
+ assert.equal(f.ctx.MogwaiCueViewer.scene().seconds,130);
+ assert.equal(mini.state,1);assert.deepEqual(f.releases,[]);
+ mini.time=NaN;assert.throws(()=>f.ctx.MogwaiCueViewer.scene(),/unavailable/);
+});

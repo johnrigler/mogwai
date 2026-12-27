@@ -250,6 +250,7 @@
     const visibility=()=>{if(document.hidden)close();};
     function navigate(r){
       close();
+      if(r.kind==="web"&&root.MogwaiWatchScenes?.scan(r.url))return;
       if(r.kind==="pair"&&root.MogwaiMediaPairFromQR){root.MogwaiMediaPairFromQR(r.id);return;}
       if(r.kind==="direct-pair"&&root.MogwaiDirectPairFromQR){root.MogwaiDirectPairFromQR(r.id);return;}
       if(r.kind==="recorder-pair"&&root.MogwaiRecorderPairFromQR){root.MogwaiRecorderPairFromQR(r.id);return;}
@@ -262,6 +263,11 @@
     function accept(detection){
       if(closed||found||!detection)return false;
       found=true;stopCamera();const r=actionFor(detection,appBase,purpose);
+      if(purpose==="scene"){
+        result.hidden=true;
+        if(r.kind==="web"&&root.MogwaiWatchScenes?.scan(r.url)){close();return true;}
+        note.textContent="This is not a reply for this Watch session. Scan a Mogwai reply QR.";return true;
+      }
       if(purpose==="recorder"&&r.kind!=="recorder-pair"){result.hidden=true;note.textContent="This is not a Recorder invitation. Scan the QR shown by Host recorder.";return true;}
       if(purpose==="direct"&&r.kind!=="direct-pair"){result.hidden=true;note.textContent="Scan the other enrolled device’s direct-peer invitation.";return true;}
       if(r.kind==="pair"||r.kind==="recorder-pair"||r.kind==="direct-pair"||r.kind==="web"){navigate(r);return true;}
@@ -292,7 +298,7 @@
         if(closed||ticket!==epoch){camera.getTracks().forEach(t=>t.stop());return;}
         stream=camera;video.srcObject=stream;await video.play();
         if(closed||ticket!==epoch)return;
-        note.textContent=purpose==="recorder"?"Place the Recorder invitation inside the box.":purpose==="direct"?"Place the other device’s invitation inside the box.":"Place one code inside the box. QR links open automatically.";scan(ticket);
+        note.textContent=purpose==="scene"?"Place the reply QR inside the box.":purpose==="recorder"?"Place the Recorder invitation inside the box.":purpose==="direct"?"Place the other device’s invitation inside the box.":"Place one code inside the box. QR links open automatically.";scan(ticket);
       }catch{if(!closed&&ticket===epoch){stopCamera();note.textContent="Camera or code decoder unavailable. Allow camera access, or scan an image.";}}
     }
     d.querySelector("[data-close]").onclick=close;d.addEventListener("cancel",e=>{e.preventDefault();close();});
@@ -308,5 +314,5 @@
     document.body.append(d);active=d;d.showModal();root.addEventListener("pagehide",close);document.addEventListener("visibilitychange",visibility);start();
   }
   root.MogwaiQR={recorderCode,recorderId,route,open,FORMATS,cropRect,normalizeDetection,actionFor,receiptFor,chiselAddressLink};
-  document.querySelectorAll("[data-mogwai-qr]").forEach(b=>b.addEventListener("click",()=>open(["recorder","direct"].includes(b.dataset.mogwaiQr)?b.dataset.mogwaiQr:"general")));
+  document.querySelectorAll("[data-mogwai-qr]").forEach(b=>b.addEventListener("click",()=>open(["recorder","direct","scene"].includes(b.dataset.mogwaiQr)?b.dataset.mogwaiQr:"general")));
 })(typeof window!=="undefined"?window:globalThis);
