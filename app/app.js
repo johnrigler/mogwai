@@ -353,7 +353,7 @@ $("import-data").addEventListener("change", async event => {
 function renderPortal() {
   $("tx-preview").hidden = !selected || selected.kind === "chisel-link";
   $("portal-data").textContent = selected && selected.kind !== "chisel-link" ? JSON.stringify(MogwaiShare.portalPreview(selected, media?.state === "ready" ? media.cards : []), null, 2) : "";
-  $("watch-actions").hidden = selected?.kind !== "youtube";
+  $("watch-actions").hidden = !watchable();
   $("youtube-preview").hidden = selected?.kind !== "youtube";
   $("metadata-details").hidden = selected?.kind !== "youtube";
   $("metadata-image").hidden = true;
@@ -525,8 +525,13 @@ function openChisel(event) {
     location.assign(launch.href);
   } catch (error) { status(error.message, true); }
 }
+function watchable(){
+  if(selected?.kind==="youtube")return true;
+  if(selected?.kind!=="link")return false;
+  try{return !!window.MogwaiWatchModules?.link(selected.content);}catch{return false;}
+}
 function watchShare(remote) {
-  if (selected?.kind !== "youtube") return;
+  if (!watchable()) return;
   const input = $("cue-video-url");
   input.value = selected.content;
   input.dispatchEvent(new Event("input"));

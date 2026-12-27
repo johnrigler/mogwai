@@ -12,7 +12,7 @@
     const layoutPanel=$("layout-controls"),layoutToggle=$("layout-toggle"),layoutStatus=$("layout-status");
     const videoInput=document.getElementById("cue-video-url"),videoButton=$("video-load"),videoStatus=$("video-status");
     const compact=!!cueToggle, intentKey="mogwai.cue.live.v1";
-    let remotePanel=false;
+    let remotePanel=false,linkSent=false;
     function rememberIntent(wanted){if(compact)try{if(wanted)window.localStorage.setItem(intentKey,"1");else window.localStorage.removeItem(intentKey);}catch{}}
     function rememberedIntent(){try{return compact&&window.localStorage.getItem(intentKey)==="1";}catch{return false;}}
     function clearPending(){if(pendingTimer!==null)cancel(pendingTimer);pendingTimer=null;pendingCue=null;}
@@ -32,11 +32,14 @@
       videoButton.disabled=!ready||loading;
       videoButton.hidden=state?.mediaRole==="host";
       videoStatus.textContent=videoButton.hidden?"":!ready?(state?.videoOpen?"Connect both devices to load a video on the other screen.":"For Chromebook playback, connect both devices. On the Chromebook, load a video in Watch and enable phone control."):
-        loading?"Loading on the Chromebook…":state.videoStatus==="loaded"?"Video ready on the Chromebook.":state.videoStatus==="error"?"Video could not be loaded. Try another link.":"";
+        loading?"Loading on the Chromebook…":state.videoStatus==="loaded"?(linkSent?"Link delivered. Check the Chromebook.":"Video ready on the Chromebook."):state.videoStatus==="error"?"Video could not be loaded. Try another link.":"";
     }
     function renderCue(state=null){
       const paired=state?.paired===true&&visible();
       confirmedCue=paired?state.cue:null;confirmedState=paired?state:null;
+      if(compact)try{
+        window.MogwaiLantern?.observe(confirmedState,(message,epoch)=>visible()&&confirmedState?.pairEpoch===epoch&&active?.sendLantern?.(message,epoch),liveWanted);
+      }catch{/* A game must not interrupt the shared connection. */}
       if(compact)try{window.MogwaiCueViewer?.observe(confirmedCue,confirmedState,playbackTransport);}catch{/* optional viewer must never interrupt cues */}
       if(!paired||pendingCue===confirmedCue)clearPending();
       const mediaMode=compact&&paired&&typeof state.mediaRole==="string";
@@ -112,8 +115,14 @@
       const state=confirmedState;
       if(!state?.videoReady||state.mediaRole==="host"||(!state.videoOpen&&(state.mediaRole!=="controller"||!state.mediaReady))||pendingVideo||state.videoStatus==="pending"||!visible())return;
       let id;
-      try{id=window.MogwaiCueViewer.youtubeId(videoInput.value);}catch{videoStatus.textContent="Paste a valid HTTPS YouTube link.";return;}
+      try{id=window.MogwaiCueViewer.youtubeId(videoInput.value);}catch{
+        try{
+          if(!state.lantern)throw Error();
+          id=window.MogwaiWatchModules.link(videoInput.value.trim()).href;
+        }catch{videoStatus.textContent=state.lantern?"Use a public HTTPS video or service link.":"Paste a valid HTTPS YouTube link. Other links require an updated relay.";return;}
+      }
       if(active?.sendVideo?.(id,state.mediaEpoch??(state.videoOpen?state.pairEpoch?.slice(0,32):null))){
+        linkSent=id.startsWith("https://");
         pendingVideo={epoch:state.mediaEpoch,sequence:state.videoSequence};
         renderCue(state);
         videoTimer=schedule(()=>{clearVideo();renderCue(confirmedState);videoStatus.textContent="Request not confirmed. Check the watching device.";},5000);
@@ -299,7 +308,7 @@
         if(heartbeat&&cueStatus&&!cueEnabled)cueStatus.textContent="Cue bridge is not available yet.";
         if(ticket!==generation)return;
         $("status").textContent="Creating secure WebRTC offer…";
-        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,layout:compact&&cueEnabled&&capabilities.layout===true,media:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true,video:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true&&capabilities.video===true,openVideo:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true&&capabilities.video===true&&capabilities.openVideo===true,
+        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,lantern:compact&&cueEnabled&&capabilities.layout===true,layout:compact&&cueEnabled&&capabilities.layout===true,media:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true,video:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true&&capabilities.video===true,openVideo:compact&&cueEnabled&&capabilities.layout===true&&capabilities.media===true&&capabilities.video===true&&capabilities.openVideo===true,
           onCue:state=>{if(ticket===generation&&liveWanted&&visible()&&!resumeCuePending){cueFreshAt=now();renderCue(state);}},
           onDiagnosticReady:()=>{if(ticket===generation){diagnosticStatus("Authenticated diagnostic channel ready.");flushDiagnostics();}},
           onDiagnosticResult:ack=>{if(ticket===generation){if(ack.stored)diagnosticStored++;diagnosticStatus(ack.stored?"Private diagnostics saved by rigler.org: "+diagnosticStored:"Diagnostic sample rejected or storage unavailable.");}},

@@ -62,6 +62,15 @@ def response(raw):
     return None
 
 
+def video_source(value, links=False):
+    if not isinstance(value,str):
+        return False
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}",value):
+        return True
+    return bool(links and len(value)<=2048 and re.fullmatch(
+        r"https://[a-z0-9.-]+\.[a-z][a-z0-9-]+/[!-~]*",value) and "\\" not in value)
+
+
 async def serve(reader, write_answer, identity=None, diagnostics=None, join_notice=None, cue=None):
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
@@ -134,13 +143,14 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
 
 
     async def bridge(channel):
+        game = {"lantern":{"op":"poll"}} if layout_mode and getattr(channel,"protocol","")=="mogwai-controls-v1" else {}
         last_state = None
         sent_at = 0.0
         try:
             while channel.readyState == "open" and not finished.is_set():
                 active = time.monotonic()-last_ack < HEARTBEAT_ACK_TIMEOUT and sent_sequence-ack_sequence < HEARTBEAT_MAX_PENDING
                 try:
-                    state = cue(("video-open-" if open_video else "video-" if video_mode else "media-" if media_mode else "layout-" if layout_mode else "") + ("poll" if active else "leave"))
+                    state = cue(("video-open-" if open_video else "video-" if video_mode else "media-" if media_mode else "layout-" if layout_mode else "") + ("poll" if active else "leave"), **game)
                 except (OSError,ValueError,TypeError):
                     state = {"paired": False, "cue": "standby"}
                     if layout_mode:state.update({"pairEpoch":None,"layout":"normal","layoutSequence":0})
@@ -153,7 +163,7 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                 await asyncio.sleep(.25)
         finally:
             try:
-                cue("video-open-leave" if open_video else "video-leave" if video_mode else "media-leave" if media_mode else "layout-leave" if layout_mode else "leave")
+                cue("video-open-leave" if open_video else "video-leave" if video_mode else "media-leave" if media_mode else "layout-leave" if layout_mode else "leave", **game)
             except (OSError,ValueError,TypeError):
                 pass
 
@@ -187,9 +197,18 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
             nonlocal count, heartbeat_task, live_heartbeat, ack_sequence, last_ack, diagnostic_mode, diagnostic_count, notice_mode, cue_mode, layout_mode, media_mode, cue_task, last_cue_action, last_media_action, last_media_report, video_mode, last_video_action, open_video
             try:
                 if live_heartbeat:
-                    if not session or not session.authorized or not isinstance(raw,str) or len(raw)>1024:
+                    if not session or not session.authorized or not isinstance(raw,str) or len(raw)>(4096 if getattr(channel,"protocol","")=="mogwai-controls-v1" else 1024):
                         raise ValueError("Invalid acknowledgment")
                     value=json.loads(raw)
+                    if layout_mode and getattr(channel,"protocol","")=="mogwai-controls-v1" and isinstance(value,dict) and value.get("type")=="lantern":
+                        if (set(value)!={"schema","type","pairEpoch","message"} or value["schema"]!=SCHEMA
+                            or not isinstance(value["pairEpoch"],str) or not re.fullmatch(r"[a-f0-9]{64}",value["pairEpoch"])
+                            or not isinstance(value["message"],dict) or "pairEpoch" in value["message"]):
+                            raise ValueError("Invalid Lantern message")
+                        if time.monotonic()-last_ack < HEARTBEAT_ACK_TIMEOUT and sent_sequence-ack_sequence < HEARTBEAT_MAX_PENDING:
+                            try:cue("layout-lantern",lantern={**value["message"],"pairEpoch":value["pairEpoch"]})
+                            except (OSError,ValueError,TypeError):pass
+                        return
                     if cue_mode and isinstance(value,dict) and value.get("type")=="cue-set":
                         if set(value)!={"schema","type","cue"} or value["schema"]!=SCHEMA or value["cue"] not in ("go","standby"):
                             raise ValueError("Invalid cue")
@@ -213,14 +232,14 @@ async def serve(reader, write_answer, identity=None, diagnostics=None, join_noti
                         epoch=value.get("epoch")
                         keys={"schema","type","epoch"}|({"id"} if kind=="video-request" else {"sequence","status"})
                         if (set(value)!=keys or value["schema"]!=SCHEMA or not isinstance(epoch,str) or not re.fullmatch(r"[a-f0-9]{32}",epoch) or
-                            (kind=="video-request" and (not isinstance(value["id"],str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}",value["id"]))) or
+                            (kind=="video-request" and (not video_source(value["id"],getattr(channel,"protocol","")=="mogwai-controls-v1"))) or
                             (kind=="video-result" and (type(value["sequence"]) is not int or not 1<=value["sequence"]<2**31 or value["status"] not in ("loaded","error")))):
                             raise ValueError("Invalid video message")
                         now=time.monotonic()
                         if now-last_ack<HEARTBEAT_ACK_TIMEOUT and now-last_video_action>=.25:
                             last_video_action=now
                             try:
-                                if kind=="video-request":cue("video-open-request" if open_video else "video-request",epoch,video_id=value["id"])
+                                if kind=="video-request":cue("video-open-request" if open_video else "video-request",epoch,video_id=value["id"], **({"lantern":{"op":"poll"}} if getattr(channel,"protocol","")=="mogwai-controls-v1" else {}))
                                 else:cue(("video-open-" if open_video else "video-")+value["status"],epoch,video_sequence=value["sequence"])
                             except (OSError,ValueError,TypeError):pass
                         return

@@ -1,0 +1,7 @@
+{
+  "schema": "mogwai.watch.module.v1",
+  "name": "Example video server",
+  "host": "video.example.org",
+  "prefix": "/videos/",
+  "kind": "video"
+}

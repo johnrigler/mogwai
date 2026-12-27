@@ -162,6 +162,63 @@ class SignalTests(unittest.TestCase):
             with self.assertRaises(ValueError):update(1,a,"record")
             with self.assertRaises(ValueError):update(3,a)
 
+    def test_controller_one_move_one_ack_and_no_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            requests={1:"a"*64,2:"b"*64}
+            def step(slot, message=None, now=100):
+                return sig.cue_bridge(root,slot,requests[slot],"layout-lantern" if message else "video-open-poll",
+                                      now,lantern=message or {"op":"poll"})
+            step(1)
+            epoch=step(2)["pairEpoch"]
+            step(1)
+            token={"pairEpoch":epoch,"key":"4"*32}
+            step(1,dict(token,op="start",game="zork1"))
+            press=dict(token,op="press",sequence=1,action="move",command="open door")
+            self.assertEqual(step(1,press)["lantern"]["sequence"],0)
+            self.assertIsNone(step(2,press)["lantern"]["input"])
+            self.assertEqual(step(1)["lantern"]["input"],{"action":"move","command":"open door"})
+            self.assertEqual(step(2,dict(press,sequence=2))["lantern"]["sequence"],1)
+            ack=dict(token,op="ack",sequence=1,ok=True)
+            self.assertEqual(step(2,ack)["lantern"]["status"],"pending")
+            self.assertEqual(step(1,ack)["lantern"]["status"],"ok")
+            self.assertIsNone(step(1)["lantern"]["input"])
+            self.assertEqual(step(2,press)["lantern"]["status"],"ok")
+            self.assertNotIn("open door",(root/"cue-lantern-v1.json").read_text())
+            self.assertEqual(step(2,dict(press,sequence=2,command="n\ns"))["lantern"]["sequence"],1)
+            step(2,dict(press,sequence=2))
+            for t in (103,106,109,110):
+                step(2,now=t)
+                state=step(1,now=t)
+            self.assertEqual(state["lantern"]["status"],"expired")
+            self.assertIsNone(state["lantern"]["input"])
+            requests[2]="c"*64
+            step(2,now=111)
+            self.assertEqual(step(1,now=111)["lantern"]["role"],"none")
+            self.assertEqual(step(1,dict(token,op="start",game="zork1"),now=111)["lantern"]["role"],"none")
+
+    def test_public_video_link_only_on_two_opted_in_channels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            a,b="a"*64,"b"*64
+            poll={"op":"poll"}
+            sig.cue_bridge(root,1,a,"video-open-poll",100)
+            state=sig.cue_bridge(root,2,b,"video-open-poll",100,lantern=poll)
+            url="https://video.example.org/watch/abc"
+            def request_link(link):
+                return sig.cue_bridge(root,2,b,"video-open-request",100,media_epoch=state["pairEpoch"][:32],
+                                      video_id=link,lantern=poll)
+            with self.assertRaises(ValueError):request_link(url)
+            sig.cue_bridge(root,1,a,"video-open-poll",100,lantern=poll)
+            for unsafe in ("javascript:alert(1)","http://example.org/","https://user@example.org/",
+                           "https://127.0.0.1/","https://example.org/"+"x"*2048):
+                with self.assertRaises(ValueError):request_link(unsafe)
+            self.assertIsNone(request_link(url)["videoId"])
+            host=sig.cue_bridge(root,1,a,"video-open-poll",100,lantern=poll)
+            self.assertEqual(host["videoId"],url)
+            sig.cue_bridge(root,1,a,"video-open-loaded",100,media_epoch=host["mediaEpoch"],video_sequence=1)
+            self.assertNotIn(url,(root/"cue-video-open-v1.json").read_text())
+
     def test_layout_is_distinct_epoch_bound_and_v1_compatible(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
@@ -329,7 +386,10 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
     async def test_real_paired_open_video_without_host(self):
         await self._real_two_signed_cue_peers(True,True,True,True)
 
-    async def _real_two_signed_cue_peers(self,layout,media=False,video=False,open_video=False):
+    async def test_real_paired_game_and_link(self):
+        await self._real_two_signed_cue_peers(True,True,True,True,True)
+
+    async def _real_two_signed_cue_peers(self,layout,media=False,video=False,open_video=False,controls=False):
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
         server=generate()
         clients=[generate(),generate()]
@@ -339,7 +399,7 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as d, patch("aioice.ice.get_host_addresses",return_value=["127.0.0.1"]):
             async def connect(key):
                 pc=RTCPeerConnection(RTCConfiguration(iceServers=[]));peers.append(pc)
-                ch=pc.createDataChannel(schema);queue=asyncio.Queue();session=None
+                ch=pc.createDataChannel(schema,protocol="mogwai-controls-v1" if controls else "");queue=asyncio.Queue();session=None
                 @ch.on("open")
                 def opened():
                     nonlocal session
@@ -403,9 +463,28 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                         ch.send(json.dumps({"schema":schema,"type":"media-report","state":actual,"epoch":epoch}))
                     if open_video:
                         blank=await state(y[2],lambda m:m["videoReady"] and m["mediaRole"]=="none")
-                        y[1].send(json.dumps({"schema":schema,"type":"video-request","epoch":blank["pairEpoch"][:32],"id":"abcdefghijk"}))
+                        source="abcdefghijk"
+                        if controls:
+                            key="e"*32
+                            def send(ch,**message):
+                                ch.send(json.dumps(dict(schema=schema,type="lantern",pairEpoch=blank["pairEpoch"],message=dict(key=key,**message))))
+                            def role(name):
+                                return lambda m:m.get("lantern",{}).get("role")==name
+                            await state(x[2],role("none"))
+                            send(x[1],op="start",game="zork1")
+                            await state(y[2],role("controller"))
+                            send(y[1],op="press",sequence=1,action="move",command="nw")
+                            press=await state(x[2],lambda m:m.get("lantern",{}).get("status")=="pending")
+                            self.assertEqual(press["lantern"]["input"],dict(action="move",command="nw"))
+                            send(x[1],op="ack",sequence=1,ok=True)
+                            done=await state(y[2],lambda m:m.get("lantern",{}).get("status")=="ok")
+                            self.assertIsNone(done["lantern"]["input"])
+                            send(x[1],op="stop")
+                            await state(y[2],role("none"))
+                            source="https://video.example.org/demo.webm"
+                        y[1].send(json.dumps({"schema":schema,"type":"video-request","epoch":blank["pairEpoch"][:32],"id":source}))
                         host=await state(x[2],lambda m:m["videoStatus"]=="pending" and m["mediaRole"]=="host")
-                        self.assertEqual(host["videoId"],"abcdefghijk")
+                        self.assertEqual(host["videoId"],source)
                         self.assertFalse(host["mediaReady"])
                         controller=await state(y[2],lambda m:m["videoStatus"]=="pending")
                         self.assertIsNone(controller["videoId"])

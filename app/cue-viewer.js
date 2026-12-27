@@ -14,6 +14,10 @@
     if(!idPattern.test(id||""))throw Error("Use a YouTube video link or its 11-character ID.");
     return id;
   }
+  function validSource(meta){
+    if(idPattern.test(meta.videoId||""))return true;
+    try{return !!meta.lantern&&root.MogwaiWatchModules.link(meta.videoId).href===meta.videoId;}catch{return false;}
+  }
   // Use only a fresh, confirmed change in the existing paired cue state.
   // Arming, reconnecting, repeated heartbeats and replacing a player never
   // play an old cue. A lost peer suspends control; the first fresh paired state is a baseline. Closing the local viewer disarms it.
@@ -92,11 +96,11 @@
       if(sameMedia&&previousPlaybackSequence!==null&&playbackSequence<previousPlaybackSequence)playbackSequence=previousPlaybackSequence;
       videoSequence=mediaMeta?.videoReady&&Number.isSafeInteger(mediaMeta.videoSequence)?mediaMeta.videoSequence:0;
       const freshOpen=mediaMeta?.videoOpen===true&&samePair&&epoch&&allowOpen()&&mediaMeta.mediaRole==="host"&&mediaMeta.videoReady&&mediaMeta.videoStatus==="pending"&&
-        (!sameMedia||videoSequence>previousVideoSequence)&&idPattern.test(mediaMeta.videoId||"");
+        (!sameMedia||videoSequence>previousVideoSequence)&&validSource(mediaMeta);
       if(freshOpen){
         armed=true;opening=!ready;
         try{openVideo(mediaMeta.videoId,videoSequence,mediaEpoch);}catch{reportVideo("error",videoSequence,mediaEpoch);}
-      }else if(armed&&ready&&sameMedia&&mediaMeta.mediaRole==="host"&&mediaMeta.videoReady&&mediaMeta.videoStatus==="pending"&&videoSequence>previousVideoSequence&&idPattern.test(mediaMeta.videoId||"")){
+      }else if(armed&&ready&&sameMedia&&mediaMeta.mediaRole==="host"&&mediaMeta.videoReady&&mediaMeta.videoStatus==="pending"&&videoSequence>previousVideoSequence&&validSource(mediaMeta)){
         try{applyVideo(mediaMeta.videoId,videoSequence,mediaEpoch);}catch{reportVideo("error",videoSequence,mediaEpoch);}
       }
       if(sameMedia&&videoSequence<previousVideoSequence)videoSequence=previousVideoSequence;
@@ -121,6 +125,7 @@
   if(!viewer||!main||!form)return;
   const shell=$("cue-video-player"),stage=$("cue-video-stage"),screenActions=$("cue-video-screen-actions"),arm=$("cue-video-arm"),status=$("cue-video-status"),connection=$("cue-video-connection");
   const exit=$("cue-video-exit"),browserFull=$("cue-video-browser-full"),floatButton=$("cue-video-float"),windowStatus=$("cue-video-window-status");
+  const external=$("watch-external");
   let player=null,token=0,apiPromise=null,stateTimer=null,layoutTimer=null,exitingNative=false,wasNativeFull=false,remoteVideo=null;
   let floating=null,openingFloat=false;
   const nativeFloat=!!root.documentPictureInPicture?.requestWindow;
@@ -137,7 +142,8 @@
     allowOpen:()=>doc.visibilityState!=="hidden"&&["watch","communication"].includes(main.dataset.section),
     openVideo(id,sequence,epoch){
       if(main.dataset.section!=="watch")root.MogwaiSections?.navigate("#watch");
-      if(controller.state().ready&&player?.cueVideoById)selectVideo(id,sequence,epoch);
+      if(!idPattern.test(id))loadSource(id,{id,sequence,epoch,result:null});
+      else if(controller.state().ready&&player?.cueVideoById)selectVideo(id,sequence,epoch);
       else load(id,null,{id,sequence,epoch,result:null,cued:false});
     },
     snapshotPlayback(){try{return playbackState(player?.getPlayerState());}catch{return null;}},
@@ -165,6 +171,7 @@
     catch(e){status.textContent="The player could not accept the command. Try its own controls.";throw e;}
   }
   function selectVideo(id,sequence,epoch){
+    if(!idPattern.test(id))return loadSource(id,{id,sequence,epoch,result:null});
     if(!player?.cueVideoById)throw Error("Player unavailable.");
     remoteVideo={id,sequence,epoch,result:null,cued:false};
     status.textContent="Loading video from phone…";
@@ -183,7 +190,8 @@
       if(pending.cued&&youtubeId(player.getVideoUrl())===pending.id&&[0,1,2,5].includes(player.getPlayerState()))pending.result="loaded";
     }catch{}
     if(pending.result&&controller.reportVideo(pending.result,pending.sequence,pending.epoch)){
-      if(pending.result==="loaded")$("cue-video-url").value="https://youtu.be/"+pending.id;
+      if(pending.result==="loaded")$("cue-video-url").value=idPattern.test(pending.id)?"https://youtu.be/"+pending.id:pending.id;
+      if(!idPattern.test(pending.id))return;
       status.textContent=pending.result==="loaded"?"Video ready. Use Play or the video controls.":"This video could not load. Choose another video.";
     }
   }
@@ -206,7 +214,8 @@
     exit.hidden=!full;
     browserFull.hidden=!!floating||nativeFull();
     browserFull.textContent=full?"Browser full screen":"Full screen";
-    floatButton.hidden=!canFloat;
+    floatButton.hidden=!canFloat||!!player?.source;
+    if($("scene-mark"))$("scene-mark").hidden=!!player?.source;
     floatButton.disabled=openingFloat;
     floatButton.textContent=floating?"Return to Watch":"Float";
     stage.toggleAttribute("data-floating",!!floating&&player!==floating.inline);
@@ -395,7 +404,87 @@
     }});
     return instance;
   }
+  function loadSource(value,pending=null){
+    const source=root.MogwaiWatchModules.resolve(value);
+    closeFloat(false);
+    const generation=++token;
+    clearTimeout(stateTimer);clearTimeout(layoutTimer);
+    remoteVideo=pending;controller.setReady(false,!!pending);setExpanded(false);
+    try{player?.destroy();}catch{}
+    player=null;shell.replaceChildren();shell.hidden=true;
+    external.href=value;
+    external.textContent="Open "+new URL(value).hostname+" in a new tab";
+    external.hidden=false;
+    if(source.kind==="page"){
+      status.textContent="Open this service on the watching device. Use its own playback controls.";
+      if(pending){
+        pending.result="loaded";
+        controller.setReady(true,true);
+        publishVideo();
+        controller.setReady(false);
+      }
+      return;
+    }
+    shell.hidden=false;
+    status.textContent="Loading video…";
+    const element=doc.createElement(source.kind==="video"?"video":"iframe");
+    let current=5,ready=false;
+    const failed=()=>{
+      if(generation!==token)return;
+      if(pending&&remoteVideo===pending){pending.result="error";publishVideo();}
+      controller.setReady(false);
+      player?.destroy();player=null;
+      shell.hidden=true;
+      status.textContent="This player did not load. Open the link or try a different module.";
+    };
+    const timeout=setTimeout(failed,20000);
+    function update(state){
+      if(generation!==token)return;
+      current=state;
+      if(!ready){
+        clearTimeout(timeout);ready=true;
+        controller.setReady(true,!!pending&&remoteVideo===pending);
+        status.textContent="Video ready. Press Play.";
+        if(pending&&remoteVideo===pending)pending.result="loaded";
+      }
+      publishPlayer();
+    }
+    let detach=()=>{};
+    const adapter={getPlayerState:()=>current,source:true,destroy(){clearTimeout(timeout);detach();element.remove();}};
+    if(source.kind==="video"){
+      element.controls=true; element.playsInline=true; element.preload="metadata";
+      adapter.playVideo=()=>element.play().catch(()=>{status.textContent="Press Play on the video to allow playback.";});
+      adapter.pauseVideo=()=>element.pause();
+      detach=()=>{element.pause();element.removeAttribute("src");element.load();};
+      element.addEventListener("loadedmetadata",()=>update(5));
+      element.addEventListener("playing",()=>update(1));
+      element.addEventListener("waiting",()=>{if(ready&&!element.paused)update(3);});
+      element.addEventListener("pause",()=>{if(ready)update(element.ended?0:2);});
+      element.addEventListener("ended",()=>update(0));
+      element.addEventListener("error",failed);
+    }else{
+      const m=source.module,origin=new URL(source.url).origin;
+      element.title=m.name; element.referrerPolicy="no-referrer";
+      element.setAttribute("sandbox","allow-scripts allow-same-origin");
+      element.allow="fullscreen; autoplay";
+      const receive=event=>{
+        if(event.origin!==origin||event.source!==element.contentWindow)return;
+        const value=event.data?.[m.field];
+        for(const [name,n] of [["ready",5],["playing",1],["paused",2],["ended",0],["buffering",3]]){
+          if(typeof value==="string"&&m.events[name]===value){update(n);break;}
+        }
+      };
+      root.addEventListener("message",receive);
+      detach=()=>root.removeEventListener("message",receive);
+      adapter.playVideo=()=>element.contentWindow.postMessage(m.play,origin);
+      adapter.pauseVideo=()=>element.contentWindow.postMessage(m.pause,origin);
+    }
+    player=adapter;
+    shell.append(element);
+    element.src=source.url;
+  }
   async function load(id,start,pending=null){
+    if(external)external.hidden=true;
     closeFloat(false);
     const generation=++token;clearTimeout(stateTimer);clearTimeout(layoutTimer);
     remoteVideo=pending;controller.setReady(false,!!pending);setExpanded(false);
@@ -420,7 +509,10 @@
       const start=value===id?null:new URL(value).searchParams.get("t");
       load(id,/^[1-9][0-9]{0,8}$/.test(start)?start:null);
     }
-    catch{controller.disarm();status.textContent="Use a valid HTTPS YouTube video link or video ID.";}
+    catch{
+      try{loadSource($("cue-video-url").value.trim());}
+      catch{controller.disarm();status.textContent="Use an HTTPS video or service link, or a YouTube ID.";}
+    }
   });
   arm.addEventListener("click",()=>controller.toggle());
   function visibilityChanged(){

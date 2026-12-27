@@ -271,3 +271,25 @@ input[type=checkbox],#daisy-remember-token,#remember{display:inline-block;flex:0
 #scene-panel #scene-invite p{margin:0}
 #scene-panel #scene-url{font-size:16px}
 #scene-panel #scene-invite summary{min-height:44px}
+
+#mogwai-main[data-section="lantern-room"] > [data-view]:not([data-view="lantern-room"]){display:none!important}
+#mogwai-main[data-section="lantern-room"]{width:min(100%,1150px);padding:8px}
+#lantern-room{padding:10px;margin:auto;max-width:100%}
+#lantern-room:has(#lantern-pad:not([hidden])){max-width:520px}
+.lantern-bar{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#lantern-room .lantern-bar :is(h2,a){margin:0}
+#lantern-room .lantern-bar a{padding:8px;min-width:0}
+#lantern-status{margin:6px 0;font-size:16px;line-height:1.4}
+#lantern-screen{display:block;width:100%;height:max(440px,calc(100dvh - 180px));border:none;background:#141c18}
+#lantern-pad{border:none;min-width:0;padding:0;margin:0}
+#lantern-pad :is(.lantern-arrows,.lantern-actions,#lantern-command){display:grid;gap:7px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#lantern-pad button{padding:4px 0;min-height:52px;font-size:16px;touch-action:manipulation}
+#lantern-pad .lantern-arrows button{min-height:clamp(58px,11dvh,88px);font-size:32px}
+#lantern-pad .lantern-arrows button[data-move="look"]{font-size:18px}
+#lantern-pad button:active{background:var(--accent);color:var(--bg)}
+#lantern-pad #lantern-command{margin:10px 0;grid-template-columns:minmax(0,1fr) 72px}
+#lantern-input{font-size:17px;padding:8px}
+#cue-video-player video{width:100%;height:100%;display:block;object-fit:contain}
+#watch-external{display:block;margin:12px 0;overflow-wrap:anywhere}
+#watch-modules{margin:12px 0}
+#watch-module-list button{display:block;width:100%;overflow-wrap:anywhere;margin:6px 0}

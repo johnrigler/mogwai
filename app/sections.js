@@ -1,6 +1,6 @@
 (function (root) {
   "use strict";
-  const views = new Set(["communication", "watch", "identity"]);
+  const views = new Set(["communication", "watch", "identity", "lantern-room"]);
   function sectionFor(hash) { const value = String(hash || "").slice(1); return views.has(value) ? value : value.startsWith("scene=") ? "watch" : "home"; }
   if (typeof module === "object" && module.exports) module.exports = {sectionFor};
   if (!root.document) return;
@@ -22,6 +22,7 @@
     const slot = current === "watch" ? doc.getElementById("watch-connection") : homeSlot;
     if (connection && slot && connection.parentNode !== slot) slot.append(connection);
     main.dataset.section = current;
+    root.MogwaiLantern?.section(current);
     if (focus && (current !== "home" || ["", "#home"].includes(root.location.hash))) {
       root.scrollTo(0, 0);
       const heading = doc.getElementById(current === "home" ? "home-heading" : current)?.querySelector?.("h2") || doc.getElementById("home-heading");

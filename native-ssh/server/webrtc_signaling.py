@@ -277,9 +277,74 @@ VIDEO_OPERATIONS=("video-poll","video-leave","video-request","video-loaded","vid
 VIDEO_TTL=25
 OPEN_VIDEO_OPERATIONS=tuple(v.replace("video-","video-open-",1) for v in VIDEO_OPERATIONS)
 
-def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=None, video_id=None, video_sequence=None):
+def _lantern_state(root, epoch, slot, paired, message, now):
+    """One pending input per paired game. Never store a save or game session ID."""
     import re
-    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal")+MEDIA_OPERATIONS+VIDEO_OPERATIONS+OPEN_VIDEO_OPERATIONS:
+    path = root / "cue-lantern-v1.json"
+    try:
+        state = parse_json(private_file(path, 2048))
+    except FileNotFoundError:
+        state = {}
+    before = json.dumps(state, sort_keys=True)
+    if state.get("epoch") != epoch:
+        state = {}
+    if not paired or not epoch:
+        if not epoch:
+            path.unlink(missing_ok=True)
+        return None
+    if not state:
+        state = dict(epoch=epoch, peers=[], host=None, game=None, key=None,
+                     sequence=0, status="idle", input=None, deadline=0)
+    if state["status"] == "pending" and now >= state["deadline"]:
+        state.update(status="expired", input=None, deadline=0)
+    op = message.get("op")
+    if message == {"op": "poll"}:
+        if slot not in state["peers"]:
+            state["peers"].append(slot)
+    elif len(state["peers"]) == 2 and message.get("pairEpoch") == epoch:
+        data = {k:v for k,v in message.items() if k != "pairEpoch"}
+        key, seq = data.get("key"), data.get("sequence")
+        host = state["host"]
+        if (op == "start" and set(data) == {"op","game","key"} and host in (None,slot)
+            and data["game"] in ("zork1","zork2","zork3") and isinstance(key,str)
+            and re.fullmatch("[a-f0-9]{32}",key) and key != state["key"]):
+            state.update(host=slot, game=data["game"], key=key, sequence=0,
+                         status="idle", input=None, deadline=0)
+        elif host and key == state["key"]:
+            if op == "stop" and slot == host and set(data) == {"op","key"}:
+                state.update(host=None, game=None, key=None, sequence=0,
+                             status="idle", input=None, deadline=0)
+            elif type(seq) is int and 0 < seq < 2**31:
+                if (op == "press" and slot != host and state["status"] != "pending"
+                    and seq == state["sequence"]+1 and set(data) == {"op","key","sequence","action","command"}):
+                    action, command = data["action"], data["command"]
+                    if ((action == "move" and isinstance(command,str) and command.strip()
+                         and re.fullmatch(r"[ -~]{1,200}",command))
+                        or (action in ("games","save","load","settings") and command == "")):
+                        state.update(sequence=seq, status="pending", deadline=now+10,
+                                     input=dict(action=action, command=command))
+                elif (op == "ack" and slot == host and state["status"] == "pending"
+                      and seq == state["sequence"] and set(data) == {"op","key","sequence","ok"}
+                      and type(data["ok"]) is bool):
+                    state.update(status="ok" if data["ok"] else "failed",input=None,deadline=0)
+    if before != json.dumps(state,sort_keys=True):
+        fd,tmp = tempfile.mkstemp(prefix=".cue-lantern-",dir=root)
+        try:
+            with os.fdopen(fd,"w") as out:
+                json.dump(state,out,separators=(",",":"))
+            os.replace(tmp,path)
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+    if len(state["peers"]) != 2:
+        return None
+    role = "none" if not state["host"] else "host" if state["host"] == slot else "controller"
+    return dict(role=role,game=state["game"],key=state["key"],sequence=state["sequence"],
+                status=state["status"],input=state["input"] if role == "host" else None)
+
+
+def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=None, video_id=None, video_sequence=None, lantern=None):
+    import re
+    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal", "layout-lantern")+MEDIA_OPERATIONS+VIDEO_OPERATIONS+OPEN_VIDEO_OPERATIONS:
         raise ValueError("Invalid cue operation")
     open_video = action.startswith("video-open-")
     if open_video: action=action.replace("video-open-","video-",1)
@@ -289,7 +354,7 @@ def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=No
     operation = action.removeprefix("video-") if video else action.removeprefix("media-") if media else action.removeprefix("layout-") if extended else action
     if media_epoch is not None and (not isinstance(media_epoch,str) or not re.fullmatch(r"[a-f0-9]{32}",media_epoch)):
         raise ValueError("Invalid media epoch")
-    if (action=="video-request" and (not isinstance(video_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}",video_id) or media_epoch is None)
+    if (action=="video-request" and (not _peer.video_source(video_id,lantern is not None) or media_epoch is None)
         or action!="video-request" and video_id is not None
         or action in ("video-loaded","video-error") and (type(video_sequence) is not int or not 1<=video_sequence<2**31 or media_epoch is None)
         or action not in ("video-loaded","video-error") and video_sequence is not None):
@@ -375,7 +440,13 @@ def cue_bridge(root, device, request_id, action="poll", now=None, media_epoch=No
         reply = {**reply, **(layout if paired else {"pairEpoch":None,"layout":"normal","layoutSequence":0})}
         if media:
             reply.update(_media_state(root,epoch,slot,paired,operation,media_epoch))
+        if lantern is not None:
+            game = _lantern_state(root,epoch,slot,paired,lantern,now)
+            if game is not None: reply["lantern"] = game
         if video:
+            links = "lantern" in reply
+            if operation=="request" and not _peer.video_source(video_id,links):
+                raise ValueError("Both devices must support video links")
             reply.update(_video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_sequence,reply,now,open_video))
         return reply
 
@@ -451,7 +522,7 @@ def _video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_seq
     neutral={"pairEpoch":epoch,"mediaEpoch":current_epoch,"peers":[],"sequence":0,
              "status":"none","id":None,"deadline":0}
     try:
-        state=parse_json(private_file(path,1024))
+        state=parse_json(private_file(path,4096))
     except FileNotFoundError:
         state=neutral.copy()
     if (not isinstance(state,dict) or set(state)!=set(neutral) or
@@ -462,7 +533,7 @@ def _video_state(root,epoch,slot,paired,operation,media_epoch,video_id,video_seq
         state["status"] not in ("none","pending","loaded","error") or
         type(state["deadline"]) is not int or
         (state["sequence"]==0)!=(state["status"]=="none") or
-        (state["status"]=="pending" and (not isinstance(state["id"],str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}",state["id"]) or state["deadline"]<=0)) or
+        (state["status"]=="pending" and (not _peer.video_source(state["id"],True) or state["deadline"]<=0)) or
         (state["status"]!="pending" and (state["id"] is not None or state["deadline"]!=0))):
         raise ValueError("Invalid video state")
     before=dict(state)
@@ -516,6 +587,6 @@ async def serve_signed(raw, write_answer, key, pins, root):
             await _peer.serve(reader,lambda answer:write_answer(signed_answer(key,recipient,request_id,answer)),(key,{pin}),
                               diagnostics=lambda event: diagnostic_record(root,device,event),
                               join_notice=lambda now: pending_join_until(root,device,pins,now),
-                              cue=(lambda action, epoch=None, video_id=None, video_sequence=None: cue_bridge(root,device,request_id,action,media_epoch=epoch,video_id=video_id,video_sequence=video_sequence)) if len(pins)==2 else None)
+                              cue=(lambda action, epoch=None, video_id=None, video_sequence=None, lantern=None: cue_bridge(root,device,request_id,action,media_epoch=epoch,video_id=video_id,video_sequence=video_sequence,lantern=lantern)) if len(pins)==2 else None)
         finally:
             reader.feed_eof()

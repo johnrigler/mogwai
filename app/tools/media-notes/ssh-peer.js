@@ -32,10 +32,14 @@
   const MEDIA_FIELDS=["mediaRole","mediaEpoch","mediaReady","playbackState","playbackSequence","playbackCommand"];
   const VIDEO_FIELDS=["videoReady","videoSequence","videoStatus","videoId"];
   const videoId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{11}$/.test(v);
+  function source(value,links=false){
+    if(videoId(value))return true;
+    try{return !!links&&root.MogwaiWatchModules.link(value).href===value;}catch{return false;}
+  }
   function validVideo(v,openVideo=false){return typeof v.videoReady==="boolean"&&Number.isSafeInteger(v.videoSequence)&&v.videoSequence>=0&&v.videoSequence<2**31&&
     ["none","pending","loaded","error"].includes(v.videoStatus)&&(v.videoSequence===0)===(v.videoStatus==="none")&&
     (v.videoReady?(openVideo?v.paired:v.mediaReady):v.videoSequence===0)&&
-    (v.videoReady&&v.mediaRole==="host"&&v.videoStatus==="pending"?videoId(v.videoId):v.videoId===null);}
+    (v.videoReady&&v.mediaRole==="host"&&v.videoStatus==="pending"?source(v.videoId,!!v.lantern):v.videoId===null);}
   const MEDIA_STATES=["playing","paused","buffering","ready","ended"];
   const mediaEpoch=v=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
   function validMedia(v){
@@ -45,12 +49,25 @@
       (v.mediaRole==="none"?v.mediaEpoch===null&&!v.mediaReady&&v.playbackState==="unavailable"&&v.playbackSequence===0:
         v.paired&&mediaEpoch(v.mediaEpoch)&&(v.mediaReady?MEDIA_STATES.includes(v.playbackState):v.playbackState==="unavailable"&&v.playbackSequence===0));
   }
-  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,notices=false,cue=false,layout=false,media=false,video=false,openVideo=false,onCue=()=>{},onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
+  function validLantern(v){
+    if(!exact(v,["role","game","key","sequence","status","input"])||!Number.isSafeInteger(v.sequence)||v.sequence<0||v.sequence>=2**31||
+       !["idle","pending","ok","failed","expired"].includes(v.status)||(v.status==="idle")!==(v.sequence===0))return false;
+    if(v.role==="none")return v.key===null&&v.game===null&&v.sequence===0&&v.input===null;
+    if(!["host","controller"].includes(v.role)||!mediaEpoch(v.key)||!["zork1","zork2","zork3"].includes(v.game))return false;
+    if(v.role!=="host"||v.status!=="pending")return v.input===null;
+    const input=v.input;
+    return exact(input,["action","command"])&&(input.action==="move"?
+      typeof input.command==="string"&&/^[ -~]{1,200}$/.test(input.command)&&!!input.command.trim():
+      ["games","load","save","settings"].includes(input.action)&&input.command==="");
+  }
+  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,notices=false,cue=false,layout=false,lantern=false,media=false,video=false,openVideo=false,onCue=()=>{},onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
     if(openVideo&&!video)throw Error("Open video requires video selection.");
     if(video&&!media)throw Error("Video selection requires playback.");
     if(media&&(!cue||!layout))throw Error("Playback requires the paired layout channel.");
     if(heartbeat&&(!identity||cryptoIdentity))throw Error("Heartbeat requires the enrolled device identity.");
-    const pc=peerFactory(),channel=pc.createDataChannel(schema);
+    if(lantern&&(!cue||!layout))throw Error("Lantern requires the paired layout channel.");
+    const pc=peerFactory(),channel=pc.createDataChannel(schema,lantern?{protocol:"mogwai-controls-v1"}:undefined);
+    let gameEpoch=null;
     let phase="new",timer=null,session=null,queue=Promise.resolve();
     let proofStep="data-channel setup",lastBeat=0,diagnosticReady=false,cuePaired=false;
     function heartbeatDeadline(){
@@ -98,8 +115,10 @@
         }else return stop();
         if(phase!=="closed")channel.send(JSON.stringify(reply));
       }else if(phase==="heartbeat"){
-        if(cue&&session.authorized&&(!media||validMedia(value||{}))&&(!video||validVideo(value||{},openVideo))&&exact(value,["schema","type","paired","cue",...(layout?["pairEpoch","layout","layoutSequence"]:[]),...(media?MEDIA_FIELDS:[]),...(video?VIDEO_FIELDS:[])])&&value.schema===schema&&value.type==="cue-state"&&
+        if(cue&&session.authorized&&(!media||validMedia(value||{}))&&(!video||validVideo(value||{},openVideo))&&exact(value,["schema","type","paired","cue",...(layout?["pairEpoch","layout","layoutSequence"]:[]),...(media?MEDIA_FIELDS:[]),...(video?VIDEO_FIELDS:[]),...(lantern&&value?.lantern!==undefined?["lantern"]:[])])&&value.schema===schema&&value.type==="cue-state"&&
            typeof value.paired==="boolean"&&["go","standby"].includes(value.cue)&& (value.paired||value.cue==="standby")&&(!layout||(["full","normal"].includes(value.layout)&&Number.isSafeInteger(value.layoutSequence)&&value.layoutSequence>=0&&value.layoutSequence<2**31&&(value.paired?/^[a-f0-9]{64}$/.test(value.pairEpoch||""):value.pairEpoch===null&&value.layout==="normal"&&value.layoutSequence===0)))){
+          if(value.lantern!==undefined&&(!value.paired||!validLantern(value.lantern)))return stop();
+          gameEpoch=value.lantern?value.pairEpoch:null;
           cuePaired=value.paired;onCue(openVideo?{...value,videoOpen:true}:value);return;
         }
         if(diagnostics&&session.authorized&&exact(value,["schema","type"])&&value.schema===schema&&value.type==="diagnostic-ready"){
@@ -155,6 +174,15 @@
         channel.send(raw);return true;
       }catch{return false;}
     }
+    function sendLantern(message,pairEpoch){
+      if(!lantern||!gameEpoch||gameEpoch!==pairEpoch||!cuePaired||phase!=="heartbeat"||
+         !session?.authorized||!heartbeatVisible()||channel.readyState!=="open"||(channel.bufferedAmount||0)>4096)return false;
+      try{
+        const raw=JSON.stringify({schema,type:"lantern",pairEpoch,message});
+        if(raw.length>1024)return false;
+        channel.send(raw);return true;
+      }catch{return false;}
+    }
     function sendCue(value){
       if(!cue||!cuePaired||phase!=="heartbeat"||!session?.authorized||channel.readyState!=="open"||(channel.bufferedAmount||0)>4096||!["go","standby"].includes(value))return false;
       channel.send(JSON.stringify({schema,type:"cue-set",cue:value}));return true;
@@ -177,9 +205,9 @@
     function sendPlayback(command,epoch){
       return ["play","pause"].includes(command)&&mediaEpoch(epoch)&&sendMedia("media-command",epoch,{command});
     }
-    function sendVideo(id,epoch){return video&&videoId(id)&&mediaEpoch(epoch)&&sendMedia("video-request",epoch,{id});}
+    function sendVideo(id,epoch){return video&&source(id,!!gameEpoch)&&mediaEpoch(epoch)&&sendMedia("video-request",epoch,{id});}
     function reportVideo(status,sequence,epoch){return video&&["loaded","error"].includes(status)&&Number.isSafeInteger(sequence)&&sequence>=1&&sequence<2**31&&mediaEpoch(epoch)&&sendMedia("video-result",epoch,{status,sequence});}
-    return {offer,answer,stop,refreshHeartbeatDeadline,reportDiagnostic,sendCue,sendLayout,reportPlayback,releasePlayback,sendPlayback,sendVideo,reportVideo,get phase(){return phase;}};
+    return {offer,answer,stop,refreshHeartbeatDeadline,reportDiagnostic,sendLantern,sendCue,sendLayout,reportPlayback,releasePlayback,sendPlayback,sendVideo,reportVideo,get phase(){return phase;}};
   }
   const api={schema,parseAnswer,selectSha256Answer,validateHeartbeat,create};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiSSHPeer=api;
