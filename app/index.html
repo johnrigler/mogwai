@@ -54,6 +54,11 @@
       <output id="headless-cue-result" aria-live="polite">DISCONNECTED</output>
       <p id="headless-cue-status" role="status">Connect on both devices.</p>
       <button type="button" id="headless-cue-toggle" hidden disabled>Waiting for both devices</button>
+      <div id="headless-layout-controls" hidden>
+        <button type="button" id="headless-layout-full" disabled>Full screen</button>
+        <button type="button" id="headless-layout-normal" disabled>Normal view</button>
+        <p id="headless-layout-status" role="status"></p>
+      </div>
     </div>
     <button class="section-action primary" type="button" id="headless-heartbeat">Connect to rigler.org</button>
     <p id="headless-status" role="status">Open Communication on the other device.</p>
@@ -65,11 +70,17 @@
         <input id="cue-video-url" type="text" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link">
         <button type="submit" class="section-action primary">Load video</button>
       </form>
-      <div id="cue-video-player" hidden></div>
+      <div id="cue-video-stage">
+        <div id="cue-video-player" hidden></div>
+        <div id="cue-video-screen-actions" hidden>
+          <button type="button" id="cue-video-exit">Exit full screen</button>
+          <button type="button" id="cue-video-browser-full">Browser full screen</button>
+        </div>
+      </div>
       <p id="cue-video-status" role="status">No video loaded.</p>
       <button type="button" class="section-action" id="cue-video-arm" disabled>Enable phone control</button>
       <p id="cue-video-connection" class="hint" role="status">Connect both devices to enable phone control.</p>
-      <p class="hint">On the phone, stay in Communication: Go plays, Standby pauses. If Go is already showing, switch to Standby first. This is a cue test, not playback-state synchronization. Closing this viewer or leaving this screen pauses the video. If the phone switches apps, control resumes after both devices reconnect.</p>
+      <p class="hint">On the phone, stay in Communication: Go plays, Standby pauses. Full screen expands the watching device; Normal view restores it. If Go is already showing, switch to Standby first. This is a cue test, not playback-state synchronization. Closing this viewer or leaving this screen pauses the video. If the phone switches apps, control resumes after both devices reconnect.</p>
     </details>
     <details><summary>Other communication tools</summary>
       <div id="headless-live-box" data-state="stopped"><strong id="headless-live-badge">NOT LIVE</strong> · <output id="headless-result">—</output><p id="headless-heartbeat-meta" class="hint">Remote heartbeat appears here.</p></div>

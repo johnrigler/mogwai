@@ -29,7 +29,7 @@
       Number.isSafeInteger(v.generatedAt)&&v.generatedAt>=0&&v.generatedAt<=253402300799&&
       (!notices||v.pendingJoinUntil===null||Number.isSafeInteger(v.pendingJoinUntil)&&v.generatedAt<v.pendingJoinUntil&&v.pendingJoinUntil<=v.generatedAt+8);
   }
-  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,notices=false,cue=false,onCue=()=>{},onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
+  function create({peerFactory=()=>new RTCPeerConnection({iceServers:[]}),onStatus=()=>{},identity=null,msie=root.MogwaiMSIE,onHostname=()=>{},cryptoIdentity=null,heartbeat=false,onHeartbeat=()=>{},heartbeatTimeoutMs=10000,heartbeatVisible=()=>true,diagnostics=false,notices=false,cue=false,layout=false,onCue=()=>{},onDiagnosticReady=()=>{},onDiagnosticResult=()=>{}}={}){
     if(heartbeat&&(!identity||cryptoIdentity))throw Error("Heartbeat requires the enrolled device identity.");
     const pc=peerFactory(),channel=pc.createDataChannel(schema);
     let phase="new",timer=null,session=null,queue=Promise.resolve();
@@ -75,12 +75,12 @@
           phase=heartbeat?"heartbeat":"hostname";
           onStatus(heartbeat?"Peer proof and pin verified; waiting for remote heartbeat.":"Peer proof and pin verified; requesting hostname.");
           if(heartbeat)heartbeatDeadline();
-          reply=heartbeat?{schema,type:cue?"heartbeat-live-cue":"heartbeat-live"+(diagnostics?"-diagnostic":"")+(notices?"-notice":"")}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
+          reply=heartbeat?{schema,type:cue?(layout?"heartbeat-live-cue-layout":"heartbeat-live-cue"):"heartbeat-live"+(diagnostics?"-diagnostic":"")+(notices?"-notice":"")}:cryptoIdentity?{schema,type:"hostname",cryptoIdentity}:{schema,type:"hostname"};
         }else return stop();
         if(phase!=="closed")channel.send(JSON.stringify(reply));
       }else if(phase==="heartbeat"){
-        if(cue&&session.authorized&&exact(value,["schema","type","paired","cue"])&&value.schema===schema&&value.type==="cue-state"&&
-           typeof value.paired==="boolean"&&["go","standby"].includes(value.cue)&& (value.paired||value.cue==="standby")){
+        if(cue&&session.authorized&&exact(value,["schema","type","paired","cue",...(layout?["pairEpoch","layout","layoutSequence"]:[])])&&value.schema===schema&&value.type==="cue-state"&&
+           typeof value.paired==="boolean"&&["go","standby"].includes(value.cue)&& (value.paired||value.cue==="standby")&&(!layout||(["full","normal"].includes(value.layout)&&Number.isSafeInteger(value.layoutSequence)&&value.layoutSequence>=0&&value.layoutSequence<2**31&&(value.paired?/^[a-f0-9]{64}$/.test(value.pairEpoch||""):value.pairEpoch===null&&value.layout==="normal"&&value.layoutSequence===0)))){
           cuePaired=value.paired;onCue(value);return;
         }
         if(diagnostics&&session.authorized&&exact(value,["schema","type"])&&value.schema===schema&&value.type==="diagnostic-ready"){
@@ -140,7 +140,11 @@
       if(!cue||!cuePaired||phase!=="heartbeat"||!session?.authorized||channel.readyState!=="open"||(channel.bufferedAmount||0)>4096||!["go","standby"].includes(value))return false;
       channel.send(JSON.stringify({schema,type:"cue-set",cue:value}));return true;
     }
-    return {offer,answer,stop,refreshHeartbeatDeadline,reportDiagnostic,sendCue,get phase(){return phase;}};
+    function sendLayout(value){
+      if(!cue||!layout||!cuePaired||phase!=="heartbeat"||!session?.authorized||channel.readyState!=="open"||(channel.bufferedAmount||0)>4096||!["full","normal"].includes(value))return false;
+      channel.send(JSON.stringify({schema,type:"cue-layout",layout:value}));return true;
+    }
+    return {offer,answer,stop,refreshHeartbeatDeadline,reportDiagnostic,sendCue,sendLayout,get phase(){return phase;}};
   }
   const api={schema,parseAnswer,selectSha256Answer,validateHeartbeat,create};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.MogwaiSSHPeer=api;

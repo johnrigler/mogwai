@@ -7,6 +7,7 @@ data channel; hostname still requires the existing DTLS-bound MSIE proof.
 """
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -271,8 +272,10 @@ CUE_TTL = 5
 
 def cue_bridge(root, device, request_id, action="poll", now=None):
     import re
-    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave"):
+    if device not in (1, 2) or not re.fullmatch(r"[a-f0-9]{64}", request_id) or action not in ("poll", "go", "standby", "leave", "layout-poll", "layout-leave", "layout-full", "layout-normal"):
         raise ValueError("Invalid cue operation")
+    extended = action.startswith("layout-")
+    operation = action.removeprefix("layout-") if extended else action
     now = int(time.monotonic()) if now is None else now
     private_root(root)
     with locked_file(root, "cue-bridge-v1.lock", wait=.1):
@@ -294,10 +297,10 @@ def cue_bridge(root, device, request_id, action="poll", now=None):
         sessions = {k:v for k,v in sessions.items() if 0 <= now-v[1] < CUE_TTL}
         slot = str(device)
         known = sessions.get(slot)
-        if action == "leave":
+        if operation == "leave":
             if known and known[0] == request_id:
                 sessions.pop(slot)
-        elif action == "poll":
+        elif operation == "poll":
             sessions[slot] = [request_id, now]
         elif known and known[0] == request_id:
             sessions[slot] = [request_id, now]
@@ -317,7 +320,42 @@ def cue_bridge(root, device, request_id, action="poll", now=None):
                 os.replace(tmp,path)
             finally:
                 if os.path.exists(tmp): os.unlink(tmp)
-        return {"paired": paired, "cue": state["cue"] if paired else "standby"}
+        reply = {"paired": paired, "cue": state["cue"] if paired else "standby"}
+        if not extended:
+            return reply
+        # The two session IDs form a private membership epoch. Only a digest
+        # is returned; layout resets with membership and never replays.
+        epoch = hashlib.sha256(json.dumps({k:v[0] for k,v in sessions.items()},sort_keys=True).encode()).hexdigest() if len(sessions)==2 else None
+        layout_path = root / "cue-layout-v1.json"
+        neutral = {"pairEpoch": epoch, "layout": "normal", "layoutSequence": 0}
+        try:
+            layout = parse_json(private_file(layout_path, 1024))
+        except FileNotFoundError:
+            layout = neutral.copy()
+        if (not isinstance(layout,dict) or set(layout)!=set(neutral) or
+            layout["layout"] not in ("normal","full") or type(layout["layoutSequence"]) is not int or
+            not 0 <= layout["layoutSequence"] < 2**31 or
+            layout["pairEpoch"] is not None and (not isinstance(layout["pairEpoch"],str) or not re.fullmatch(r"[a-f0-9]{64}",layout["pairEpoch"]))):
+            raise ValueError("Invalid layout state")
+        before = dict(layout)
+        if layout["pairEpoch"] != epoch:
+            layout = neutral.copy()
+        if paired and operation in ("full","normal"):
+            # Commands are idempotent; every explicit press has a fresh
+            # sequence, including repeating Exit when already normal.
+            if layout["layoutSequence"] >= 2**31-1:raise ValueError("Layout sequence exhausted")
+            layout["layoutSequence"] += 1
+            layout["layout"] = operation
+        if layout != before or not layout_path.exists():
+            fd,tmp = tempfile.mkstemp(prefix=".cue-layout-",dir=root)
+            try:
+                with os.fdopen(fd,"w") as out:
+                    json.dump(layout,out,separators=(",",":"))
+                os.replace(tmp,layout_path)
+            finally:
+                if os.path.exists(tmp):os.unlink(tmp)
+        return {**reply, **(layout if paired else {"pairEpoch":None,"layout":"normal","layoutSequence":0})}
+
 
 async def serve_signed(raw, write_answer, key, pins, root):
     """Authenticate and lease before ICE, then maintain original peer lifetime.

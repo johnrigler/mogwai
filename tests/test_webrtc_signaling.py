@@ -162,6 +162,27 @@ class SignalTests(unittest.TestCase):
             with self.assertRaises(ValueError):update(1,a,"record")
             with self.assertRaises(ValueError):update(3,a)
 
+    def test_layout_is_distinct_epoch_bound_and_v1_compatible(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            a,b,c="a"*64,"b"*64,"c"*64
+            update=lambda slot,req,action="layout-poll",now=100:sig.cue_bridge(root,slot,req,action,now)
+            self.assertFalse(update(1,a)["paired"])
+            x=update(2,b);self.assertTrue(x["paired"]);self.assertEqual(x["layoutSequence"],0)
+            self.assertEqual(update(1,a,"go"),{"paired":True,"cue":"go"})
+            y=update(1,a,"layout-full")
+            self.assertEqual((y["cue"],y["layout"],y["layoutSequence"]),("go","full",1))
+            self.assertEqual(update(2,b),y)
+            self.assertEqual(update(1,a,"poll"),{"paired":True,"cue":"go"})
+            self.assertFalse(update(1,c,"layout-normal")["paired"])
+            self.assertEqual(update(2,b),y)
+            self.assertEqual(update(2,b,"layout-full")["layoutSequence"],2)
+            self.assertEqual(update(1,a,"layout-normal")["layoutSequence"],3)
+            self.assertFalse(update(2,b,"layout-leave")["paired"])
+            z=update(2,c);self.assertTrue(z["paired"])
+            self.assertNotEqual(z["pairEpoch"],y["pairEpoch"])
+            self.assertEqual((z["cue"],z["layout"],z["layoutSequence"]),("standby","normal",0))
+
 @unittest.skipUnless(importlib.util.find_spec("aiortc"),"Install aiortc for real WebRTC tests")
 class RealSignaling(unittest.IsolatedAsyncioTestCase):
     async def test_real_signed_hostname(self):
@@ -206,6 +227,12 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                 if task:await asyncio.wait_for(task,5)
 
     async def test_real_two_signed_cue_peers(self):
+        await self._real_two_signed_cue_peers(False)
+
+    async def test_real_two_signed_layout_peers(self):
+        await self._real_two_signed_cue_peers(True)
+
+    async def _real_two_signed_cue_peers(self,layout):
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
         server=generate()
         clients=[generate(),generate()]
@@ -227,7 +254,7 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                     if kind=="IDENTITY":ch.send(json.dumps(session.receive_identity(m)))
                     elif kind=="CHALLENGE":ch.send(json.dumps(session.receive_challenge(m)))
                     elif kind=="PROOF":
-                        if session.receive_proof(m):ch.send(json.dumps({"schema":schema,"type":"heartbeat-live-cue"}))
+                        if session.receive_proof(m):ch.send(json.dumps({"schema":schema,"type":"heartbeat-live-cue-layout" if layout else "heartbeat-live-cue"}))
                     elif kind=="heartbeat-result":
                         ch.send(json.dumps({"schema":schema,"type":"heartbeat-ack","sequence":m["sequence"]}))
                     elif kind=="cue-state":queue.put_nowait(m)
@@ -254,6 +281,20 @@ class RealSignaling(unittest.IsolatedAsyncioTestCase):
                 await asyncio.gather(expect(x[2],True,"go"),expect(y[2],True,"go"))
                 y[1].send(json.dumps({"schema":schema,"type":"cue-set","cue":"standby"}))
                 await asyncio.gather(expect(x[2],True,"standby"),expect(y[2],True,"standby"))
+                if layout:
+                    async def check_layout(q,name,seq):
+                        async def read():
+                            while True:
+                                m=await q.get()
+                                if m.get("layout")==name and m.get("layoutSequence")==seq:
+                                    self.assertEqual(m["cue"],"standby");return
+                        await asyncio.wait_for(read(),6)
+                    await asyncio.sleep(.3)
+                    x[1].send(json.dumps({"schema":schema,"type":"cue-layout","layout":"full"}))
+                    await asyncio.gather(check_layout(x[2],"full",1),check_layout(y[2],"full",1))
+                    await asyncio.sleep(.3)
+                    y[1].send(json.dumps({"schema":schema,"type":"cue-layout","layout":"normal"}))
+                    await asyncio.gather(check_layout(x[2],"normal",2),check_layout(y[2],"normal",2))
                 await x[0].close()
                 await expect(y[2],False,"standby")
             finally:

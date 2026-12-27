@@ -198,15 +198,15 @@ test("the single connection automatically enables relay controls, without optimi
  fields["headless-stop"].onclick();options.onCue({paired:true,cue:"go"});assert.equal(fields["headless-cue-result"].textContent,"WAITING");
 });
 
-function compactFixture(storage=new Map()){
- const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box"];
+function compactFixture(storage=new Map(),layout=false){
+ const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-full","layout-normal","layout-status"];
  const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{textContent:"",dataset:{},disabled:false}]));
  const timers=new Map(),events={},sessions=[];let timer=0;
  const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
  const window={navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},addEventListener:(name,fn)=>events[name]=fn};
  bind({document,window,now:()=>100000,schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},cancel:id=>timers.delete(id),
-  MSIE:{loadOrCreateKey:async()=>"same-enrolled-key"},signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true}})}),
-  peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;}};sessions.push(session);return session;}}});
+  MSIE:{loadOrCreateKey:async()=>"same-enrolled-key"},signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true,mogwaiWebRTCCueLayout:layout}})}),
+  peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],layoutSent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;},sendLayout(v){this.layoutSent.push(v);return true;}};sessions.push(session);return session;}}});
  return {fields,sessions,timers,events,storage,visibility(v){document.visibilityState=v;events.visibilitychange();},tick:()=>new Promise(setImmediate)};
 }
 test("compact cue toggles a single confirmed state and prevents duplicate taps or optimistic updates",async()=>{
@@ -226,4 +226,12 @@ test("compact background app switch preserves lease and waits for fresh heartbea
  f.visibility("hidden");first.phase="closed";first.opts.onStatus("Peer disconnected.");f.visibility("visible");await f.tick();assert.equal(f.sessions.length,2);const second=f.sessions[1];assert.deepEqual(second.sent,[]);assert.equal(b.disabled,true);
  first.opts.onCue({paired:true,cue:"standby"});assert.equal(b.disabled,true);second.opts.onCue({paired:true,cue:"go"});assert.equal(out.textContent,"GO");f.events.pagehide();assert.equal(f.storage.get("mogwai.cue.live.v1"),"1");
  const g=compactFixture(f.storage);await g.tick();assert.equal(g.sessions.length,1);assert.deepEqual(g.sessions[0].sent,[]);assert.equal(g.fields["headless-cue-toggle"].disabled,true);g.sessions[0].opts.onCue({paired:true,cue:"standby"});assert.equal(g.fields["headless-cue-result"].textContent,"STANDBY");g.fields["headless-stop"].onclick();assert.equal(g.storage.size,0);
+});
+
+test("full screen and normal view are distinct confirmed layout controls",async()=>{
+ const f=compactFixture(new Map(),true);await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0],full=f.fields["headless-layout-full"],normal=f.fields["headless-layout-normal"],panel=f.fields["headless-layout-controls"];
+ assert.equal(s.opts.layout,true);const state={paired:true,cue:"standby",pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0};
+ s.opts.onCue(state);assert.equal(panel.hidden,false);full.onclick();full.onclick();assert.deepEqual(s.layoutSent,["full"]);assert.deepEqual(s.sent,[]);assert.equal(normal.disabled,true);
+ s.opts.onCue({...state,layout:"full",layoutSequence:1});assert.equal(normal.disabled,false);normal.onclick();assert.deepEqual(s.layoutSent,["full","normal"]);
+ s.opts.onCue({...state,layoutSequence:2});assert.equal(full.disabled,false);s.opts.onCue({paired:false,cue:"standby",pairEpoch:null,layout:"normal",layoutSequence:0});assert.equal(panel.hidden,true);
 });

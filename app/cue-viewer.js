@@ -17,19 +17,27 @@
   // Use only a fresh, confirmed change in the existing paired cue state.
   // Arming, reconnecting, repeated heartbeats and replacing a player never
   // play an old cue. A lost peer suspends control; the first fresh paired state is a baseline. Closing the local viewer disarms it.
-  function createControl({visible,apply,changed=()=>{}}){
-    let cue=null,ready=false,armed=false;
+  function createControl({visible,apply,applyLayout=()=>{},changed=()=>{}}){
+    let cue=null,ready=false,armed=false,epoch=null,layoutSequence=null;
     const state=()=>({cue,ready,armed,canArm:!!cue&&ready&&visible()});
     const render=()=>changed(state());
     function disarm(){armed=false;render();}
     function setReady(value){ready=value===true;disarm();}
-    function observe(value){
-      const prior=cue;
+    function observe(value,meta=null){
+      const prior=cue,previousEpoch=epoch,previousSequence=layoutSequence;
       cue=(value==="go"||value==="standby")?value:null;
+      epoch=cue&&typeof meta?.pairEpoch==="string"?meta.pairEpoch:null;
+      layoutSequence=epoch&&Number.isSafeInteger(meta.layoutSequence)?meta.layoutSequence:null;
       if(!visible())armed=false;
-      if(armed&&prior&&cue&&cue!==prior){
+      const samePair=previousEpoch===epoch;
+      if(armed&&samePair&&prior&&cue&&cue!==prior){
         try{apply(cue);}catch{armed=false;}
       }
+      if(armed&&epoch&&samePair&&previousSequence!==null&&layoutSequence>previousSequence&&["full","normal"].includes(meta.layout)){
+        try{applyLayout(meta.layout);}catch{armed=false;}
+      }
+      // A stale duplicate must not lower the high-water mark.
+      if(epoch&&samePair&&previousSequence!==null&&layoutSequence<previousSequence)layoutSequence=previousSequence;
       render();
     }
     function toggle(){
@@ -37,17 +45,18 @@
       if(!state().canArm)return false;
       armed=true;render();return true;
     }
-    return {observe,setReady,disarm,toggle,state};
+    return {observe,setReady,disarm,toggle,state,refresh:render};
   }
   if(typeof module==="object"&&module.exports){module.exports={youtubeId,createControl};return;}
   const doc=root.document,$=id=>doc.getElementById(id);
   const details=$("cue-viewer"),main=$("mogwai-main"),form=$("cue-video-form");
   if(!details||!main||!form)return;
-  const shell=$("cue-video-player"),arm=$("cue-video-arm"),status=$("cue-video-status"),connection=$("cue-video-connection");
+  const shell=$("cue-video-player"),stage=$("cue-video-stage"),screenActions=$("cue-video-screen-actions"),arm=$("cue-video-arm"),status=$("cue-video-status"),connection=$("cue-video-connection");
   let player=null,token=0,apiPromise=null;
   const visible=()=>details.open&&main.dataset.section==="communication"&&doc.visibilityState!=="hidden";
   const controller=createControl({
     visible,
+    applyLayout(layout){setExpanded(layout==="full");},
     apply(cue){
       if(!player)throw Error("Player unavailable.");
       status.textContent=cue==="go"?"Play requested…":"Pause requested…";
@@ -63,6 +72,15 @@
   });
   // The authenticated cue UI is the only producer of these confirmed values.
   root.MogwaiCueViewer=Object.freeze({observe:controller.observe,disarm:controller.disarm});
+  function setExpanded(expanded){
+    if(!stage||!screenActions)return;
+    stage.toggleAttribute("data-expanded",expanded);
+    screenActions.hidden=!expanded;
+    if(!expanded&&doc.fullscreenElement===stage)doc.exitFullscreen?.().catch(()=>{});
+  }
+  $("cue-video-exit")?.addEventListener("click",()=>setExpanded(false));
+  $("cue-video-browser-full")?.addEventListener("click",()=>stage.requestFullscreen?.().catch(()=>{}));
+  doc.addEventListener("keydown",e=>{if(e.key==="Escape"&&stage?.hasAttribute("data-expanded"))setExpanded(false);});
   function youtubeAPI(){
     if(root.YT?.Player)return Promise.resolve();
     if(!apiPromise)apiPromise=new Promise((resolve,reject)=>{
@@ -83,7 +101,7 @@
   }
   async function load(id){
     const generation=++token;
-    controller.setReady(false);
+    controller.setReady(false);setExpanded(false);
     try{player?.destroy();}catch{}
     player=null;shell.replaceChildren();shell.hidden=false;
     status.textContent="Loading YouTube player…";
@@ -130,9 +148,9 @@
   arm.addEventListener("click",()=>controller.toggle());
   function visibilityChanged(){
     if(!visible()){
-      controller.disarm();
+      controller.disarm();setExpanded(false);
       try{if(player?.getPlayerState?.()===1)player.pauseVideo();}catch{}
-    }else controller.observe(controller.state().cue);
+    }else controller.refresh();
   }
   details.addEventListener("toggle",visibilityChanged);
   doc.addEventListener("visibilitychange",visibilityChanged);

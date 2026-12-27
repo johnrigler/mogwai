@@ -162,27 +162,28 @@ test("notice feature negotiates only after pinned verification and ACKs normal s
   dc.onmessage({data:JSON.stringify(frame(3,200))});await new Promise(setImmediate);assert.equal(p.phase,"closed");assert.equal(beats.length,2);
  }finally{p.stop();}
 });
-test("cue mode accepts only authenticated paired display state and fixed cue commands", async()=>{
+for(const layout of [false,true])test("cue mode accepts only authenticated paired display state and fixed cue commands (layout="+layout+")", async()=>{
  const msie=require("../app/tools/media-notes/msie.js"),client=await msie.keyGenerate(),server=await msie.keyGenerate();
  const serverPin=await msie.fingerprint(await msie.publicHex(server));
  const line=byte=>"a=fingerprint:sha-256 "+Array(32).fill(byte).join(":")+"\r\n";
  const a=line("11"),b=line("22"),sent=[],states=[];
  const dc={readyState:"open",send:v=>sent.push(JSON.parse(v)),close(){}};
  const pc={createDataChannel:()=>dc,createOffer:async()=>({type:"offer",sdp:a}),setLocalDescription:async v=>pc.localDescription=v,iceGatheringState:"complete",setRemoteDescription:async v=>pc.remoteDescription=v,close(){}};
- const p=peer.create({peerFactory:()=>pc,msie,identity:{keyPair:client,trustedFingerprint:serverPin},heartbeat:true,cue:true,onCue:v=>states.push(v)});
+ const p=peer.create({peerFactory:()=>pc,msie,identity:{keyPair:client,trustedFingerprint:serverPin},heartbeat:true,cue:true,layout,onCue:v=>states.push(v)});
  const waitFor=async n=>{for(let i=0;i<100&&sent.length<n;i++)await new Promise(r=>setTimeout(r,2));assert.equal(sent.length,n);};
  try{
-  assert.equal(p.sendCue("go"),false);
+  assert.equal(p.sendCue("go"),false);assert.equal(p.sendLayout("full"),false);
   await p.offer();await p.answer(JSON.stringify({schema:peer.schema,type:"answer",sdp:"v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"+b}));dc.onopen();await waitFor(1);
   const remote=await msie.createSession({keyPair:server,role:"answerer",localFingerprint:"22".repeat(32),remoteFingerprint:"11".repeat(32),trustedFingerprint:await msie.fingerprint(await msie.publicHex(client))});
   const challenge=await remote.receiveIdentity(sent[0]);dc.onmessage({data:JSON.stringify(remote.identity())});await waitFor(2);dc.onmessage({data:JSON.stringify(challenge)});await waitFor(3);
   const proof=await remote.receiveChallenge(sent[1]);assert.equal(await remote.receiveProof(sent[2]),true);dc.onmessage({data:JSON.stringify(proof)});await waitFor(4);
-  assert.deepEqual(sent[3],{schema:peer.schema,type:"heartbeat-live-cue"});assert.equal(p.sendCue("go"),false);
-  const state={schema:peer.schema,type:"cue-state",paired:true,cue:"standby"};
+  assert.deepEqual(sent[3],{schema:peer.schema,type:layout?"heartbeat-live-cue-layout":"heartbeat-live-cue"});assert.equal(p.sendCue("go"),false);
+  const state={schema:peer.schema,type:"cue-state",paired:true,cue:"standby",...(layout?{pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0}:{})};
   dc.onmessage({data:JSON.stringify(state)});await new Promise(setImmediate);assert.deepEqual(states,[state]);
   assert.equal(p.sendCue("record"),false);assert.equal(p.sendCue("go"),true);
   assert.deepEqual(sent.at(-1),{schema:peer.schema,type:"cue-set",cue:"go"});
-  dc.onmessage({data:JSON.stringify({...state,paired:false})});await new Promise(setImmediate);assert.equal(p.sendCue("go"),false);
+  assert.equal(p.sendLayout("arbitrary"),false);assert.equal(p.sendLayout("full"),layout);if(layout)assert.deepEqual(sent.at(-1),{schema:peer.schema,type:"cue-layout",layout:"full"});
+  dc.onmessage({data:JSON.stringify({...state,paired:false,...(layout?{pairEpoch:null}:{})})});await new Promise(setImmediate);assert.equal(p.sendCue("go"),false);assert.equal(p.sendLayout("full"),false);
   dc.onmessage({data:JSON.stringify({...state,extra:"x"})});await new Promise(setImmediate);assert.equal(p.phase,"closed");
  }finally{p.stop();}
 });

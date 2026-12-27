@@ -7,16 +7,18 @@
     let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0,resumeCuePending=false;
     const retryDelays=[3000,8000,15000,30000,70000];
     const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
-    let cueFreshAt=null, confirmedCue=null, pendingCue=null, pendingTimer=null;
+    let cueFreshAt=null, confirmedCue=null, confirmedState=null, pendingCue=null, pendingTimer=null,pendingLayout=null,layoutTimer=null;
     const cueOutput=$("cue-result"),cueStatus=$("cue-status"),cueGo=$("cue-go"),cueStandby=$("cue-standby"),cueBox=$("cue-box"),cueToggle=$("cue-toggle");
+    const layoutPanel=$("layout-controls"),layoutFull=$("layout-full"),layoutNormal=$("layout-normal"),layoutStatus=$("layout-status");
     const compact=!!cueToggle, intentKey="mogwai.cue.live.v1";
     function rememberIntent(wanted){if(compact)try{if(wanted)window.localStorage.setItem(intentKey,"1");else window.localStorage.removeItem(intentKey);}catch{}}
     function rememberedIntent(){try{return compact&&window.localStorage.getItem(intentKey)==="1";}catch{return false;}}
     function clearPending(){if(pendingTimer!==null)cancel(pendingTimer);pendingTimer=null;pendingCue=null;}
+    function clearLayout(){if(layoutTimer!==null)cancel(layoutTimer);layoutTimer=null;pendingLayout=null;}
     function renderCue(state=null){
       const paired=state?.paired===true&&visible();
-      confirmedCue=paired?state.cue:null;
-      if(compact)try{window.MogwaiCueViewer?.observe(confirmedCue);}catch{/* optional viewer must never interrupt cues */}
+      confirmedCue=paired?state.cue:null;confirmedState=paired?state:null;
+      if(compact)try{window.MogwaiCueViewer?.observe(confirmedCue,confirmedState);}catch{/* optional viewer must never interrupt cues */}
       if(!paired||pendingCue===confirmedCue)clearPending();
       if(cueOutput)cueOutput.textContent=paired?state.cue.toUpperCase():compact?(liveWanted?"WAITING":"DISCONNECTED"):"WAITING";
       if(cueBox)cueBox.dataset.cue=paired?state.cue:"waiting";
@@ -24,18 +26,35 @@
         compact?(liveWanted?(lastVisibleBeat?"Other device not connected. Open Communication there.":"Connecting to rigler.org…"):"Connect on both devices."):"Connect live on both devices.";
       if(cueGo)cueGo.disabled=!paired;
       if(cueStandby)cueStandby.disabled=!paired;
-      if(cueToggle){cueToggle.hidden=!paired;cueToggle.disabled=!paired||!!pendingCue;cueToggle.textContent=paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";}
+      if(cueToggle){cueToggle.hidden=!paired;cueToggle.disabled=!paired||!!pendingCue||!!pendingLayout;cueToggle.textContent=paired?(state.cue==="go"?"Switch to Standby":"Switch to Go"):"Waiting for both devices";}
+      const layoutReady=paired&&typeof state.pairEpoch==="string"&&Number.isSafeInteger(state.layoutSequence);
+      if(!layoutReady||pendingLayout&&(pendingLayout.epoch!==state.pairEpoch||state.layoutSequence>pendingLayout.sequence))clearLayout();
+      if(layoutPanel)layoutPanel.hidden=!layoutReady;
+      if(layoutFull)layoutFull.disabled=!layoutReady||!!pendingLayout||!!pendingCue;
+      if(layoutNormal)layoutNormal.disabled=!layoutReady||!!pendingLayout||!!pendingCue;
+      if(layoutStatus)layoutStatus.textContent=layoutReady?(pendingLayout?"Waiting for layout confirmation…":state.layoutSequence>0?"Last confirmed layout request: "+(state.layout==="full"?"Full screen":"Normal view"):"Screen controls ready."):"";
+
     }
     function sendCue(value){
-      if(compact&&(!confirmedCue||pendingCue||!visible()))return;
+      if(compact&&(!confirmedCue||pendingCue||pendingLayout||!visible()))return;
       if(active?.sendCue?.(value)){
         if(cueStatus)cueStatus.textContent="Sending cue…";
         if(compact){
-          pendingCue=value;cueToggle.disabled=true;
-          pendingTimer=schedule(()=>{clearPending();renderCue(confirmedCue?{paired:true,cue:confirmedCue}:null);if(cueStatus)cueStatus.textContent="Not confirmed. Check the other screen before retrying.";},3500);
+          pendingCue=value;cueToggle.disabled=true;if(layoutFull)layoutFull.disabled=true;if(layoutNormal)layoutNormal.disabled=true;
+          pendingTimer=schedule(()=>{clearPending();renderCue(confirmedState);if(cueStatus)cueStatus.textContent="Not confirmed. Check the other screen before retrying.";},3500);
         }
       }
     }
+    function sendLayout(value){
+      if(!confirmedState?.pairEpoch||pendingLayout||pendingCue||!visible())return;
+      if(active?.sendLayout?.(value)){
+        pendingLayout={epoch:confirmedState.pairEpoch,sequence:confirmedState.layoutSequence};
+        renderCue(confirmedState);
+        layoutTimer=schedule(()=>{clearLayout();renderCue(confirmedState);if(layoutStatus)layoutStatus.textContent="Layout request not confirmed.";},3500);
+      }
+    }
+    if(layoutFull)layoutFull.onclick=()=>sendLayout("full");
+    if(layoutNormal)layoutNormal.onclick=()=>sendLayout("normal");
     if(cueGo)cueGo.onclick=()=>sendCue("go");
     if(cueStandby)cueStandby.onclick=()=>sendCue("standby");
     if(cueToggle)cueToggle.onclick=()=>sendCue(confirmedCue==="go"?"standby":"go");
@@ -88,7 +107,7 @@
         const response=await fetcher(new URL("../../health",signaling.RIGLER_URL+"/").href,{signal,credentials:"omit",cache:"no-store",redirect:"error"});
         if(!response.ok)return {};
         const capabilities=(await response.json())?.capabilities;
-        return {diagnostics:capabilities?.mogwaiWebRTCDiagnostics===true,notices:capabilities?.mogwaiWebRTCJoinNotices===true,cue:capabilities?.mogwaiWebRTCCueBridge===true};
+        return {diagnostics:capabilities?.mogwaiWebRTCDiagnostics===true,notices:capabilities?.mogwaiWebRTCJoinNotices===true,cue:capabilities?.mogwaiWebRTCCueBridge===true,layout:capabilities?.mogwaiWebRTCCueLayout===true};
       }catch{return {};}
     }
     function liveState(state,label){if(liveBox)liveBox.dataset.state=state;if(liveBadge)liveBadge.textContent=label;}
@@ -205,7 +224,7 @@
         if(heartbeat&&cueStatus&&!cueEnabled)cueStatus.textContent="Cue bridge is not available yet.";
         if(ticket!==generation)return;
         $("status").textContent="Creating secure WebRTC offer…";
-        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,
+        active=peer.create({identity:{keyPair,trustedFingerprint:signaling.RIGLER_PIN},cryptoIdentity,heartbeat,heartbeatVisible:visible,diagnostics:diagnosticEnabled,notices:noticesEnabled,cue:cueEnabled,layout:compact&&cueEnabled&&capabilities.layout===true,
           onCue:state=>{if(ticket===generation&&liveWanted&&visible()&&!resumeCuePending){cueFreshAt=now();renderCue(state);}},
           onDiagnosticReady:()=>{if(ticket===generation){diagnosticStatus("Authenticated diagnostic channel ready.");flushDiagnostics();}},
           onDiagnosticResult:ack=>{if(ticket===generation){if(ack.stored)diagnosticStored++;diagnosticStatus(ack.stored?"Private diagnostics saved by rigler.org: "+diagnosticStored:"Diagnostic sample rejected or storage unavailable.");}},

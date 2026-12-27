@@ -25,7 +25,7 @@ test("viewer is optional, uses existing cue UI and ships offline",()=>{
  let read=p=>fs.readFileSync(require("node:path").join(__dirname,"..",p),"utf8");
  assert.match(read("app/index.html"),/<details id="cue-viewer">/);
  assert.match(read("app/index.html"),/cue-viewer\.js/);
- assert.match(read("app/tools/media-notes/ssh-peer-ui.js"),/if\(compact\)try\{window\.MogwaiCueViewer\?\.observe\(confirmedCue\)/);
+ assert.match(read("app/tools/media-notes/ssh-peer-ui.js"),/if\(compact\)try\{window\.MogwaiCueViewer\?\.observe\(confirmedCue,confirmedState\)/);
  assert.match(read("app/sw.js"),/"cue-viewer\.js"/);
  assert.match(read(".github/workflows/mogwai-pages.yml"),/app\/cue-viewer\.js/);
 });
@@ -33,4 +33,15 @@ test("player failure disarms rather than retrying a remote cue",()=>{
  let count=0;const c=createControl({visible:()=>true,apply(){count++;throw Error("blocked");}});
  c.observe("standby");c.setReady(true);c.toggle();c.observe("go");c.observe("standby");
  assert.equal(count,1);assert.equal(c.state().armed,false);
+});
+
+test("layout uses fresh sequence and membership, independent from playback",()=>{
+ const actions=[],layouts=[],c=createControl({visible:()=>true,apply:v=>actions.push(v),applyLayout:v=>layouts.push(v)});
+ const state={pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0};
+ c.observe("standby",state);c.setReady(true);c.toggle();
+ c.observe("standby",{...state,layout:"full",layoutSequence:1});c.observe("standby",{...state,layout:"full",layoutSequence:1});
+ assert.deepEqual(layouts,["full"]);assert.deepEqual(actions,[]);
+ c.observe("go",{...state,layout:"full",layoutSequence:1});assert.deepEqual(actions,["go"]);
+ c.observe("standby",{...state,pairEpoch:"b".repeat(64),layoutSequence:0});assert.equal(c.state().armed,true);assert.deepEqual(actions,["go"]);assert.deepEqual(layouts,["full"]);
+ c.observe("standby",{...state,pairEpoch:"b".repeat(64),layoutSequence:1});assert.deepEqual(layouts,["full","normal"]);
 });
