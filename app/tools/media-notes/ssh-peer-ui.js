@@ -4,7 +4,7 @@
                  schedule=setTimeout,cancel=clearTimeout,now=Date.now}){
     const $=id=>document.getElementById("headless-"+id);
     let active=null,generation=0,aborter=null,connecting=false,liveWanted=false,retryTimer=null,retries=0,freshTimer=null;
-    let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0,resumeCuePending=false;
+    let lastVisibleBeat=null,minFreshTime=null,wakeLock=null,wakePending=false,wakeRevision=0,resumeCuePending=false,lastFailure="Connection lost.";
     const retryDelays=[3000,8000,15000,30000,70000];
     const heartbeatButton=$("heartbeat"),heartbeatMeta=$("heartbeat-meta"),liveBox=$("live-box"),liveBadge=$("live-badge");
     let cueFreshAt=null, confirmedCue=null, confirmedState=null, pendingCue=null, pendingTimer=null,pendingLayout=null,layoutTimer=null,pendingPlayback=null,playbackTimer=null;
@@ -179,9 +179,9 @@
       if($("offer"))$("offer").value="";if($("answer"))$("answer").value="";$("status").textContent=status;
       liveState(keepLive?"connecting":"stopped",keepLive?"CONNECTING":"NOT LIVE");
     }
-    function close(status="Session closed."){
+    function close(status="Session closed.",disarmViewer=true){
       liveWanted=false;retries=0;releaseWake();resetTransport(status);
-      if(compact)try{window.MogwaiCueViewer?.disarm();}catch{}
+      if(compact&&disarmViewer)try{window.MogwaiCueViewer?.disarm();}catch{}
     }
     function scheduleRetry(){
       if(!liveWanted||active||connecting||retryTimer!==null)return;
@@ -189,9 +189,9 @@
         $("status").textContent="Connection paused. It will retry when the page is visible and online.";
         liveState("connecting","WAITING");return;
       }
-      if(retries>=retryDelays.length){rememberIntent(false);close("Automatic reconnect attempts exhausted. Tap Connect live to retry.");return;}
+      if(retries>=retryDelays.length){rememberIntent(false);close(lastFailure+" Automatic retries exhausted. Tap Connect to retry.");return;}
       const delay=retryDelays[retries];
-      $("status").textContent="Connection lost; retrying in "+delay/1000+" seconds. Tap Stop to cancel.";
+      $("status").textContent=lastFailure+" Retrying in "+delay/1000+" seconds.";
       liveState("connecting","RECONNECTING");
       const ticket=generation;
       retryTimer=schedule(()=>{
@@ -202,6 +202,7 @@
     }
     function failed(status,transient=transientStatus.has(status)){
       if(!liveWanted||!transient){rememberIntent(false);close(status);return;}
+      lastFailure=transientStatus.has(status)?status:"Network connection failed.";
       resetTransport(status,true);
       if(heartbeatMeta)heartbeatMeta.textContent="Previous value shown; no current live reading.";
       scheduleRetry();
@@ -296,7 +297,7 @@
     if(signaling){
       if($("auto"))$("auto").onclick=()=>connect(false);
       if(heartbeatButton)heartbeatButton.onclick=()=>{
-        close();liveWanted=true;rememberIntent(true);return connect(false,true);
+        lastFailure="Connection lost.";close("Starting connection.",false);liveWanted=true;rememberIntent(true);return connect(false,true);
       };
       const linked=document.getElementById("crypto-link-connect");if(linked&&cryptoLink)linked.onclick=()=>connect(true);
     }

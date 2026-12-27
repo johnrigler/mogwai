@@ -23,7 +23,7 @@
     let cue=null,ready=false,armed=false,epoch=null,layoutSequence=null;
     let mediaMeta=null,mediaTransport=null,mediaEpoch=null,playbackSequence=null,lastReport=null,lastReportAt=-Infinity;
     const state=()=>({cue,ready,armed,mediaRole:mediaMeta?.mediaRole??null,mediaReady:mediaMeta?.mediaReady===true,
-      canArm:!!cue&&ready&&visible()&&mediaMeta?.mediaRole!=="controller"});
+      canArm:ready&&visible()&&mediaMeta?.mediaRole!=="controller"});
     const render=()=>changed(state());
     function syncPlayback(force=false){
       if(!mediaMeta?.paired||!mediaTransport)return;
@@ -94,7 +94,7 @@
       arm.disabled=!s.armed&&!s.canArm;
       arm.textContent=s.armed?"Disable phone control":"Enable phone control";
       connection.textContent=s.armed?(s.cue?(s.mediaRole===null?"Phone control enabled: Go plays; Standby pauses.":s.mediaReady?"Phone control enabled. The phone follows actual playback.":"Connecting the player to the phone…"):"Phone control waiting for the other device to reconnect."):
-        s.mediaRole==="controller"?"The other device is hosting the player.":s.cue?"Both devices connected. Load a video and enable phone control.":"Connect both devices to enable phone control.";
+        s.mediaRole==="controller"?"The other device is hosting the player.":s.cue?"Both devices connected. Load a video and enable phone control.":s.ready?"Enable phone control now; it will wait for the phone to connect.":"Load a video to enable phone control.";
     }
   });
   function publishPlayer(){

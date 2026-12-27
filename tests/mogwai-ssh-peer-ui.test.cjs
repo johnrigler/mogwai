@@ -198,12 +198,12 @@ test("the single connection automatically enables relay controls, without optimi
  fields["headless-stop"].onclick();options.onCue({paired:true,cue:"go"});assert.equal(fields["headless-cue-result"].textContent,"WAITING");
 });
 
-function compactFixture(storage=new Map(),layout=false,media=false){
+function compactFixture(storage=new Map(),layout=false,media=false,viewer=null){
  const ids=["heartbeat","status","result","stop","heartbeat-meta","live-box","live-badge","cue-result","cue-status","cue-toggle","cue-box","layout-controls","layout-full","layout-normal","layout-status"];
  const fields=Object.fromEntries(ids.map(id=>["headless-"+id,{textContent:"",dataset:{},disabled:false}]));
  const timers=new Map(),events={},sessions=[];let timer=0;
  const document={visibilityState:"visible",getElementById:id=>fields[id],addEventListener:(name,fn)=>events[name]=fn};
- const window={navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},addEventListener:(name,fn)=>events[name]=fn};
+ const window={MogwaiCueViewer:viewer,navigator:{onLine:true},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},addEventListener:(name,fn)=>events[name]=fn};
  bind({document,window,now:()=>100000,schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},cancel:id=>timers.delete(id),
   MSIE:{loadOrCreateKey:async()=>"same-enrolled-key"},signaling:{RIGLER_PIN:"pinned",RIGLER_URL:"https://rigler.org/fileproxy/v1/mogwai-remote/webrtc",serverIdentity:async()=>"server",exchange:async()=>"answer"},fetcher:async()=>({ok:true,json:async()=>({capabilities:{mogwaiWebRTCCueBridge:true,mogwaiWebRTCCueLayout:layout,mogwaiWebRTCPlayback:media}})}),
   peer:{create:opts=>{assert.equal(opts.identity.keyPair,"same-enrolled-key");const session={opts,sent:[],layoutSent:[],playbackSent:[],phase:"heartbeat",stop(){this.phase="closed";},offer:async()=>"offer",answer:async()=>{},sendCue(v){this.sent.push(v);return true;},sendLayout(v){this.layoutSent.push(v);return true;},sendPlayback(v,e){this.playbackSent.push([v,e]);return true;}};sessions.push(session);return session;}}});
@@ -247,4 +247,16 @@ test("phone displays actual player state rather than a cue; command waits for ob
  s.opts.onCue({...actual,playbackSequence:1,playbackCommand:"pause"});assert.equal(out.textContent,"PLAYING");assert.equal(button.disabled,true);
  s.opts.onCue({...actual,playbackState:"paused",playbackSequence:1,playbackCommand:"pause"});assert.equal(out.textContent,"PAUSED");assert.equal(button.textContent,"Play");assert.equal(button.disabled,false);
  s.opts.onCue({...actual,playbackState:"playing",playbackSequence:1,playbackCommand:"pause"});assert.equal(button.textContent,"Pause");
+});
+
+test("retry status preserves the actual failure rather than a generic countdown",async()=>{
+ const f=compactFixture();await f.fields["headless-heartbeat"].onclick();const s=f.sessions[0];
+ s.phase="closed";s.opts.onStatus("Another connection is active. Wait briefly, then retry.");
+ assert.match(f.fields["headless-status"].textContent,/Another connection is active.*Retrying in 3 seconds/);
+});
+
+test("starting a connection preserves a locally armed viewer; explicit Stop disarms",async()=>{
+ let disarmed=0;const f=compactFixture(new Map(),true,true,{observe(){},disarm(){disarmed++;}});
+ await f.fields["headless-heartbeat"].onclick();assert.equal(disarmed,0);
+ f.fields["headless-stop"].onclick();assert.equal(disarmed,1);
 });

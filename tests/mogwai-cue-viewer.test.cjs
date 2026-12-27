@@ -63,3 +63,11 @@ test("host reports actual state on arm, accepts fresh playback only and follows 
  c.observe(null,null,null);c.observe("standby",{...base,pairEpoch:"c".repeat(64)},transport);
  assert.equal(c.state().armed,true);assert.deepEqual(reports.at(-1),["playing",null]);assert.deepEqual(actions,["pause"]);
 });
+
+test("watching device can explicitly enable before the phone connects",()=>{
+ const reports=[],calls=[];const c=createControl({visible:()=>true,apply:v=>calls.push(v),snapshotPlayback:()=>"playing"});
+ c.setReady(true);assert.equal(c.state().canArm,true);assert.equal(c.toggle(),true);assert.equal(c.state().armed,true);
+ const frame={paired:true,pairEpoch:"a".repeat(64),layout:"normal",layoutSequence:0,mediaRole:"none",mediaEpoch:null,mediaReady:false,playbackState:"unavailable",playbackSequence:0,playbackCommand:null};
+ c.observe("standby",frame,{report:(s,e)=>(reports.push([s,e]),true),release:()=>true});
+ assert.deepEqual(reports,[["playing",null]]);assert.deepEqual(calls,[]);
+});
